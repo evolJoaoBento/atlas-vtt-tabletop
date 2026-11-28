@@ -2555,7 +2555,7 @@ export class BoardView extends ItemView {
    * defeats it, read from Atlas's live tokens while it holds the map.
    */
   private withDefeated(action: InitiativeAction): InitiativeAction {
-    if (action.type !== 'next' && action.type !== 'previous' && action.type !== 'start' && action.type !== 'remove') return action;
+    if (action.type !== 'next' && action.type !== 'previous' && action.type !== 'start' && action.type !== 'remove' && action.type !== 'delay') return action;
     const definitions = this.rules.definitions;
     const live = this.watched?.view.atlasStore.getState();
     const held = live && live.mapPath === this.path ? live.objects.tokens as unknown as Record<string, Record<string, unknown>> : null;

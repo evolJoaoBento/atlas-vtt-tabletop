@@ -90,7 +90,7 @@ export type InitiativeAction =
   | { type: 'edit'; id: string; changes: Partial<Pick<InitiativeEntry, 'initiative' | 'initiativeModifier' | 'modifierByHand'>> }
   | { type: 'remove'; id: string; defeated?: readonly string[] }
   /** Atlas 0.9's delayed turn (by cards too since Atlas 0.21): the combatant waits outside the order; had it the turn, the turn passes on. Atlas only. */
-  | { type: 'delay'; id: string }
+  | { type: 'delay'; id: string; defeated?: readonly string[] }
   /** A delayed combatant acts now, before the combatant whose turn it is. Atlas only. */
   | { type: 'actNow'; id: string }
   /** A fight by cards: the combatant's card swapped with the combatant `withId`'s. Atlas only. */

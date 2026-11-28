@@ -448,7 +448,7 @@ export class InitiativePanel {
       : [entry.sitsOut
         ? item(at('initiative.actThisRound'), 'play', act({ type: 'sitsOut', id: entry.id, sitsOut: false }))
         : item(at('initiative.sitOut'), 'pause', act({ type: 'sitsOut', id: entry.id, sitsOut: true }))];
-    const delay: MenuEntry[] = !fightRuns || bySides || !this.host.offers('delay') ? []
+    const delay: MenuEntry[] = !fightRuns || bySides || !this.host.offers(cards ? 'delayByCards' : 'delay') ? []
       : [entry.delayed
         ? item(at('initiative.actNow'), 'step-forward', act({ type: 'actNow', id: entry.id }))
         : item(at('initiative.delay'), 'hourglass', act({ type: 'delay', id: entry.id }))];

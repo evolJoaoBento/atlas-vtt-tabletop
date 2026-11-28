@@ -16,8 +16,11 @@ import { defeatedResources, resourceUpdate, type ResourceDefinition, type Resour
 import { initiativeEntryFor } from './tokenEdits';
 import type { InitiativeAction } from './initiative';
 
-/** The tracker's changes that an Atlas may lack (`TokenWriter.offers`); `delay` covers acting now. */
-export type TrackerOffer = 'reset' | 'sitsOut' | 'resetNumbers' | 'delay' | 'swapCard';
+/**
+ * The tracker's changes that an Atlas may lack (`TokenWriter.offers`); `delay` covers acting now. `delayByCards` is a
+ * delay in a fight by cards, which Atlas runs from 0.21 (told by its 0.21 object writes, `removeObjects`).
+ */
+export type TrackerOffer = 'reset' | 'sitsOut' | 'resetNumbers' | 'delay' | 'delayByCards' | 'swapCard';
 import { addObject, canAdd, canPatch, canRemove, patchObject, removeObjects } from './atlasObjects';
 import { mergeExtra, type WallExtraChange } from './recordExtras';
 import type { ExtrasMove } from './extrasMigration';
@@ -99,7 +102,8 @@ function sendToAtlas(state: AtlasSceneState, action: InitiativeAction): boolean 
       if (tokenId && token?.offMap === true && canRemove(state, 'tokens')) removeObjects(state, 'tokens', [tokenId]);
       return true;
     }
-    case 'delay': return state.delayInitiativeTurn ? (state.delayInitiativeTurn(action.id), true) : false;
+    // Atlas 0.21 reads who is defeated itself; before it, the turn passes the `defeated` by.
+    case 'delay': return state.delayInitiativeTurn ? (state.delayInitiativeTurn(action.id, new Set(action.defeated ?? [])), true) : false;
     case 'actNow': return state.actNowInInitiative ? (state.actNowInInitiative(action.id), true) : false;
     case 'swapCard': return state.swapInitiativeCards ? (state.swapInitiativeCards(action.id, action.withId), true) : false;
     case 'hiddenFromPlayers':
@@ -270,7 +274,8 @@ export class TokenWriter {
     // Reset initiative is Atlas 0.18's: hidden until Atlas holds the map and has it.
     if (action === 'resetNumbers') return typeof state?.resetInitiativeNumbers === 'function';
     if (!state) return true;
-    const member: Record<Exclude<TrackerOffer, 'resetNumbers'>, keyof AtlasSceneState> = {
+    if (action === 'delayByCards') return typeof state.delayInitiativeTurn === 'function' && typeof state.removeObjects === 'function';
+    const member: Record<Exclude<TrackerOffer, 'resetNumbers' | 'delayByCards'>, keyof AtlasSceneState> = {
       reset: 'resetInitiative', sitsOut: 'setInitiativeSitsOut', delay: 'delayInitiativeTurn', swapCard: 'swapInitiativeCards',
     };
     return typeof state[member[action]] === 'function';
