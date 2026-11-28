@@ -9,7 +9,7 @@ import { t } from '../../../../../shims/i18n';
 import { diceSetFacts } from './diceSetFacts';
 import { SetDice, setDiceRequests } from './SetDice';
 import { gridStep } from './gridKeys';
-import { useDieImages } from '../../../../../shims/collectionHandOffs';
+import { useDieImages } from './useDieImages';
 
 /** One entry of the picker: a set, said as its name and facts unless the entry says it otherwise. */
 export interface DiceSetChoice {

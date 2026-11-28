@@ -11,7 +11,7 @@ import { releaseImplicitCapture } from '../../../../utils/pointerDrag';
 import { dieTitle, notation, spokenDie } from './dieNames';
 import { PlainDie } from './DieStill';
 import type { LabDie } from './labDice';
-import type { DieImageState } from '../../../../../shims/collectionHandOffs';
+import type { DieImageState } from './useDieImages';
 
 interface TrayDieProps {
   die: LabDie;

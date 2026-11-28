@@ -4,7 +4,7 @@ import React from 'react';
 import type { App } from 'obsidian';
 import { DiceColourStrip } from '../react/components/command-palette/DiceColourStrip';
 import { useDiceLook } from '../react/hooks/useDiceLook';
-import { useDicePreviews } from '../../shims/paletteSettings';
+import { useDicePreviews } from '../react/hooks/useDicePreviews';
 import { SettingsService } from '../../shims/settingsService';
 
 /** The dice colour of the appearance choices, the d20s each colour gives on one line; the same setting as the Dice settings'. */

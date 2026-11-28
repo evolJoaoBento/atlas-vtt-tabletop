@@ -2,11 +2,11 @@
 // @ts-nocheck
 import React from 'react';
 import { restingAspect } from '../../../../dice3d/diceScene';
-import type { DieImageRequest } from '../../../../../shims/atlasTypes';
+import type { DieImageRequest } from '../../../../dice3d/dieImages';
 import type { DiceSet } from '../../../../../shims/atlasTypes';
 import { DieStill } from './DieStill';
 import { placeStack, stackOfDice } from './diceStack';
-import type { DieImageState } from '../../../../../shims/collectionHandOffs';
+import type { DieImageState } from './useDieImages';
 
 /** The most dice a stack shows; the others are counted. */
 const MOST_SHOWN = 4;

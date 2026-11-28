@@ -7,7 +7,7 @@ import { t } from '../../../../../shims/i18n';
 import { notation } from './dieNames';
 import { DieStill, PlainDie } from './DieStill';
 import { COMMON_SIDES, type DieChange, type LabDie } from './labDice';
-import { useDieImages } from '../../../../../shims/collectionHandOffs';
+import { useDieImages } from './useDieImages';
 
 interface SidesStepProps {
   die: LabDie;

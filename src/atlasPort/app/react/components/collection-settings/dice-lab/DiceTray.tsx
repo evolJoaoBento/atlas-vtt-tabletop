@@ -16,7 +16,7 @@ import { diceLimit, nextDie, withChange, withCopy, withMove, without, type DiceL
 import { dieSize } from './trayLayout';
 import { DIE_MOTION, edgeCaption, TrayDie } from './TrayDie';
 import { useDieDrag } from './useDieDrag';
-import { useDieImages } from '../../../../../shims/collectionHandOffs';
+import { useDieImages } from './useDieImages';
 import { useTrayPlaces } from './useTrayPlaces';
 import type { EditPace } from './useLabSet';
 
