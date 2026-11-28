@@ -1,4 +1,4 @@
-// Atlas source: src/app/statblocks/roles/roleValidation.ts @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/statblocks/roles/roleValidation.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * Statblock roles as they are stored and edited: reading a stored list field by field, giving
@@ -7,7 +7,7 @@
 
 import { draftResourceKey, isDraftResourceKey, resourceKey } from '../../resources/resourceDefinitions';
 import type { StatblockRole, StatblockRoleFolders } from '../../../shims/atlasTypes';
-import { isRecord } from '../format/jsonValues';
+import { isRecord } from '../../utils/guards';
 import { isValidTemplateId } from '../model/templateIds';
 import { t } from '../../../shims/i18n';
 

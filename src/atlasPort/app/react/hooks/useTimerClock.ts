@@ -1,8 +1,8 @@
-// Atlas source: src/app/react/hooks/useTimerClock.ts @ 0.19.0 (AGPL-3.0, hand-copied for Tabletop: the board's widget bar is Atlas's own; only the imports differ).
+// Atlas source: src/app/react/hooks/useTimerClock.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import type { ViewAtlasStore } from '../../storeFactory';
-import type { TimerWidget } from '../../types/widgetTypes';
+import type { ViewAtlasStore } from '../../../shims/paletteSettings';
+import type { TimerWidget } from '../../../shims/atlasTypes';
 import { isTimerExpired, msUntilNextSecond, timerAt, timerDeadline, timerRun, timerShownSeconds } from '../../utils/timerWidget';
 import { useStableCallback } from './useStableCallback';
 

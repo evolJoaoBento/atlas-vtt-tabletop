@@ -1,4 +1,4 @@
-// Atlas source: src/app/lighting/lightingQualityChoices.ts @ 0.19.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/lighting/lightingQualityChoices.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { t } from '../../shims/i18n';
 import { LIGHTING_QUALITY_LEVELS, type LightingQualityLevel } from './lightingQuality';

@@ -1,4 +1,4 @@
-// Atlas source: src/app/statblocks/render/LinkedSheet.tsx @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/statblocks/render/LinkedSheet.tsx @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import React, { useMemo } from 'react';
 import type { App } from 'obsidian';
@@ -52,8 +52,6 @@ function monsterOf({ fields, template }: DrawnStatblock): StatblockMonster {
 /** What the card says about the template it is drawn with, above its blocks. */
 function TemplateNotice({ statblock, onChooseTemplate }: Pick<LinkedSheetProps, 'statblock' | 'onChooseTemplate'>): React.JSX.Element | null {
   switch (statblock.templateStatus) {
-    case 'auto':
-      return <p className="atlas-linked-statblock__caption">{t('statblockEditor.autoLayout')}</p>;
     case 'missing':
       return (
         <div className="atlas-linked-statblock__bar">

@@ -1,4 +1,4 @@
-// Atlas source: src/app/statblocks/format/formatKeys.ts @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/statblocks/format/formatKeys.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * The keys of every kind of object in a template file, in the order the file
@@ -51,7 +51,7 @@ function keyOrder<K extends string>(order: Record<K, true>): KeyOrder<K> {
 
 export const TEMPLATE_KEYS = keyOrder<keyof StatblockTemplate>({
   format: true, version: true, id: true, description: true, suits: true, diceSetId: true, derivedFrom: true, source: true,
-  importedFrom: true, fields: true, header: true, layout: true, players: true, lookups: true, sample: true, recovery: true,
+  importedFrom: true, fields: true, header: true, layout: true, players: true, lookups: true, sample: true, recovery: true, armarium: true,
 });
 
 export const HEADER_KEYS = keyOrder<keyof TemplateHeader>({ hidden: true, hitPoints: true });

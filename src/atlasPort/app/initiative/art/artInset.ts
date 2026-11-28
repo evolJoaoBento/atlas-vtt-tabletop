@@ -1,7 +1,7 @@
-// Atlas source: src/app/initiative/art/artInset.ts @ 0.20.0 (AGPL-3.0, hand-copied for Tabletop: the board's player window shows Atlas's own initiative list; only the imports differ).
+// Atlas source: src/app/initiative/art/artInset.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { TFile, type App } from 'obsidian';
-import { decodeImage, imageMimeType } from '../../pixi/decodedImage';
+import { decodeImage, imageMimeType } from '../../../shims/decodedImage';
 import { artViewBox, opaqueInset, type ArtInset } from './opaqueInset';
 
 /** The side the art is measured at: enough to find its margins to a pixel of a card. */

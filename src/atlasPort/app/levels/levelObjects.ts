@@ -1,7 +1,7 @@
-// Atlas source: src/app/levels/levelObjects.ts @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/levels/levelObjects.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import type { SceneLevel } from '../../shims/atlasTypes';
-import type { ViewState } from '../../shims/atlasTypes';
+import type { ViewState } from '../types/viewState';
 import { firstLevelId, hasLevels, onLevel, viewedLevelId, type LevelView } from './sceneLevels';
 
 /** Every object of a scene, by kind; a view shows those of one level (`levelObjects`). */

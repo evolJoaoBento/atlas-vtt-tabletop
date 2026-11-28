@@ -4,8 +4,8 @@
 // - Atlas's texts those files and src/atlasPort/atlasTextKeys.ts use, in every language Atlas speaks, into
 //   src/atlasPort/atlasTextData.ts.
 // Usage: node scripts/sync-atlas-port.mjs [Atlas source checkout] [--dry]   (default: ../atlas-vtt-0.15-ref, the floor)
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, posix, relative, resolve } from 'node:path';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join, posix, relative, resolve } from 'node:path';
 import { build } from 'esbuild';
 import { ALLOWED_PACKAGES, BOUNDARIES, NEWER_ENTRIES, NEWER_OVERRIDES, PATCHES, PORT_ENTRIES } from './atlasPortList.mjs';
 
@@ -35,7 +35,9 @@ const packageOf = (spec) => spec.split('/').slice(0, spec.startsWith('@') ? 2 : 
 
 function resolveAtlas(from, spec, base_ = root) {
   const base = spec.startsWith('src/') ? resolve(base_, spec) : resolve(dirname(from), spec);
-  for (const candidate of [base, `${base}.ts`, `${base}.tsx`, `${base}.d.ts`, join(base, 'index.ts'), join(base, 'index.tsx')]) if (/\.tsx?$/.test(candidate) && existsSync(candidate)) return candidate;
+  // Exactly as named, letter case too: Atlas has both ivyLeaf.ts and IvyLeaf.tsx, which a Windows disk takes for one name.
+  const named = (candidate) => existsSync(candidate) && readdirSync(dirname(candidate)).includes(basename(candidate));
+  for (const candidate of [base, `${base}.ts`, `${base}.tsx`, `${base}.d.ts`, join(base, 'index.ts'), join(base, 'index.tsx')]) if (/\.tsx?$/.test(candidate) && named(candidate)) return candidate;
   throw new Error(`${relative(app, from)} imports ${spec}, which is not in Atlas's source`);
 }
 
@@ -130,6 +132,10 @@ for (const [key, source] of files) {
     if (loose) for (const name of typeNamesOf(head)) looseTypes.add(name);
     // A boundary points at its stand-in; an absolute import becomes relative (Tabletop has no `src/` alias).
     const to = loose ? `${SHIMS}/atlasTypes.ts` : target in BOUNDARIES ? `${SHIMS}/${BOUNDARIES[target]}` : posix.join(OUT, target);
+    // Two of Atlas's files that differ only in letter case and extension (ivyLeaf.ts, IvyLeaf.tsx): named with the extension,
+    // which a Windows disk needs to tell them apart.
+    const clash = !loose && !(target in BOUNDARIES) && readdirSync(dirname(join(app, target))).some((name) => name !== basename(target) && name.replace(/\.tsx?$/, '').toLowerCase() === basename(target).replace(/\.tsx?$/, '').toLowerCase());
+    if (clash) return `${lead}${head}${quote}${spec.startsWith('src/') ? posix.relative(posix.dirname(posix.join(OUT, key)), posix.join(OUT, target)) : spec}${spec.startsWith('src/') ? '' : target.slice(target.lastIndexOf('.'))}${quote}`;
     if (!loose && !(target in BOUNDARIES) && !spec.startsWith('src/')) return whole;
     let path = posix.relative(posix.dirname(posix.join(OUT, key)), to).replace(/\.tsx?$/, '').replace(/\/index$/, '');
     if (!path.startsWith('.')) path = `./${path}`;

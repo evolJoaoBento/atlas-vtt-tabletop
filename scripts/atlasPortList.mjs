@@ -29,6 +29,18 @@ export const PORT_ENTRIES = [
   'packages/components/asset-manager/AssetManager.tsx',
   // Atlas's shortcut help (its `help` key), with the board's keys added by a patch below.
   'keyboard/HotkeyHelp.tsx',
+  // What the board takes of Atlas 0.21 directly: the players' initiative list and widget bar of the player window, the
+  // widgets on the board, a kept measurement dragged whole, a token art's inset and an image's size.
+  'services/PlayerInitiativePanel.ts',
+  'services/PlayerWidgetBar.ts',
+  'react/components/ResponsiveWidgetBar.tsx',
+  'measure/measureMove.ts',
+  'initiative/art/artInset.ts',
+  'imageProcessing/imageDimensions.ts',
+  // What the stand-in for pixi/decodedImage.ts (shims/decodedImage.ts: Atlas's without its Pixi texture source) takes from Atlas.
+  'imageProcessing/imageElement.ts',
+  'imageProcessing/imageLayout.ts',
+  'pixi/utils/textureCanvas.ts',
 ];
 
 /** Atlas file → Tabletop stand-in (relative to src/atlasPort/shims), for imports the copies must not follow. */
@@ -93,6 +105,20 @@ export const BOUNDARIES = {
   'react/components/levels/mapImagePicker.tsx': 'palettePages.tsx',
   'react/components/levels/levelEditing.ts': 'palettePages.tsx',
   'storeFactory.ts': 'paletteSettings.ts',
+  // Atlas 0.21: what the asset manager and the palette pages reach that is Atlas's alone (sharing to the Armarium, the dice
+  // previews of the Dice page's 3D renderer, the online play's key settings, the Appearance page's pictures).
+  'pixi/decodedImage.ts': 'decodedImage.ts',
+  'armarium/share/openItemShare.tsx': 'assetHandOffs.tsx',
+  'armarium/share/openMusicShare.tsx': 'assetHandOffs.tsx',
+  'dungeons/generatorSettings.ts': 'paletteSettings.ts',
+  // The Armarium (Atlas's store of shared collections, music and items) is Atlas's: its pane opens it in Atlas.
+  'armarium/ArmariumPane.tsx': 'assetHandOffs.tsx',
+  'statblocks/editor/interaction/surfaceActions.ts': 'handOffs.tsx',
+  // An installed song or sound opens in Atlas's own Sound view.
+  'packages/components/asset-manager/hooks/useInstalledItemOpener.ts': 'assetHandOffs.tsx',
+  'react/hooks/useDicePreviews.ts': 'paletteSettings.ts',
+  'services/gmScreenKeysSettings.ts': 'paletteSettings.ts',
+  'appearance/lookPictures.ts': 'paletteSettings.ts',
   'dice3d/diceLookRuntime.ts': 'paletteSettings.ts',
 };
 
@@ -110,43 +136,6 @@ export const ALLOWED_PACKAGES = [
  * file, so a newer Atlas that moved it is noticed at once.
  */
 export const PATCHES = [
-  // Atlas 0.19's `inSideOrder` (the order the GM dragged the sides into, `InitiativeState.sideOrder`). The floor's initiativeSideRules
-  // is 0.15's: 0.18 and 0.19 changed more of it (the side roll's timing) than the board needs, so only this function is added. Once
-  // the floor is 0.19 the sync fails on this patch's `find` (Atlas has it): drop it then.
-  {
-    file: 'gameSystems/initiativeSideRules.ts',
-    find: "  return rules.sides ?? defaultSides(rules.firstSide);\n}\n",
-    replace: "  return rules.sides ?? defaultSides(rules.firstSide);\n}\n\n/** `sides` with those `order` names first, in its order, and the rest after them in their own (Atlas 0.19). */\nexport function inSideOrder(sides: readonly SideRef[], order: readonly SideId[] | undefined): SideRef[] {\n  if (!order) return [...sides];\n  const place = (side: SideRef): number => {\n    const index = order.indexOf(side.id);\n    return index < 0 ? order.length : index;\n  };\n  return [...sides].sort((a, b) => place(a) - place(b));\n}\n",
-  },
-  // Atlas 0.17 took the sound keys out of the experimental features and 0.18 added the Sound page key and the brush size keys (the floor, 0.15, has none).
-  {
-    file: 'keyboard/mapHotkeys.ts',
-    find: "  { id: 'nextMood', label: t('hotkey.nextMood'), group: t('hotkey.group.map'), defaultKey: 'n', dmOnly: true, experimental: 'sound' },\n  { id: 'silence', label: t('hotkey.silence'), group: t('hotkey.group.map'), defaultKey: 'Shift+s', dmOnly: true, experimental: 'sound' },\n",
-    replace: "  { id: 'nextMood', label: t('hotkey.nextMood'), group: t('hotkey.group.map'), defaultKey: 'n', dmOnly: true },\n  { id: 'silence', label: t('hotkey.silence'), group: t('hotkey.group.map'), defaultKey: 'Shift+s', dmOnly: true },\n  // Opens the DM screen on its Sound page, and closes it from there (`UIRoot`, `DMScreen`).\n  { id: 'soundPage', label: t('hotkey.soundPage'), group: t('hotkey.group.map'), defaultKey: 's', dmOnly: true },\n",
-  },
-  {
-    file: 'keyboard/mapHotkeys.ts',
-    find: "  { id: 'measure', label: t('hotkey.measure'), group: t('hotkey.group.tools'), defaultKey: 'm' },\n",
-    replace: "  // Run only while the Draw tool or the fog tool is in use (`useToolbarHotkeys`): the size of whichever it is.\n  { id: 'drawSmaller', label: t('hotkey.drawSmaller'), group: t('hotkey.group.tools'), defaultKey: ',', dmOnly: true, repeats: true },\n  { id: 'drawLarger', label: t('hotkey.drawLarger'), group: t('hotkey.group.tools'), defaultKey: '.', dmOnly: true, repeats: true },\n  { id: 'measure', label: t('hotkey.measure'), group: t('hotkey.group.tools'), defaultKey: 'm' },\n",
-  },
-  // Atlas 0.18's Tiny (0.75) and Small (0.875) token sizes, in the size menu and the statblock size map (0.15: both 1).
-  {
-    file: 'pixi/token-renderer/tokenSizing.ts',
-    find: "  { label: t('token.size.medium'), size: 1 },",
-    replace: "  { label: t('token.size.tiny'), size: 0.75 },\n  { label: t('token.size.small'), size: 0.875 },\n  { label: t('token.size.medium'), size: 1 },",
-  },
-  {
-    file: 'pixi/token-renderer/tokenSizing.ts',
-    find: "{ tiny: 1, small: 1, medium: 1,",
-    replace: "{ tiny: 0.75, small: 0.875, medium: 1,",
-  },
-  // Atlas 0.18's quarter-cell snap for Tiny tokens (the floor, 0.15, snaps them to the cell centre). Once the floor is 0.18
-  // the sync fails on this patch's `find` (Atlas has it): drop it then, with the Tiny/Small patches below.
-  {
-    file: 'grid/gridPlacement.ts',
-    find: "  const shift = tokenCenterShift(gridType, cellSize, tokenSize);\n  const cell = snapToCell(",
-    replace: "  // Atlas 0.18's Tiny rule: on a square grid a token half a cell across or less takes the quarter of the cell nearest the pointer.\n  if (!isHexGridType(gridType) && tokenDiameterInCells(tokenSize) <= 0.5) {\n    const tinyCell = snapToCell(point);\n    return {\n      x: tinyCell.x + (point.x <= tinyCell.x ? -1 : 1) * cellSize / 4,\n      y: tinyCell.y + (point.y <= tinyCell.y ? -1 : 1) * cellSize / 4,\n    };\n  }\n  const shift = tokenCenterShift(gridType, cellSize, tokenSize);\n  const cell = snapToCell(",
-  },
   {
     // Tabletop's own lighting and board settings in the palette's Settings tab, before Atlas's toolbar editor entry.
     file: 'react/components/CommandPalette.tsx',
@@ -185,32 +174,38 @@ export const PATCHES = [
     find: "      case 'lighting-settings':\n        return <LightingSettingsPanel />;\n",
     replace: "      case 'lighting-settings':\n        return <LightingSettingsPanel />;\n      case 'tabletop-settings':\n        return <TabletopSettingsPanel onClose={onClose} />;\n      case 'tabletop-sound-settings':\n        return <TabletopSoundPanel />;\n",
   },
-  // Atlas's shortcut help on the board (`board`, src/atlasPort/shims/boardHotkeyHelp.ts): only the shortcuts the board
-  // has, with the keys the board takes (a camera letter with Shift), and the board's own keys as a section of their own.
+  // Atlas's shortcut help on the board (`board`, src/atlasPort/shims/boardHotkeyHelp.ts): Atlas 0.21's cheat sheet with only the
+  // shortcuts the board has, in the keys the board takes (a camera letter with Shift), and the board's own keys as sections of their
+  // own in place of Atlas's map navigation (the 2D map's).
   {
     file: 'keyboard/HotkeyHelp.tsx',
     find: "import { useDialogFocus } from '../onboarding/useDialogFocus';",
-    replace: "import { useDialogFocus } from '../onboarding/useDialogFocus';\nimport type { BoardHotkeyHelp } from '@shims/boardHotkeyHelp';",
+    replace: `import { useDialogFocus } from '../onboarding/useDialogFocus';
+import type { BoardHotkeyHelp } from '@shims/boardHotkeyHelp';`,
   },
   {
     file: 'keyboard/HotkeyHelp.tsx',
-    find: "export function HotkeyHelp({ settings: explicit, onClose, isPlayerView = false }: { settings?: SettingsService | undefined; onClose: () => void; isPlayerView?: boolean }): React.JSX.Element {",
-    replace: "export function HotkeyHelp({ settings: explicit, onClose, isPlayerView = false, board }: { settings?: SettingsService | undefined; onClose: () => void; isPlayerView?: boolean; board?: BoardHotkeyHelp }): React.JSX.Element {",
+    find: `  onTour?: (() => void) | undefined;
+}`,
+    replace: `  onTour?: (() => void) | undefined;
+  /** The 3D board's filter, keys and own sections (Tabletop). */
+  board?: BoardHotkeyHelp | undefined;
+}`,
   },
   {
     file: 'keyboard/HotkeyHelp.tsx',
-    find: "  const actions = availableHotkeys(isPlayerView, (feature) => settings?.isExperimentalOn(feature) ?? false);",
-    replace: "  const actions = availableHotkeys(isPlayerView, (feature) => settings?.isExperimentalOn(feature) ?? false).filter(action => board?.shows(action.id) ?? true);",
+    find: "export function HotkeyHelp({ settings: explicit, onClose, isPlayerView = false, onTour }: HotkeyHelpProps)",
+    replace: "export function HotkeyHelp({ settings: explicit, onClose, isPlayerView = false, onTour, board }: HotkeyHelpProps)",
   },
   {
     file: 'keyboard/HotkeyHelp.tsx',
-    find: "<kbd>{formatHotkey(bindings[action.id])}</kbd>",
-    replace: "<kbd>{formatHotkey(board ? board.binding(action.id, bindings[action.id]) : bindings[action.id])}</kbd>",
-  },
-  {
-    file: 'keyboard/HotkeyHelp.tsx',
-    find: "</section>)}",
-    replace: "</section>)}\n        {board?.sections}",
+    find: "  const sections = useMemo(() => cheatSheetSections(bindings, isPlayerView, Platform.isMacOS), [bindings, isPlayerView]);",
+    replace: `  const sections = useMemo(() => {
+    if (!board) return cheatSheetSections(bindings, isPlayerView, Platform.isMacOS);
+    const taken = Object.fromEntries(Object.entries(bindings).map(([id, key]) => [id, key ? board.binding(id, key) : key])) as typeof bindings;
+    const atlas = cheatSheetSections(taken, isPlayerView, Platform.isMacOS).map((section) => ({ ...section, rows: section.rows.filter((row) => board.shows(row.id)) })).filter((section) => section.rows.length > 0);
+    return [...atlas, ...(board.own ?? [])];
+  }, [bindings, isPlayerView, board]);`,
   },
 ];
 // (Until Atlas 0.12 three more patches swapped the palette's OverlayScroll for a plain div; Atlas 0.15's own palette

@@ -1,8 +1,9 @@
-// Atlas source: src/app/campaigns/campaignUsage.ts @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/campaigns/campaignUsage.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { CAMPAIGN_FORMAT } from './campaignPaths';
 import type { CampaignUsage, StoredCampaign, UsedSpan } from '../../shims/atlasTypes';
-import { isAssetId, isRecord, isTime } from './campaignValues';
+import { isAssetId, isTime } from './campaignValues';
+import { isRecord } from '../utils/guards';
 
 /** The most scenes a campaign remembers; past it the one used longest ago is forgotten. */
 export const MAX_USED_SCENES = 5000;

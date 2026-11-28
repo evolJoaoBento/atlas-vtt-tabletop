@@ -1,4 +1,4 @@
-// Atlas source: src/app/vision/rayPlan.ts @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/vision/rayPlan.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 export const BOUNDARY_RAYS = 64;
 /** The sweep casts a ray at each wall end and this far (radians) to either side of it. */

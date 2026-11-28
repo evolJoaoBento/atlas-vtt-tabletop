@@ -1,13 +1,13 @@
-// Atlas source: src/app/react/components/useInitiativeMotion.ts @ 0.19.0 (AGPL-3.0, hand-copied for Tabletop: the board's widget bar is Atlas's own; only the imports differ).
+// Atlas source: src/app/react/components/useInitiativeMotion.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import type { StoreApi } from 'zustand';
-import type { ViewAtlasState } from '../../storeFactory';
-import type { InitiativeState } from '../../types/initiativeTypes';
+import type { ViewAtlasState } from '../../../shims/paletteSettings';
+import type { InitiativeState } from '../../../shims/atlasTypes';
 import { currentTurnKey } from '../../initiative/turnHolders';
 import { playTurnMotion, snapshotTurn, type TurnSnapshot } from '../../initiative/motion/turnMotion';
 import { enterList, exitList, morphList, type Outward } from '../../initiative/motion/listPresence';
-import { TURN_FLASH_MS } from '../../services/playerInitiativeList';
+import { TURN_FLASH_MS } from '../../services/playerInitiativeView';
 
 /** What a change of the tracker's order is read by: the round, the turn and every combatant's place. */
 function orderOf(initiative: InitiativeState): string {

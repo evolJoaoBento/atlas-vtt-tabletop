@@ -1,4 +1,4 @@
-// Atlas source: src/app/statblocks/format/blockParts.ts @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/statblocks/format/blockParts.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /** The small parts of blocks: the choices their keys offer, conditions and score columns. */
 
@@ -20,7 +20,7 @@ import type {
   SpellsBlock,
 } from '../model/templateTypes';
 import { CONDITION_KEYS, SCORE_COLUMN_KEYS } from './formatKeys';
-import { isRecord } from './jsonValues';
+import { isRecord } from '../../utils/guards';
 import { ObjectReader } from './objectReader';
 import { asOneOf, asString, choices } from './valueReads';
 

@@ -1,9 +1,9 @@
-// Atlas source: src/app/packages/components/asset-manager/utils/tokenSpawnService.ts @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/packages/components/asset-manager/utils/tokenSpawnService.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import type { TokenAsset, AnyAsset, EncounterAsset } from '../types';
 import { placeFormation, type FormationSlot } from '../../../../encounters/encounterFormation';
 import { refQuantity, rolledRefs } from '../../../../encounters/encounterQuantity';
-import type { TokenInput } from '../../../../../shims/atlasTypes';
+import type { TokenInput } from '../../../../types/viewState';
 import { tokenFromFile } from '../../../../resources/resourceFileFormat';
 import { addOffMapCombatants, joinInitiative } from '../../../../../shims/offMap';
 import { t } from '../../../../../shims/i18n';
@@ -11,7 +11,7 @@ import { showNotice } from '../../../../ui/notice';
 import { getSpawnTarget, getViewportCenter, gridPosition, type SpawnContext, type SpawnTarget } from './spawnTarget';
 import { buildTokenData, imageExists, joiningSavedToken, resolveTokenSource, spawnRules } from './tokenSpawnData';
 import { tokenDiameterInCells } from '../../../../pixi/token-renderer/tokenSizing';
-import type { ViewAtlasStore } from '../../../../../shims/atlasTypes';
+import type { ViewAtlasStore } from '../../../../../shims/paletteSettings';
 
 export type { SpawnContext } from './spawnTarget';
 

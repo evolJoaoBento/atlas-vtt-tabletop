@@ -1,4 +1,4 @@
-// Atlas source: src/app/statblocks/library/templateFiles.ts @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/statblocks/library/templateFiles.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * The library's view of template files, without Obsidian: what one file holds
@@ -10,6 +10,7 @@ import { withHeader } from '../model/headerDuplicates';
 import { parseTemplate, type TemplateParseStatus } from '../format/parseTemplate';
 import type { LibraryTemplate } from '../model/resolvedTypes';
 import type { BuiltInTemplate, TemplateId } from '../model/templateTypes';
+import { getLocale } from '../../../shims/i18n';
 
 export const TEMPLATE_EXTENSION = 'atlastemplate';
 
@@ -33,7 +34,7 @@ export interface TemplateIndex {
   duplicates: ReadonlyMap<string, string>;
 }
 
-const BY_NAME = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+const BY_NAME = new Intl.Collator(getLocale(), { numeric: true, sensitivity: 'base' });
 
 export function isTemplatePath(path: string): boolean {
   return path.endsWith(`.${TEMPLATE_EXTENSION}`);

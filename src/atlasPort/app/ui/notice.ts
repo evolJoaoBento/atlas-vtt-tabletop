@@ -1,4 +1,4 @@
-// Atlas source: src/app/ui/notice.ts @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/ui/notice.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { Notice } from 'obsidian';
 import { animateNotice } from './noticeMotion';
@@ -18,6 +18,8 @@ export function showNotice(message: string | DocumentFragment, duration?: number
   const el = notice.containerEl as HTMLElement | undefined;
   if (el) {
     el.classList.add(ATLAS_NOTICE_CLASS);
+    // Read out by screen readers when it appears, without taking the focus
+    el.setAttribute('role', 'status');
     animateNotice(notice);
   }
   return notice;

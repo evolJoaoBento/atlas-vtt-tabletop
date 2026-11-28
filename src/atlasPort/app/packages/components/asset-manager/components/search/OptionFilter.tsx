@@ -1,4 +1,4 @@
-// Atlas source: src/app/packages/components/asset-manager/components/search/OptionFilter.tsx @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/packages/components/asset-manager/components/search/OptionFilter.tsx @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import React, { useEffect, useRef, useState } from 'react';
 import { Search, X, type LucideIcon } from 'lucide-react';

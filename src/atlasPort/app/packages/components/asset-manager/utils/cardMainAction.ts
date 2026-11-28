@@ -1,7 +1,7 @@
-// Atlas source: src/app/packages/components/asset-manager/utils/cardMainAction.ts @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/packages/components/asset-manager/utils/cardMainAction.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import type { AnyAsset } from '../types';
-import { t } from '../../../../../shims/i18n';
+import { t, tPointer } from '../../../../../shims/i18n';
 
 type AssetType = AnyAsset['type'];
 
@@ -15,10 +15,10 @@ const HOVER_HINT: Readonly<Record<AssetType, () => string>> = {
 
 /** The same action told in the selection chip while one card is selected, with the key that runs it. */
 const SELECTED_HINT: Readonly<Record<AssetType, () => string>> = {
-  tokens: () => t('am.selection.spawn'),
-  encounters: () => t('am.selection.spawn'),
-  scenes: () => t('am.selection.openScene'),
-  maps: () => t('am.selection.openMapScene'),
+  tokens: () => tPointer('am.selection.spawn'),
+  encounters: () => tPointer('am.selection.spawn'),
+  scenes: () => tPointer('am.selection.openScene'),
+  maps: () => tPointer('am.selection.openMapScene'),
 };
 
 /** What double-clicking a card of `type` does, for its hover card. */

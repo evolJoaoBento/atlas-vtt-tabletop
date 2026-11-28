@@ -1,4 +1,4 @@
-// Atlas source: src/app/packages/components/asset-manager/hooks/useSidebarLayout.ts @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/packages/components/asset-manager/hooks/useSidebarLayout.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import type * as React from 'react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -78,7 +78,7 @@ export function useSidebarLayout(containerRef: React.RefObject<HTMLElement | nul
   // Captured, so Escape closes the sidebar before it could close the whole asset manager.
   useEffect(() => {
     if (!isPeeking) return;
-    const doc = panelRef.current?.ownerDocument ?? document;
+    const doc = panelRef.current?.ownerDocument ?? activeDocument;
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key !== 'Escape') return;
       event.preventDefault();

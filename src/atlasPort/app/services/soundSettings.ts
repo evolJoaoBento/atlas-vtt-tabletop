@@ -1,4 +1,4 @@
-// Atlas source: src/app/services/soundSettings.ts @ 0.19.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/services/soundSettings.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /** The GM's levels and how sound follows the table; kept in the plugin's data beside the dice volume. */
 export interface SoundSettings {
@@ -15,6 +15,7 @@ export interface SoundSettings {
 
 export const DEFAULT_SOUND_SETTINGS: SoundSettings = { musicDb: 0, ambienceDb: -6, masterDb: 0, fadeSeconds: 4, crossfadeSeconds: 4, followScenes: true };
 
+/** Every fader's range: this device's levels and the mix's own (music and layers), which moods store and a Stream Deck moves. */
 export const CHANNEL_DB_RANGE = { min: -60, max: 6 } as const;
 export const MAX_FADE_SECONDS = 30;
 export const MAX_CROSSFADE_SECONDS = 12;

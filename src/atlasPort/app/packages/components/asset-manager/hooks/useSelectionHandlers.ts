@@ -1,4 +1,4 @@
-// Atlas source: src/app/packages/components/asset-manager/hooks/useSelectionHandlers.ts @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/packages/components/asset-manager/hooks/useSelectionHandlers.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import type * as React from 'react';
 import { useState, useEffect, useRef } from 'react';
@@ -9,6 +9,7 @@ import { clampSpawnCount } from '../utils/spawnCount';
 import { resolveSortOption, sortOptionsFor } from '../utils/assetSort';
 import { isTextEntryTarget } from '../../../../keyboard/textEntry';
 import { movedFolderPathOf, type PathMove } from '../../../../services/renamedPaths';
+import { useStableCallback } from '../../../../react/hooks/useStableCallback';
 
 /** IDs currently rendered, in display order, so Shift-click can span them. */
 export interface VisibleIds {
@@ -53,6 +54,8 @@ export interface SelectionState {
   leaveDeletedFolder: (folderId: string, parentId: string | null) => void;
   handleTagSelect: (tagId: string) => void;
   handleClearSelection: () => void;
+  /** Selects everything in view, or clears a selection that already holds it all: what Mod+A does. */
+  handleSelectAll: () => void;
   /** Back at the root with nothing selected, as a new tab or collection starts. */
   resetForTab: () => void;
   /** Sets how many copies spawning the asset places; 1 clears the counter. */
@@ -64,7 +67,9 @@ export function useSelectionHandlers(
   visibleIds: React.RefObject<VisibleIds>,
   folders: Folder[],
   activeTab: Tab,
-  isOpen: boolean
+  isOpen: boolean,
+  /** An element of the asset manager: Mod+A is listened for in its document. */
+  windowRef: React.RefObject<HTMLElement | null>,
 ): SelectionState {
   const [selectedAssetIds, setSelectedAssetIds] = useState<string[]>([]);
   const [selectedFolderIds, setSelectedFolderIds] = useState<string[]>([]);
@@ -202,20 +207,25 @@ export function useSelectionHandlers(
     return path;
   };
 
+  const handleSelectAll = useStableCallback((): void => {
+    const next = resolveSelectAll({ visible: visibleIds.current, selectedAssetIds, selectedFolderIds });
+    setSelectedAssetIds(next.assets);
+    setSelectedFolderIds(next.folders);
+  });
+
   // ── Select-all shortcut ───────────────────────────────────────
   useEffect(() => {
     if (!isOpen) return;
     const handler = (event: KeyboardEvent): void => {
       if ((event.metaKey || event.ctrlKey) && event.key === 'a' && !isTextEntryTarget(event.target)) {
         event.preventDefault();
-        const next = resolveSelectAll({ visible: visibleIds.current, selectedAssetIds, selectedFolderIds });
-        setSelectedAssetIds(next.assets);
-        setSelectedFolderIds(next.folders);
+        handleSelectAll();
       }
     };
-    document.addEventListener('keydown', handler);
-    return () => document.removeEventListener('keydown', handler);
-  }, [isOpen, visibleIds, selectedAssetIds, selectedFolderIds]);
+    const doc = windowRef.current?.doc ?? activeDocument;
+    doc.addEventListener('keydown', handler);
+    return () => doc.removeEventListener('keydown', handler);
+  }, [isOpen, handleSelectAll]);
 
   const sortBy = resolveSortOption(chosenSortBy, activeTab);
   const sortOptions = sortOptionsFor(activeTab);
@@ -227,7 +237,7 @@ export function useSelectionHandlers(
     setSpawnCounts, setSortBy, setSortOrder,
     handleAssetSelect, handleFolderSelect, handleFolderSelection,
     handleFolderDoubleClick, handleNavigateBack, handleNavigateForward,
-    handleNavigateToFolder, followFolderMoves, leaveDeletedFolder, handleTagSelect, handleClearSelection, resetForTab, handleSpawnCountChange,
+    handleNavigateToFolder, followFolderMoves, leaveDeletedFolder, handleTagSelect, handleClearSelection, handleSelectAll, resetForTab, handleSpawnCountChange,
     getFolderPath,
   };
 }

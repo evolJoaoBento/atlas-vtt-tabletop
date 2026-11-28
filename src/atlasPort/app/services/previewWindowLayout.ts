@@ -1,7 +1,8 @@
-// Atlas source: src/app/services/previewWindowLayout.ts @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/services/previewWindowLayout.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import type { PreviewWindowLayout } from '../../shims/atlasTypes';
 import type { ViewFrame } from '../packages/components/primitives/popoverFit';
+import { clamp } from '../utils/math';
 
 interface Size {
   width: number;
@@ -186,8 +187,4 @@ export class PreviewWindowPlacement {
     this.element.style.width = `${width}px`;
     this.element.style.height = `${height}px`;
   }
-}
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(value, max));
 }

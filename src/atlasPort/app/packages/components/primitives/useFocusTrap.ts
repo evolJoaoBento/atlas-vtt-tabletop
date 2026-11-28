@@ -1,4 +1,4 @@
-// Atlas source: src/app/packages/components/primitives/useFocusTrap.ts @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/packages/components/primitives/useFocusTrap.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { useEffect, type RefObject } from 'react';
 import { keepTabWithin } from './tabStops';

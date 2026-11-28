@@ -1,7 +1,7 @@
-// Atlas source: src/app/react/components/context-menu/tokenSizeMenu.ts @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/react/components/context-menu/tokenSizeMenu.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import type { ContextMenuEntry } from './AtlasContextMenu';
-import { TOKEN_SIZE_OPTIONS } from '../../../pixi/token-renderer/tokenSizing';
+import { TOKEN_SIZE_OPTIONS } from '../../../pixi/token-renderer/tokenSizeOptions';
 import { t } from '../../../../shims/i18n';
 
 /** "Size" submenu shared by the map token menu and the asset manager; `currentSize` undefined means 1×1. */

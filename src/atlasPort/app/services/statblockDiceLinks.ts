@@ -1,4 +1,4 @@
-// Atlas source: src/app/services/statblockDiceLinks.ts @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/services/statblockDiceLinks.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * Click-to-roll dice notation, routed through Atlas' own dice tool (toast, roll
@@ -9,8 +9,8 @@
  *
  * - `linkDiceIn` rewrites text nodes into clickable spans. It must ONLY be used
  *   on static DOM that Atlas produced and owns — the output of Obsidian's
- *   MarkdownRenderer and the DOM a layout's `javascript` block returns, both
- *   rebuilt wholesale on every render.
+ *   MarkdownRenderer (a note's text included, `noteDice/`) and the DOM a
+ *   layout's `javascript` block returns, both rebuilt wholesale on every render.
  *   Never point it at DOM owned by React or Svelte: those frameworks hold
  *   references to the text nodes it replaces, and throw on their next update.
  * - `attachDiceRolling` only listens for clicks, so it is safe on any container.
@@ -28,11 +28,9 @@ import type { AdvantageSide } from '../../shims/atlasTypes';
 import { t } from '../../shims/i18n';
 import { BONUS_ID_ATTRIBUTE } from '../statblocks/rollBonuses/armedBonuses';
 import { splitDiceSegments, toRollFormula } from './statblockDiceText';
+import { isHitDice, markOwnDiceLink } from './ownDiceLinks';
 
 const LINK_CLASS = 'atlas-dice-link';
-
-/** Set by the statblock renderer on the line that holds a creature's hit points. */
-const HIT_POINTS_SELECTOR = '[data-hit-points]';
 
 /** Elements whose text must never be rewritten. */
 const SKIPPED_TAGS = new Set(['SCRIPT', 'STYLE', 'INPUT', 'TEXTAREA', 'BUTTON']);
@@ -73,44 +71,48 @@ function abilityNameFor(node: Node): string | undefined {
   return name?.trim().replace(/[:.]$/, '') || undefined;
 }
 
-function isSkipped(node: Node): boolean {
+function isSkipped(node: Node, skip: string | undefined): boolean {
   const parent = node.parentElement;
   if (!parent) return true;
   if (parent.closest(`.${LINK_CLASS}`)) return true;
+  if (skip && parent.closest(skip)) return true;
   return SKIPPED_TAGS.has(parent.tagName);
 }
 
-function linkTextNode(textNode: Text): void {
+/** A clickable span that rolls `formula`, showing `text`. */
+export function createDiceLink(text: string, formula: string): HTMLElement {
+  const link = createSpan({ cls: LINK_CLASS, text });
+  link.dataset.formula = formula;
+  link.setAttribute('role', 'button');
+  link.setAttribute('tabindex', '0');
+  link.setAttribute('aria-label', t('dice.rollFormula', { formula }));
+  markOwnDiceLink(link);
+  return link;
+}
+
+/** Whether the text node held a roll, now linked. */
+function linkTextNode(textNode: Text): boolean {
   const text = textNode.nodeValue ?? '';
   const segments = splitDiceSegments(text);
-  if (!segments.some((segment) => segment.dice)) return;
+  if (!segments.some((segment) => segment.dice)) return false;
 
   const fragment = createFragment();
   for (const { text: matched, dice } of segments) {
-    if (!dice) {
-      fragment.append(matched);
-      continue;
-    }
-    const link = createSpan();
-    link.className = LINK_CLASS;
-    link.textContent = matched;
-    link.dataset.formula = toRollFormula(matched);
-    link.setAttribute('role', 'button');
-    link.setAttribute('tabindex', '0');
-    link.setAttribute('aria-label', t('dice.rollFormula', { formula: link.dataset.formula ?? '' }));
-    fragment.append(link);
+    fragment.append(dice ? createDiceLink(matched, toRollFormula(matched)) : matched);
   }
   textNode.replaceWith(fragment);
+  return true;
 }
 
 /**
- * Wraps dice notation in `root` with clickable spans.
+ * Wraps dice notation in `root` with clickable spans, leaving the text inside elements that match
+ * `skip` alone. Whether any was linked.
  * Only safe on static, Atlas-owned DOM — see the note at the top of this file.
  */
-export function linkDiceIn(root: HTMLElement): void {
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+export function linkDiceIn(root: HTMLElement, skip?: string): boolean {
+  const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
     acceptNode: (node) =>
-      isSkipped(node) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
+      isSkipped(node, skip) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
   });
 
   const targets: Text[] = [];
@@ -120,7 +122,22 @@ export function linkDiceIn(root: HTMLElement): void {
     current = walker.nextNode();
   }
 
-  targets.forEach((textNode) => linkTextNode(textNode));
+  return targets.map((textNode) => linkTextNode(textNode)).some(Boolean);
+}
+
+/** What a container's roll links do beyond rolling. */
+export interface DiceRollingOptions {
+  /** Receives dice on the hit-points line in place of the ordinary roll, without advantage. */
+  onRollHitPoints?: HitPointsRollHandler | undefined;
+  /** Read at each roll: where it shows rolls no map on screen shows. */
+  offMap?: (() => OffMapRolls | null) | undefined;
+  /** Shows a roll link's right-click menu. */
+  openMenu?: RollMenuOpener | undefined;
+  /**
+   * Links inside an element this matches are left to the surface around it, which rolls them as its
+   * own: a note's text drawn inside a statblock leaves its links to the statblock.
+   */
+  leaves?: string | undefined;
 }
 
 /**
@@ -128,27 +145,23 @@ export function linkDiceIn(root: HTMLElement): void {
  * themselves are produced by the renderer (or by `linkDiceIn` on static DOM),
  * so this never mutates the container. Returns a disposer.
  *
- * Dice on the hit-points line go to `onRollHitPoints` when one is given, and
- * roll without advantage. `offMap` is read at each roll: where it shows rolls
- * no map on screen shows. `openMenu` shows a roll link's right-click menu.
+ * See `DiceRollingOptions` for hit dice, rolls shown off the map, the menu and
+ * links left to another surface.
  */
 export function attachDiceRolling(
   el: HTMLElement,
   app: App,
   getSource: () => DiceRollSource,
-  onRollHitPoints?: HitPointsRollHandler,
-  offMap?: () => OffMapRolls | null,
-  openMenu?: RollMenuOpener,
+  { onRollHitPoints, offMap, openMenu, leaves }: DiceRollingOptions = {},
 ): () => void {
-  const hitDice = (link: HTMLElement, formula: string): boolean =>
-    onRollHitPoints !== undefined && /d\d/i.test(formula) && link.closest(HIT_POINTS_SELECTOR) !== null;
+  const hitDice = (link: HTMLElement): boolean => onRollHitPoints !== undefined && isHitDice(link);
 
   const roll = (link: HTMLElement, side: AdvantageSide | null): void => {
     const formula = link.dataset.formula;
     if (!formula) return;
 
     const abilityName = abilityNameFor(link);
-    if (hitDice(link, formula)) {
+    if (hitDice(link)) {
       onRollHitPoints?.(formula, abilityName);
       return;
     }
@@ -158,8 +171,10 @@ export function attachDiceRolling(
     rollStatblockDice(app, formula, { ...getSource(), abilityName, rolledBonus }, offMap?.(), side);
   };
 
-  const linkOf = (event: Event): HTMLElement | null =>
-    (event.target as HTMLElement | null)?.closest<HTMLElement>(`.${LINK_CLASS}`) ?? null;
+  const linkOf = (event: Event): HTMLElement | null => {
+    const link = (event.target as HTMLElement | null)?.closest<HTMLElement>(`.${LINK_CLASS}`) ?? null;
+    return link && leaves && link.closest(leaves) ? null : link;
+  };
 
   const onClick = (event: MouseEvent): void => {
     const link = linkOf(event);
@@ -182,7 +197,7 @@ export function attachDiceRolling(
   const onContextMenu = (event: MouseEvent): void => {
     const link = linkOf(event);
     const formula = link?.dataset.formula;
-    if (!openMenu || !link || !formula || hitDice(link, formula)) return;
+    if (!openMenu || !link || !formula || hitDice(link)) return;
     event.preventDefault();
     event.stopPropagation();
     const rules = statblockRollingDice(app, getSource(), offMap?.());
@@ -214,6 +229,7 @@ export function diceLinkProps(matched: string): {
   role: string;
   tabIndex: number;
   'aria-label': string;
+  ref: (link: HTMLElement | null) => void;
 } {
   const formula = toRollFormula(matched);
   return {
@@ -222,5 +238,6 @@ export function diceLinkProps(matched: string): {
     role: 'button',
     tabIndex: 0,
     'aria-label': t('dice.rollFormula', { formula }),
+    ref: markOwnDiceLink,
   };
 }

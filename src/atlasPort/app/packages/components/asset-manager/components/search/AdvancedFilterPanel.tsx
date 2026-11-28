@@ -1,4 +1,4 @@
-// Atlas source: src/app/packages/components/asset-manager/components/search/AdvancedFilterPanel.tsx @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/packages/components/asset-manager/components/search/AdvancedFilterPanel.tsx @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import React, { useEffect, useRef } from 'react';
 import { motion } from 'framer-motion';
@@ -40,7 +40,7 @@ export function AdvancedFilterPanel({ panel, onClose, onReset, anchorRef }: Adva
   useFocusTrap(rootRef);
 
   useEffect(() => {
-    const doc = rootRef.current?.ownerDocument ?? document;
+    const doc = rootRef.current?.ownerDocument ?? activeDocument;
     const onPointerDown = (event: PointerEvent): void => {
       const target = event.target as Node;
       if (!rootRef.current?.contains(target) && !anchorRef.current?.contains(target)) onClose();

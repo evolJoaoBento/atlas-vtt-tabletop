@@ -1,4 +1,4 @@
-// Atlas source: src/app/stores/history/historyActor.ts @ 0.19.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/stores/history/historyActor.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /** Who a write to the store comes from: the GM, or Atlas itself (`untracked`). Only the GM's writes become undo steps. */
 export type HistoryActor = { readonly kind: 'gm' } | { readonly kind: 'system' };

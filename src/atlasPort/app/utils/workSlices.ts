@@ -1,4 +1,4 @@
-// Atlas source: src/app/utils/workSlices.ts @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/utils/workSlices.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /** How long a job may run before the browser gets a turn: half a frame at 60 Hz, so a frame is rarely missed. */
 export const WORK_SLICE_MS = 8;
@@ -15,6 +15,8 @@ interface YieldingScheduler {
  * would wait forever.
  */
 function yieldToMain(): Promise<void> {
+  // Only where a test has taken its document down while a job it started still runs: no browser waits for a turn.
+  if (typeof window === 'undefined') return Promise.resolve();
   const scheduler = (window as { scheduler?: YieldingScheduler }).scheduler;
   if (typeof scheduler?.yield === 'function') return scheduler.yield();
   return new Promise((resolve) => { window.setTimeout(resolve, 0); });

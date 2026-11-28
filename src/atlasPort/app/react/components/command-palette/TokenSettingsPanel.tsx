@@ -1,4 +1,4 @@
-// Atlas source: src/app/react/components/command-palette/TokenSettingsPanel.tsx @ 0.19.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/react/components/command-palette/TokenSettingsPanel.tsx @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import React, { useCallback, useSyncExternalStore } from 'react';
 import { SettingToggleRow } from './SettingRows';
@@ -8,7 +8,7 @@ import { slottedResources } from '../../../resources/resourceSlots';
 import { toggleHidden } from '../../../resources/sceneVisibility';
 import { useResourcesOfMap } from '../../../resources/useMapResources';
 import { resourceToggleLabel } from './resourceToggleLabel';
-import { DEFAULT_TOKEN_SETTINGS } from '../../../../shims/paletteSettings';
+import { DEFAULT_TOKEN_SETTINGS } from '../../../types/viewState';
 import { t } from '../../../../shims/i18n';
 
 type TokenToggleKey = 'showNameplates' | 'showInstanceBadges';

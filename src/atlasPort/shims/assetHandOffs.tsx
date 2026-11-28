@@ -2,7 +2,7 @@
 // creator, encounter builder, new scene, statblock link, new collection, collection export/import, Universal VTT import,
 // player characters, deleting token assets (Atlas checks the maps that use them first), and the starter tokens offer. None needs the board, so the
 // board opens Atlas's own asset manager on the tab instead of carrying a second copy of them.
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Notice, type App } from 'obsidian';
 import { AtlasBridge, type AssetTab } from '../../atlasBridge';
 
@@ -107,4 +107,49 @@ export function BestiaryTokensOffer({ variant, fallback = null }: { variant: 'em
 /** The sidebar offer's dismissal (packages/components/asset-manager/hooks/useStarterOfferDismissal.ts): never shown. */
 export function useStarterOfferDismissal(..._args: unknown[]): { dismissed: boolean; dismiss: undefined } {
   return { dismissed: true, dismiss: undefined };
+}
+
+// Atlas 0.21's Armarium (its store of shared collections, music and items) and sharing to it are Atlas's: the board's asset
+// manager opens them in Atlas's own.
+function openArmarium(page?: string): boolean {
+  const manager = (boardApp as any)?.plugins?.plugins?.['atlas-vtt']?.globalAssetManager;
+  if (typeof manager?.openArmarium !== 'function') return false;
+  manager.openArmarium(page);
+  return true;
+}
+
+/** The Armarium's pane: shown, it opens the Armarium in Atlas's asset manager (`openArmarium`). */
+export function ArmariumPane({ shown = true, url }: Props): null {
+  useEffect(() => {
+    if (!shown) return;
+    if (!openArmarium(typeof url === 'string' ? url : undefined)) new Notice('Tabletop: the Armarium needs Atlas.');
+  }, [shown, url]);
+  return null;
+}
+export function pickMusicToShare(..._args: unknown[]): void { if (!openArmarium()) handOff('Share music in the Armarium'); }
+export function pickItemToShare(..._args: unknown[]): void { if (!openArmarium()) handOff('Share in the Armarium'); }
+export function openItemShare(..._args: unknown[]): void { if (!openArmarium()) handOff('Share in the Armarium'); }
+export function openMusicShare(..._args: unknown[]): void { if (!openArmarium()) handOff('Share music in the Armarium'); }
+export function shareMusicFiles(..._args: unknown[]): void { if (!openArmarium()) handOff('Share music in the Armarium'); }
+export function itemShareEntries(..._args: unknown[]): never[] { return []; }
+
+/**
+ * Atlas 0.21's `useInstalledItemOpener`: where an item installed from the Armarium opens. A game system opens the collection
+ * settings on their System tab and a dice set on their Dice tab (the Dice Lab); a statblock template and music are Atlas's.
+ */
+export function useInstalledItemOpener({ selectedCollection, setSettingsModalCollectionId }: Props): {
+  openerFor: (item: { kind: string }) => (() => void) | null; openSound: () => void; settingsTab: string; resetSettingsTab: () => void;
+} {
+  const [settingsTab, setSettingsTab] = useState('system');
+  const openSettings = (tab: string): void => { setSettingsTab(tab); setSettingsModalCollectionId(selectedCollection); };
+  return {
+    openerFor: (item) => {
+      if (item.kind === 'system-preset') return selectedCollection ? () => openSettings('system') : null;
+      if (item.kind === 'dice-set') return selectedCollection ? () => openSettings('dice') : null;
+      return null;
+    },
+    openSound: () => handOff('Music'),
+    settingsTab,
+    resetSettingsTab: () => setSettingsTab('system'),
+  };
 }

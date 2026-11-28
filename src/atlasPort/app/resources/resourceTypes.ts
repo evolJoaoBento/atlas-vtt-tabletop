@@ -1,4 +1,4 @@
-// Atlas source: src/app/resources/resourceTypes.ts @ 0.20.0 (AGPL-3.0, hand-copied for Tabletop: the board's player window shows Atlas's own initiative list; only the imports differ).
+// Atlas source: src/app/resources/resourceTypes.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * Expendable token resources (HP, STR, Stress, ammunition…) defined per

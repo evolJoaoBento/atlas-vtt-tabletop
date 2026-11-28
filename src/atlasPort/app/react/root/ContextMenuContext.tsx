@@ -1,5 +1,6 @@
-// Atlas source: src/app/react/root/ContextMenuContext.tsx @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/react/root/ContextMenuContext.tsx @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
+import { touchMenuPosition } from '../../input/touchMenuPoint';
 import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
@@ -219,19 +220,21 @@ export const ContextMenuProvider: React.FC<ContextMenuProviderProps> = ({ childr
   useEffect(() => {
     const menu = menuElement.current;
     const active = menu?.ownerDocument.activeElement;
-    if (isOpen || !menu?.isConnected || !(active instanceof HTMLElement) || !menu.contains(active)) return;
+    if (isOpen || !menu?.isConnected || !active?.instanceOf(HTMLElement) || !menu.contains(active)) return;
     active.blur();
     if (returnFocus.current?.isConnected) returnFocus.current.focus({ preventScroll: true });
   }, [isOpen]);
 
-  const open = useCallback((entries: ContextMenuEntry[], position: { x: number; y: number }, options?: ContextMenuOptions): void => {
+  const open = useCallback((entries: ContextMenuEntry[], at: { x: number; y: number }, options?: ContextMenuOptions): void => {
     told();
     closing.current = options?.onClose;
     const doc = bodyRef.current?.ownerDocument;
     // Global callers may be served by a provider in another leaf: use the clicked view.
     const collisionBoundary = options?.returnFocus?.closest('.workspace-leaf')
-      ?? doc?.elementFromPoint?.(position.x, position.y)?.closest('.workspace-leaf')
-      ?? leafHolding(anchorElement.current, position);
+      ?? doc?.elementFromPoint?.(at.x, at.y)?.closest('.workspace-leaf')
+      ?? leafHolding(anchorElement.current, at);
+    // A finger covers what lies below it: the menu its long press asked for stands a row higher
+    const position = touchMenuPosition(at);
     setMenuState({ entries, position, returnFocus: options?.returnFocus ?? null, collisionBoundary, label: options?.label });
     setIsOpen(true);
   }, [told]);
@@ -335,7 +338,7 @@ export function RingColorGrid({ tokenId, closeMenu }: { tokenId: string; closeMe
 
   const resolveHex = (cssVar: string | undefined, fallback: string): string => {
     if (!cssVar) return fallback;
-    const value = getComputedStyle(document.documentElement).getPropertyValue(cssVar).trim();
+    const value = getComputedStyle(activeDocument.documentElement).getPropertyValue(cssVar).trim();
     return /^#[0-9a-f]{6}$/i.test(value) ? value : fallback;
   };
 

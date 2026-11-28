@@ -1,10 +1,7 @@
-// Atlas source: src/app/packages/components/asset-manager/utils/assetReconcile.ts @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/packages/components/asset-manager/utils/assetReconcile.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import type { AnyAsset } from '../types';
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
-}
+import { isRecord } from '../../../../utils/guards';
 
 /** Whether two values of an asset are the same data: primitives, arrays and plain objects, compared in depth. */
 function sameValue(a: unknown, b: unknown): boolean {

@@ -1,12 +1,12 @@
-// Atlas source: src/app/services/statblockHitPoints.ts @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/services/statblockHitPoints.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { mapResources } from '../resources/collectionResources';
 import { isHitPointsKey } from '../resources/resourceFields';
 import { resourceUpdate } from '../resources/resourceValues';
 import type { App } from 'obsidian';
 import { ATLAS_VIEW_TYPE } from '../atlasViewType';
-import type { ViewAtlasStore } from '../../shims/atlasTypes';
-import type { TokenUpdates } from '../../shims/atlasTypes';
+import type { ViewAtlasStore } from '../../shims/paletteSettings';
+import type { TokenUpdates } from '../types/viewState';
 import { rollStatblockDice, type OffMapRolls } from './statblockRolls';
 import { rulesLookup } from './mapRules';
 import type { TokenVitals } from './statblockVitalsSync';

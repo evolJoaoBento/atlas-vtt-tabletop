@@ -1,4 +1,4 @@
-// Atlas source: src/app/lighting/wallSides.ts @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/lighting/wallSides.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { Q_SCALE, type QShape } from '../types/shapeTypes';
 import type { Point } from '../../shims/atlasTypes';

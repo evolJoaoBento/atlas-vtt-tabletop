@@ -1,4 +1,4 @@
-// Atlas source: src/app/packages/components/asset-manager/contextMenus/assetContextMenu.ts @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/packages/components/asset-manager/contextMenus/assetContextMenu.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { App as ObsidianApp } from 'obsidian';
 import { MENU_SEPARATOR, type ContextMenuEntry } from '../../../../react/components/context-menu/AtlasContextMenu';
@@ -23,7 +23,7 @@ import { openScene } from '../../../../../shims/boardOpen';
 import { assetEditEntries } from './assetEditEntries';
 import { assetOrganiseEntries } from './assetOrganiseEntries';
 import { deleteAssetsEntry, type DeleteAssetsDeps } from './deleteAssetsEntry';
-import { alignedEntries } from '../../../../statblocks/editor/interaction/surfaceActions';
+import { alignedEntries } from '../../../../../shims/handOffs';
 import { formatHotkey } from '../../../../keyboard/mapHotkeys';
 import { t } from '../../../../../shims/i18n';
 import { diceRandom } from '../../../../services/offlineDiceInputs';

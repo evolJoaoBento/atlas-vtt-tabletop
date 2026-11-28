@@ -1,4 +1,4 @@
-// Atlas source: src/app/loot/lootQueryView.ts @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/loot/lootQueryView.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import {
   BasesView,
@@ -188,7 +188,8 @@ export class LootBaseQuery {
   async start(): Promise<void> {
     this.stop();
     routes.set(this.id, { onSnapshot: this.listener.onSnapshot, onUnreadable: this.listener.onUnreadable, onAttach: () => { this.attached = true; } });
-    const host = document.body.createDiv({
+    // In the main window, which holds the workspace: a popout may close while the query still runs.
+    const host = this.app.workspace.containerEl.doc.body.createDiv({
       cls: 'atlas-loot-query-host',
       attr: { [HOST_ATTRIBUTE]: this.id, 'aria-hidden': 'true' },
     });

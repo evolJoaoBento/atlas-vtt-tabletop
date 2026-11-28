@@ -1,6 +1,6 @@
-// Atlas source: src/app/packages/components/asset-manager/components/ModalLayer.tsx @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/packages/components/asset-manager/components/ModalLayer.tsx @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
-import React, { useState } from 'react';
+import React, { useState, type RefObject } from 'react';
 import { AnimatePresence } from 'framer-motion';
 import { TokenCreator } from '../../../../../shims/assetHandOffs';
 import { EncounterBuilder } from '../../../../../shims/assetHandOffs';
@@ -22,6 +22,7 @@ import type { TagsAndCollectionsState } from '../hooks/useTagsAndCollections';
 import type { StatblockLinkState } from '../hooks/useStatblockLink';
 import { useUvttImport } from '../../../../../shims/assetHandOffs';
 import { useFloorsChoice } from '../hooks/useFloorsChoice';
+import { useInstalledItemOpener } from '../../../../../shims/assetHandOffs';
 import { UvttFloorsDialog } from './UvttFloorsDialog';
 import { tagGroupOfTab } from '../utils/assetTags';
 import { newStatblockOption } from '../../../../../shims/handOffs';
@@ -48,12 +49,15 @@ export interface ModalLayerProps {
   crud: AssetCrudActions;
   tags: TagsAndCollectionsState;
   statblock: StatblockLinkState;
+  /** An element of the asset manager's window. */
+  windowRef: RefObject<HTMLElement | null>;
 }
 
 export function ModalLayer({
-  isOpen, activeTab, selectedCollection, onClose, data, sel, crud, tags, statblock,
+  isOpen, activeTab, selectedCollection, onClose, data, sel, crud, tags, statblock, windowRef,
 }: ModalLayerProps): React.JSX.Element {
   const floors = useFloorsChoice(isOpen);
+  const itemOpener = useInstalledItemOpener({ app: data.app, selectedCollection, setSettingsModalCollectionId: crud.setSettingsModalCollectionId, closeAssetManager: onClose });
   const [dropped, setDropped] = useState<DroppedFiles | null>(null);
   const droppedFor = (creator: CreatorMode): { initialFiles?: File[] } => (dropped?.creator === creator ? { initialFiles: dropped.files } : {});
   const closeMapCreator = (): void => {
@@ -64,6 +68,7 @@ export function ModalLayer({
     app: data.app,
     assetService: data.assetService,
     isOpen,
+    windowRef,
     isMapCreatorOpen: crud.isMapCreatorOpen,
     // Every dialog of this layer but the map creator, which says for itself whether it stays
     isBusy: crud.isTokenCreatorOpen || crud.isEncounterBuilderOpen || crud.isCreateSceneModalOpen || crud.isMoveModalOpen || crud.collectionPick !== null || crud.isCreateFolderModalOpen
@@ -109,7 +114,11 @@ export function ModalLayer({
         transfer={crud.transfer}
         confirmExport={crud.confirmExport}
         confirmImport={crud.confirmImport}
+        confirmItemImport={crud.confirmItemImport}
+        confirmMusicImport={crud.confirmMusicImport}
         closeTransfer={crud.closeTransfer}
+        openerFor={itemOpener.openerFor}
+        openSound={itemOpener.openSound}
       />
 
       {/* Token Creator */}
@@ -308,8 +317,9 @@ export function ModalLayer({
         {crud.settingsModalCollectionId && (
           <CollectionSettingsModal
             isOpen={true}
-            onClose={() => crud.setSettingsModalCollectionId(null)}
+            onClose={() => { crud.setSettingsModalCollectionId(null); itemOpener.resetSettingsTab(); }}
             collectionId={crud.settingsModalCollectionId}
+            initialTab={itemOpener.settingsTab}
             // The template opens in a tab, which the asset manager would cover.
             onEditTemplate={(templateId, collectionId) => {
               onClose();

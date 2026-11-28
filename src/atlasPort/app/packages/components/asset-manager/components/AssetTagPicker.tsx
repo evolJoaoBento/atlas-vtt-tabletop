@@ -1,4 +1,4 @@
-// Atlas source: src/app/packages/components/asset-manager/components/AssetTagPicker.tsx @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/packages/components/asset-manager/components/AssetTagPicker.tsx @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Check, Plus, Search } from 'lucide-react';
@@ -8,6 +8,7 @@ import { tagPickerOptions, toggleAssetTag } from '../utils/assetTags';
 import { useAssetTagMenuActions } from './assetTagMenuContext';
 import { STANDING_LIST } from '../../../../keyboard/tooltipEscape';
 import { t } from '../../../../../shims/i18n';
+import { revealInList } from '../../../../utils/scrollWithin';
 
 interface AssetTagPickerProps {
   asset: AnyAsset;
@@ -40,7 +41,8 @@ export function AssetTagPicker({ asset }: AssetTagPickerProps): React.ReactEleme
   }, []);
 
   useEffect(() => {
-    listRef.current?.querySelector('[data-active]')?.scrollIntoView({ block: 'nearest' });
+    const row = listRef.current?.querySelector('[data-active]');
+    if (row) revealInList(row);
   }, [activeIndex]);
 
   const toggle = (tag: Tag): void => {

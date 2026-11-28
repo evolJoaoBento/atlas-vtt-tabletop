@@ -1,4 +1,4 @@
-// Atlas source: src/app/statblocks/format/parseBlocks.ts @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/statblocks/format/parseBlocks.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * Reads the layout and its blocks. A block of a type this Atlas does not know,
@@ -14,7 +14,8 @@ import {
   SPELL_LOOKS, STAT_LOOKS, TAG_LOOKS, TITLE_LEVELS, TRACK_COUNTS, TRACK_LOOKS, WHEN_EMPTY, readCondition, readScoreColumn,
 } from './blockParts';
 import { LAYOUT_KEYS, blockKeys, isFileBlockType, type BlockKey, type FileBlockType } from './formatKeys';
-import { describeValue, isRecord, jsonRecordCopy, own } from './jsonValues';
+import { describeValue, jsonRecordCopy, own } from './jsonValues';
+import { isRecord } from '../../utils/guards';
 import { ObjectReader } from './objectReader';
 import { JSON_OBJECT, asJsonRecord, asOneOf, asPositiveInteger, asPositiveNumber, asString, asTrue, choices } from './valueReads';
 

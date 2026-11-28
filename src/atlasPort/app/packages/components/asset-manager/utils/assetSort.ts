@@ -1,8 +1,8 @@
-// Atlas source: src/app/packages/components/asset-manager/utils/assetSort.ts @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/packages/components/asset-manager/utils/assetSort.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import type { CreatureRating } from '../../../../creatures/creatureFacts';
 import type { AnyAsset, EncounterAsset, SortOption, SortOrder, Tab } from '../types';
-import { t } from '../../../../../shims/i18n';
+import { getLocale, t } from '../../../../../shims/i18n';
 import { isCharacterTab } from './tabKinds';
 
 export const SORT_LABELS: Record<SortOption, string> = {
@@ -32,7 +32,7 @@ export function resolveSortOption(requested: SortOption, tab: Tab): SortOption {
 type AssetComparator = (a: AnyAsset, b: AnyAsset) => number;
 
 // Numeric so "Goblin 2" sorts before "Goblin 10"; base sensitivity ignores case and accents.
-const nameCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+const nameCollator = new Intl.Collator(getLocale(), { numeric: true, sensitivity: 'base' });
 
 const DIFFICULTY_RANK: Record<NonNullable<EncounterAsset['difficulty']>, number> = {
   easy: 0, medium: 1, hard: 2, deadly: 3,

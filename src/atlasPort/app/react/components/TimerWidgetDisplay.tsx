@@ -1,10 +1,10 @@
-// Atlas source: src/app/react/components/TimerWidgetDisplay.tsx @ 0.19.0 (AGPL-3.0, hand-copied for Tabletop: the board's widget bar is Atlas's own; only the imports differ).
+// Atlas source: src/app/react/components/TimerWidgetDisplay.tsx @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import React, { useState, useEffect, useRef, useCallback, useImperativeHandle } from 'react';
 import { Play, Pause, RotateCcw } from 'lucide-react';
 import { useAtlasUI } from '../../../shims/atlasUI';
-import type { TimerWidget } from '../../types/widgetTypes';
-import type { ViewAtlasStore } from '../../storeFactory';
+import type { TimerWidget } from '../../../shims/atlasTypes';
+import type { ViewAtlasStore } from '../../../shims/paletteSettings';
 import { WidgetIconGlyph } from './WidgetIconGlyph';
 import { LabelTooltip } from '../../packages/components/primitives/tooltip';
 import { DEFAULT_TIMER_COLOR, formatTimerTime, resetTimer, startedTimer, timerAt, timerRun } from '../../utils/timerWidget';
@@ -191,7 +191,7 @@ export function TimerWidgetDisplay({
           {/* GM-only controls: play/pause */}
           {!isPlayerView && (
             <LabelTooltip label={isRunning ? t('timer.pause') : t('timer.start')}>
-              <button
+              <button type="button"
                 onClick={handlePlayPause}
                 className="atlas-timer-btn"
               >
@@ -226,7 +226,7 @@ export function TimerWidgetDisplay({
           {/* GM-only controls: reset */}
           {!isPlayerView && (
             <LabelTooltip label={t('common.reset')}>
-              <button
+              <button type="button"
                 onClick={handleReset}
                 className="atlas-timer-btn"
               >

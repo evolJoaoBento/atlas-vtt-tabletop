@@ -1,8 +1,7 @@
-// Atlas source: src/app/lighting/sealPlugs.ts @ 0.19.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/lighting/sealPlugs.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import type { Point } from '../../shims/atlasTypes';
 
-/** The sides of a plug. */
 const PLUG_SIDES = 16;
 /** Wall ends closed off whole share a plug where they lie in the same square of this size. */
 const PLUG_CELL = 0.125;

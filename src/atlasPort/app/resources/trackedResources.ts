@@ -1,4 +1,4 @@
-// Atlas source: src/app/resources/trackedResources.ts @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/resources/trackedResources.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * A template's tracked numbers as resources of the character, beside its collection's: what the

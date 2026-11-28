@@ -1,4 +1,4 @@
-// Atlas source: src/app/services/atlasSettings.ts @ 0.19.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/services/atlasSettings.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { Platform } from 'obsidian';
 import { keptHotkeys, readHotkeyOverrides, type HotkeyOverrides } from '../keyboard/hotkeyOverrides';
@@ -8,12 +8,14 @@ import type { ExperimentalFeatureId } from '../experimental/experimentalFeatures
 import { DEFAULT_DICE_LOOK, type DiceColour, type DiceFont } from '../dice3d/diceLook';
 import { readToolbarLayout, type StoredToolbarLayout } from '../toolbar/toolbarLayout';
 import type { PlayersListEdge } from '../initiative/initiativeLayout';
-import { DEFAULT_DUNGEON_GENERATOR_SETTINGS, type DungeonGeneratorSettings } from '../dungeons/generatorSettings';
+import { DEFAULT_DUNGEON_GENERATOR_SETTINGS, type DungeonGeneratorSettings } from '../../shims/paletteSettings';
 import { DEFAULT_SOUND_SETTINGS, type SoundSettings } from './soundSettings';
 import type { SharedSoundRoots } from '../../shims/atlasTypes';
 import { DEFAULT_TABLE_TV_SETTINGS, readTableTvSettings, type TableTvSettings } from './tableTvSettings';
+import { readGmScreenKeys, type GmScreenKeys } from '../../shims/paletteSettings';
 import { DEFAULT_FOG_EDGE, type FogEdge } from '../fog/fogEdge';
 import { DEFAULT_DRAG_DISTANCE, type DragDistance } from '../measure/dragDistance';
+import { isRecord } from '../utils/guards';
 
 /**
  * How wheel events drive the map viewport.
@@ -27,7 +29,7 @@ export interface NavigationSettings {
 }
 
 /** Every tutorial Atlas has; the settings list those the user finished or skipped. */
-export const TUTORIAL_IDS = ['dashboard', 'map', 'online', 'tableLog', 'assets', 'palette', 'tokenStatblocks', 'lootSettings', 'lootRoller', 'lootResults', 'savedRolls'] as const;
+export const TUTORIAL_IDS = ['welcome', 'dashboard', 'map', 'online', 'tableLog', 'assets', 'palette', 'tokenStatblocks', 'lootSettings', 'lootRoller', 'lootResults', 'savedRolls'] as const;
 export type TutorialId = typeof TUTORIAL_IDS[number];
 
 export interface AtlasSettings {
@@ -67,7 +69,7 @@ export interface AtlasSettings {
   fogEdge: FogEdge;
   /** When a dragged token shows how far it has moved: always, only while a fight runs, or never. Read with `getDragDistance`. */
   dragDistance: DragDistance;
-  /** Colour of the dice: card stock, dark or the accent colour. Read with `getDiceLook`. */
+  /** Colour of the dice: card stock, dark, the accent colour or a colour of the Appearance page. Read with `getDiceLook`. */
   diceColour: DiceColour;
   /** Face of the dice numerals and roll totals. Read with `getDiceLook`. */
   diceFont: DiceFont;
@@ -89,6 +91,8 @@ export interface AtlasSettings {
   toolbar: StoredToolbarLayout;
   /** Whether the bars along the bottom and the level switcher show only while the pointer is near them; unset, always shown. Read with `isToolbarAutoHide`. */
   toolbarAutoHide?: boolean;
+  /** The GM screen's grids of keys, by kind of device, each only once the GM changed it. Read with `getGmScreenKeys`. */
+  gmScreenKeys?: GmScreenKeys | undefined;
   /** The dungeon generator's style, view and last tags. Read with `getDungeonGenerator`. */
   dungeonGenerator: DungeonGeneratorSettings;
   localPlayerView: {
@@ -115,6 +119,10 @@ export interface AtlasSettings {
     initiativeMaxCards: number;
     /** Online play: players draw and write on the shared map with a Draw tool of their own. */
     playersDraw: boolean;
+    /** Online play: players at a closed door may ask the GM to open it. */
+    playersOpenDoors: boolean;
+    /** Online play: every player sees through every player character's vision; off, each through their own characters' alone. */
+    sharedVision: boolean;
   };
   /** The player view on a TV lying on the table (TrueScale). Read with `getTableTvSettings`. */
   tableTv: TableTvSettings;
@@ -162,6 +170,8 @@ export const DEFAULT_SETTINGS: AtlasSettings = {
     turnDim: false,
     initiativeMaxCards: 0,
     playersDraw: false,
+    playersOpenDoors: false,
+    sharedVision: false,
   },
   tableTv: DEFAULT_TABLE_TV_SETTINGS,
 };
@@ -171,10 +181,6 @@ export const DEFAULT_SETTINGS: AtlasSettings = {
  * is the device's (local storage), the user's game system presets are vault files.
  */
 const NOT_PREFERENCES = ['navigation', 'systemPresets'] as const;
-
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
 
 /** `target` with `source`'s values on top, records merged key by key; keys only `source` has are kept. */
 function deepMerge<T extends object>(target: T, source: Partial<T>): T {
@@ -209,6 +215,7 @@ export function readStoredSettings(stored: unknown, inputMode: NavigationInputMo
       navigation: { inputMode },
       experimental: isRecord(record.experimental) ? merged.experimental : {},
       toolbar: readToolbarLayout(record.toolbar),
+      gmScreenKeys: readGmScreenKeys(record.gmScreenKeys),
       tableTv: readTableTvSettings(record.tableTv),
       hiddenStarterOffers: readIdList(record.hiddenStarterOffers),
       hiddenSoundOffers: readIdList(record.hiddenSoundOffers),

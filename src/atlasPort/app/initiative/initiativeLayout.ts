@@ -1,4 +1,4 @@
-// Atlas source: src/app/initiative/initiativeLayout.ts @ 0.19.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/initiative/initiativeLayout.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * Where the players' list stands: down the right edge, across the top or bottom one, or down the left edge, turned
