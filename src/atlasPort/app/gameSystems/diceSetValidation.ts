@@ -1,4 +1,4 @@
-// Atlas source: src/app/gameSystems/diceSetValidation.ts @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/gameSystems/diceSetValidation.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * Reading a dice set from its file: everything is checked, nothing taken for
@@ -11,6 +11,7 @@ import type { AdvantageRule, DiceSet, DiceSetDie } from '../../shims/atlasTypes'
 import { BUILT_IN_DICE_SET_PREFIX } from './builtInDiceSets';
 import { CRIT_RULES, parseExplodeRule } from './diceRules';
 import { MAX_SET_DICE, MAX_SET_GROUPS, MAX_SET_SIDES, isDieColour } from './diceSets';
+import { isRecord } from '../utils/guards';
 
 /** The format of a dice set file; a set of a later one is read and never written. */
 export const DICE_SET_FORMAT = 1;
@@ -18,9 +19,6 @@ export const DICE_SET_FORMAT = 1;
 export const MAX_DICE_NAME_LENGTH = 40;
 /** The largest number advantage adds (or disadvantage subtracts). */
 export const MAX_ADVANTAGE_NUMBER = 99;
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 function isWhole(value: unknown, least: number, most: number): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= least && value <= most;

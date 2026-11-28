@@ -7,7 +7,7 @@
 import '../atlasPort/installHost';
 import type { App } from 'obsidian';
 import { PlayerInitiativePanel } from '../atlasPort/app/services/PlayerInitiativePanel';
-import { initiativeScaleOf } from '../atlasPort/app/services/playerInitiativeList';
+import { initiativeScaleOf } from '../atlasPort/app/services/playerInitiativeView';
 import { playerWindowSettings } from '../atlasPort/shims/settingsService';
 import type { WidgetBarView } from './widgetBar';
 

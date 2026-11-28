@@ -1,4 +1,4 @@
-// Atlas source: src/app/utils/swallowClick.ts @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/utils/swallowClick.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * The click a browser sends after a drag's release would press what the drag began on (switch

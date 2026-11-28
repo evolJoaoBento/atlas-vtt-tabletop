@@ -1,4 +1,4 @@
-// Atlas source: src/app/packages/components/asset-manager/components/search/CreatureFilterControls.tsx @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/packages/components/asset-manager/components/search/CreatureFilterControls.tsx @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import React, { useState } from 'react';
 import type { HiddenSummary, OptionsFacet, RangeFacet } from '../../../../../creatures/creatureFilterEngine';
@@ -12,7 +12,7 @@ import { FilterSection } from './FilterSection';
 import { OptionFilter } from './OptionFilter';
 import { RangeFilter } from './RangeFilter';
 import { filterGlyph } from '../../search/filterGlyphs';
-import { t } from '../../../../../../shims/i18n';
+import { t, tPointer } from '../../../../../../shims/i18n';
 
 const STATBLOCK_CHOICES = [
   { value: 'any', label: t('filters.all') },
@@ -103,7 +103,7 @@ export function CreatureFilterControls({ panel, statblockFilter = true }: Creatu
 
   return (
     <>
-      <p className="atlas-filter-panel__hint">{t('filters.hint')}</p>
+      <p className="atlas-filter-panel__hint">{tPointer('filters.hint')}</p>
       {statblockFilter && (
         <FilterSection title={t('filters.statblock')} active={selection.statblock !== 'any'}>
           <SegmentedControl

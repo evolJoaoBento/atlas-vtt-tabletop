@@ -1,4 +1,4 @@
-// Atlas source: src/app/packages/components/primitives/InputModal.tsx @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/packages/components/primitives/InputModal.tsx @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import React, { useState, useRef, useEffect, useId } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -6,6 +6,7 @@ import { CloseButton } from './CloseButton';
 import { Button } from './button';
 import { dialogOverlayMotion, useDialogWindowVariants } from './dialogMotion';
 import { useFocusTrap } from './useFocusTrap';
+import { getDomHost } from '../../../host/dom';
 import { t } from '../../../../shims/i18n';
 
 interface InputModalProps {
@@ -57,7 +58,7 @@ const InputModal: React.FC<InputModalProps> = ({
   }, [isOpen, defaultValue]);
 
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
+    const handleKeyDown = (e: KeyboardEvent): void => {
       if (!isOpen) return;
       
       if (e.key === 'Escape') {
@@ -67,16 +68,17 @@ const InputModal: React.FC<InputModalProps> = ({
       }
     };
 
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
+    const doc = windowRef.current?.ownerDocument ?? getDomHost().activeDocument();
+    doc.addEventListener('keydown', handleKeyDown);
+    return () => doc.removeEventListener('keydown', handleKeyDown);
   }, [isOpen]);
 
-  const handleCancel = () => {
+  const handleCancel = (): void => {
     setError(null);
     onClose();
   };
 
-  const handleConfirm = () => {
+  const handleConfirm = (): void => {
     const trimmedValue = value.trim();
     
     if (!trimmedValue) {
@@ -97,7 +99,7 @@ const InputModal: React.FC<InputModalProps> = ({
     onClose();
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
+  const handleKeyDown = (e: React.KeyboardEvent): void => {
     if (e.key === 'Enter') {
       e.preventDefault();
       handleConfirm();

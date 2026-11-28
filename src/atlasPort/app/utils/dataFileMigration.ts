@@ -1,4 +1,4 @@
-// Atlas source: src/app/utils/dataFileMigration.ts @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/utils/dataFileMigration.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { App, TFile } from 'obsidian';
 import { t } from '../../shims/i18n';
@@ -105,9 +105,6 @@ export class DataFileMigration {
         this.app = app;
     }
 
-    /**
-     * Check if migration is needed
-     */
     async needsMigration(): Promise<boolean> {
         // Check if the migration has already been completed
         const migrationFlag = 'atlas-vtt/.atlas-data/migration-completed.json';

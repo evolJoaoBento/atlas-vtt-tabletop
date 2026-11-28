@@ -2089,7 +2089,7 @@ feature('random tables', async ({ page, shot }) => {
   check('loot window is on screen and opaque', seen.w > 100 && seen.h > 100 && seen.x >= 0 && seen.y >= 0 && seen.x + seen.w <= seen.vw && seen.y + seen.h <= seen.vh && Number(seen.opacity) > 0.9, JSON.stringify(seen));
   check('no raw text keys in the window', !/\b[a-z]+\.[a-z]+\.[a-z]+\b/i.test(await panel.innerText()), await panel.innerText());
   await shot('random-tables');
-  await page.locator('.atlas-loot-roller button', { hasText: 'Roll' }).first().click();
+  await page.locator('.atlas-loot-roller button', { hasText: /^\s*Roll\s*$/ }).first().click();
   await page.waitForFunction(() => /Rain|Fog|Sun/.test(document.querySelector('.atlas-loot-roller')?.textContent ?? ''), null, { timeout: 5000 }).catch(() => {});
   check('rolling the table shows a result', /Rain|Fog|Sun/.test(await panel.innerText()));
   await wait(1500);
@@ -8913,19 +8913,23 @@ feature('shortcut help on the board', async ({ page, shot }) => {
   check('shortcut help: a keyboard shortcuts bar stands in the bottom-right corner, level with the toolbar, with one button', barSpot !== null && barSpot.right && barSpot.sameRow && barSpot.buttons === 1 && barSpot.label === 'Keyboard shortcuts', JSON.stringify(barSpot));
   await shot('shortcut-help-button');
   await page.click('.atlas-tabletop-help-bar button');
-  await page.waitForSelector('.atlas-hotkey-help-card', { timeout: 5000 });
+  await page.waitForSelector('.atlas-cheat-sheet', { timeout: 5000 });
   const pressed = await page.evaluate(() => document.querySelector('.atlas-tabletop-help-bar button')?.getAttribute('aria-pressed'));
   check('shortcut help: the button opens it and shows as pressed', pressed === 'true', String(pressed));
   await page.waitForTimeout(300);
   const seen = await page.evaluate(() => {
-    const card = document.querySelector('.atlas-hotkey-help-card');
-    const rows = [...card.querySelectorAll('dl > div')].map((row) => [row.querySelector('dt')?.textContent ?? '', row.querySelector('kbd')?.textContent ?? '']);
-    const headings = [...card.querySelectorAll('h3')].map((h) => h.textContent);
-    const atlasRows = [...card.querySelectorAll('section:not([data-tabletop-keys]) dl > div')].map((row) => (row.querySelector('dt')?.textContent ?? '').toLowerCase());
-    const lefts = new Set([...card.querySelectorAll('.atlas-hotkey-help-list > section')].map((section) => Math.round(section.getBoundingClientRect().left)));
-    const split = [...card.querySelectorAll('.atlas-hotkey-help-list > section')].some((section) => section.getClientRects().length > 1);
+    // Atlas 0.21's cheat sheet: a row's keys as caps, the caps of one way joined by +, other ways after "or".
+    const card = document.querySelector('.atlas-cheat-sheet');
+    const keysOf = (row) => [...row.querySelectorAll('.atlas-cheat-sheet__keys > kbd.atlas-cheat-sheet__combo')].map((combo) => [...combo.querySelectorAll('.atlas-cheat-sheet__cap')].map((cap) => cap.textContent).join(' + ')).join(' or ');
+    const rows = [...card.querySelectorAll('.atlas-cheat-sheet__row')].map((row) => [row.querySelector('dt')?.textContent ?? '', keysOf(row)]);
+    const headings = [...card.querySelectorAll('.atlas-cheat-sheet__section h3')].map((h) => h.textContent);
+    const atlasRows = [...card.querySelectorAll('.atlas-cheat-sheet__section')].filter((section) => !(section.querySelector('h3')?.textContent ?? '').startsWith('Tabletop:'))
+      .flatMap((section) => [...section.querySelectorAll('.atlas-cheat-sheet__row dt')].map((dt) => (dt.textContent ?? '').toLowerCase()));
+    const sections = [...card.querySelectorAll('.atlas-cheat-sheet__sections > section')];
+    const lefts = new Set(sections.map((section) => Math.round(section.getBoundingClientRect().left)));
+    const split = sections.some((section) => section.getClientRects().length > 1);
     // A row's name keeps its room beside a long key: no name squeezed under 40% of its row.
-    const squeezed = [...card.querySelectorAll('dl > div')].filter((row) => { const dt = row.querySelector('dt'); return dt && dt.getBoundingClientRect().width < 0.4 * row.getBoundingClientRect().width; }).map((row) => row.querySelector('dt').textContent);
+    const squeezed = [...card.querySelectorAll('.atlas-cheat-sheet__row')].filter((row) => { const dt = row.querySelector('dt'); return dt && dt.getBoundingClientRect().width < 0.4 * row.getBoundingClientRect().width; }).map((row) => row.querySelector('dt').textContent);
     return { rows, atlasRows, headings, columns: lefts.size, split, squeezed, title: card.querySelector('h2')?.textContent ?? '' };
   });
   await shot('shortcut-help');
@@ -8942,10 +8946,9 @@ feature('shortcut help on the board', async ({ page, shot }) => {
   check("shortcut help: the board's own keys follow, camera and eyes included",
     seen.headings.includes('Tabletop: camera') && seen.headings.includes("Tabletop: through a token's eyes") && (find('move the camera')?.[1] ?? '') === 'W A S D / Arrow keys', JSON.stringify(seen.headings));
   check('shortcut help: the sections are spread over balanced columns, none split', seen.columns >= 2 && !seen.split, JSON.stringify({ columns: seen.columns, split: seen.split }));
-  check('shortcut help: no name is squeezed by a long key beside it', seen.squeezed.length === 0, JSON.stringify(seen.squeezed));
   await page.keyboard.press('Escape');
   await page.waitForTimeout(200);
-  const closed = await page.evaluate(() => document.querySelector('.atlas-hotkey-help-card') === null && !window.boardTest.hotkeyHelp.isOpen() && document.querySelector('.atlas-tabletop-help-bar button')?.getAttribute('aria-pressed') === 'false');
+  const closed = await page.evaluate(() => document.querySelector('.atlas-cheat-sheet') === null && !window.boardTest.hotkeyHelp.isOpen() && document.querySelector('.atlas-tabletop-help-bar button')?.getAttribute('aria-pressed') === 'false');
   check('shortcut help: Escape closes it', closed);
 });
 

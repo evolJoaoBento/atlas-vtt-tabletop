@@ -1,4 +1,4 @@
-// Atlas source: src/app/statblocks/model/templateTypes.ts @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/statblocks/model/templateTypes.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * The statblock template format: a field schema plus a tree of blocks.
@@ -6,6 +6,7 @@
  */
 
 import type { RecoveryButton } from '../../recovery/recoveryTypes';
+import type { ArmariumProvenance } from '../../../shims/atlasTypes';
 
 export const TEMPLATE_FORMAT = 'atlas-statblock-template';
 export const TEMPLATE_VERSION = 1;
@@ -57,6 +58,8 @@ export interface StatblockTemplate {
   source?: TemplateSource;
   /** The FS layout it was imported from, and layout-level keys Atlas does not model. Code-bearing keys among the extras are code. */
   importedFrom?: { layoutId: string; layoutName: string; extras?: Record<string, unknown> };
+  /** The Armarium listing it was installed from; never exported, never part of its fingerprint, dropped from copies. */
+  armarium?: ArmariumProvenance;
 }
 
 export type FieldType =

@@ -1,4 +1,4 @@
-// Atlas source: src/app/gameSystems/presetValidation.ts @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/gameSystems/presetValidation.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * Reads user presets from their files, and the game system rules they and campaigns store. A file
@@ -36,17 +36,12 @@ import { parseSenseDefinitions } from './senseValidation';
 import { parseVisionDefaults } from './visionDefaults';
 import { isHexColor } from '../utils/hexColor';
 import { parseStatblockRoles } from '../statblocks/roles/roleValidation';
+import { isRecord } from '../utils/guards';
 
 const UNIT_TYPES: readonly GridUnitType[] = ['feet', 'yards', 'meters', 'units', 'custom'];
 const MEASUREMENT_MODES: readonly MeasurementMode[] = ['metric', 'abstract'];
 const DIAGONAL_RULES: readonly DiagonalRule[] = ['equidistant', 'alternating', 'euclidean', 'manhattan'];
 const DIFFICULT_TERRAIN_RULES: readonly DifficultTerrainRule[] = ['double', 'none'];
-
-type UnknownRecord = Record<string, unknown>;
-
-function isRecord(value: unknown): value is UnknownRecord {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 function isOneOf<T extends string>(options: readonly T[], value: unknown): value is T {
   return typeof value === 'string' && (options as readonly string[]).includes(value);

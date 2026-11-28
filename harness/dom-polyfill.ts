@@ -79,6 +79,12 @@ elementProto.hasClass ??= function (this: HTMLElement, name: string): boolean { 
 elementProto.empty ??= function (this: HTMLElement): void { this.replaceChildren(); };
 elementProto.hide ??= function (this: HTMLElement): void { this.style.display = 'none'; };
 elementProto.show ??= function (this: HTMLElement): void { this.style.display = ''; };
+// Atlas 0.21's copies use these too.
+elementProto.appendText ??= function (this: HTMLElement, text: string): void { this.appendChild(this.ownerDocument.createTextNode(text)); };
+elementProto.setText ??= function (this: HTMLElement, text: string): void { this.textContent = text; };
+elementProto.toggleClass ??= function (this: HTMLElement, names: string | string[], on: boolean): void { for (const name of [names].flat()) this.classList.toggle(name, on); };
+elementProto.detach ??= function (this: HTMLElement): void { this.remove(); };
+elementProto.instanceOf ??= function (this: HTMLElement, type: new () => unknown): boolean { return this instanceof type; };
 
 // Obsidian's globals for the window that has the focus.
 (globalThis as unknown as { activeDocument: Document; activeWindow: Window }).activeDocument = document;

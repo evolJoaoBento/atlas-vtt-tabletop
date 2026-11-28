@@ -1,14 +1,16 @@
-// Atlas source: src/app/services/playerInitiativeCard.ts @ 0.20.0 (AGPL-3.0, hand-copied for Tabletop: the board's player window shows Atlas's own initiative list; only the imports differ), with 0.21's turn mark (`holdsTurn`).
+// Atlas source: src/app/services/playerInitiativeCard.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { TURN_KEY_ATTRIBUTE } from '../initiative/motion/turnMotion';
 import { turnColor } from '../initiative/turnColor';
+import { holdsTurn } from '../initiative/turnHolders';
 import { nameShownToPlayers } from '../pixi/token-renderer/nameplateVisibility';
 import { woundShare } from '../initiative/woundShare';
 import { formatList, t } from '../../shims/i18n';
 import { cardShowsConditions, SHOWN_CARD_CONDITIONS } from '../initiative/combatantConditions';
 import { createConditionBadge } from '../packages/components/shared/conditionBadgeElement';
 import type { ActiveCondition } from '../utils/activeConditions';
-import type { Combatant, PlayerCardIcon, PlayerInitiativeEntry, PlayerInitiativeLook } from './playerInitiativeList';
+import type { Combatant, PlayerInitiativeEntry } from './playerInitiativeList';
+import type { PlayerCardIcon, PlayerInitiativeLook } from './playerInitiativeView';
 
 /** What tells a combatant's card apart in the players' list (`TURN_KEY_ATTRIBUTE`): its token, else its name. */
 export function playerCardKey(entry: Pick<PlayerInitiativeEntry, 'tokenId' | 'name'>): string {
@@ -27,8 +29,7 @@ export function playerCardKey(entry: Pick<PlayerInitiativeEntry, 'tokenId' | 'na
 export function renderPlayerCard(parent: HTMLElement, { entry, token }: Combatant, look: PlayerInitiativeLook, combatActive: boolean): void {
   // Marked by its combatant, so it glides to its new place as the turn passes (`turnMotion.ts`)
   const card = parent.createDiv({ cls: 'atlas-initiative-card atlas-initiative-card--tile', attr: { role: 'listitem', [TURN_KEY_ATTRIBUTE]: playerCardKey(entry) } });
-  // Atlas 0.21's `holdsTurn`: a combatant that delayed keeps only the turn's place.
-  if (combatActive && entry.isActive && entry.delayed !== true) {
+  if (combatActive && holdsTurn(entry)) {
     card.addClass('atlas-initiative-card--active');
     card.setAttribute('aria-current', 'true');
   }

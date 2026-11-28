@@ -1,4 +1,4 @@
-// Atlas source: src/app/creatures/creatureFilterEngine.ts @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/creatures/creatureFilterEngine.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * Faceted filtering of tokens by their statblocks. Options within one filter
@@ -23,6 +23,7 @@ import { hasPicks, LAYOUT_FACET, optionState, STATBLOCK_FACET, TEXT_FACET } from
 import { statblockText } from './statblockText';
 import { pickedOptionLabel, templateOptions } from './templateFacet';
 import { ALIGNMENT_PARTS, optionKey } from './creatureValues';
+import { getLocale } from '../../shims/i18n';
 
 export interface FacetOption extends OptionValue {
   /** Tokens it would show, given the other filters. */
@@ -75,7 +76,7 @@ const fieldCheckId = (definitionId: string): string => `field:${definitionId}`;
 const outcome = (passes: boolean): Outcome => (passes ? 'pass' : 'fail');
 
 /** "Level 2" before "Level 10"; case and accents do not matter. */
-const LABEL_ORDER = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+const LABEL_ORDER = new Intl.Collator(getLocale(), { numeric: true, sensitivity: 'base' });
 
 const optionValues = (definition: CreatureOptionsFilter) => (facts: TokenFacts): readonly OptionValue[] =>
   facts.options.get(definition.id) ?? [];

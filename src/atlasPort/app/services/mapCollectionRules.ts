@@ -1,4 +1,4 @@
-// Atlas source: src/app/services/mapCollectionRules.ts @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/services/mapCollectionRules.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import type { App } from 'obsidian';
 import { BUILT_IN_SYSTEM_PRESETS } from '../gameSystems/builtInPresets';
@@ -8,7 +8,7 @@ import { resolveMeasurementSettings } from '../grid/measurementFormat';
 import { unitScaleOf } from '../lighting/lightingUnits';
 import { lightPresetsOnMap } from '../lighting/lightPresetChoice';
 import { maxLightRange } from '../lighting/lightRanges';
-import type { ViewAtlasState } from '../../shims/atlasTypes';
+import type { ViewAtlasState } from '../../shims/paletteSettings';
 import type { LightPresetDefinition } from '../../shims/atlasTypes';
 import type { SystemPreset } from '../types/systemPresetTypes';
 import { mapRules } from './mapRules';

@@ -1,4 +1,4 @@
-// Atlas source: src/app/tools/diceFormula.ts @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/tools/diceFormula.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * Rolls a parsed formula (`parseFormula.ts`) such as `2d6+3`, `d20+2d6`,
@@ -87,7 +87,7 @@ function ruledExplosion({ repeats, highFaces, lowFaces }: ExplodeRule): Explosio
  */
 export function rollFormula(
   formula: ParsedFormula,
-  random: () => number = Math.random,
+  random: () => number,
   rules?: Pick<DiceRules, 'defaultRoll' | 'explode'> | Pick<RollingDice, 'dice' | 'explode'>,
   looks: readonly (DieLook | undefined)[] = [],
 ): RolledFormula {

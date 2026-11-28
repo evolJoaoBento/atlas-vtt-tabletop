@@ -1,4 +1,4 @@
-// Atlas source: src/app/statblocks/format/parseFields.ts @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/statblocks/format/parseFields.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * Reads the field schema. A field whose key is missing, reserved or taken by
@@ -12,7 +12,8 @@ import {
   type TemplateField,
 } from '../model/templateTypes';
 import { COUNTER_PRESET_KEYS, ENTRY_EXTRA_KEYS, ENTRY_SHAPE_KEYS, FIELD_KEYS, FIELD_TRACKING_KEYS } from './formatKeys';
-import { describeValue, isRecord, own } from './jsonValues';
+import { describeValue, own } from './jsonValues';
+import { isRecord } from '../../utils/guards';
 import { ObjectReader } from './objectReader';
 import { asBoolean, asKey, asNonNegativeInteger, asOneOf, asString, choices } from './valueReads';
 

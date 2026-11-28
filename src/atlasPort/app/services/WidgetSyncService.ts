@@ -1,4 +1,4 @@
-// Atlas source: src/app/services/WidgetSyncService.ts @ 0.19.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/services/WidgetSyncService.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { App, Plugin } from 'obsidian';
 import type { ViewAtlasState, ViewAtlasStore } from '../../shims/paletteSettings';
@@ -11,7 +11,7 @@ import {
   type SceneWidgets,
   type WidgetRecord,
 } from '../utils/collectionWidgets';
-import { runUntracked } from '../stores/history';
+import { runUntracked } from '../stores/history.ts';
 import { TimerSessions } from './widgetTimerSessions';
 import { AssetService } from '../../shims/assetService';
 import { CollectionWidgetStore } from './CollectionWidgetStore';

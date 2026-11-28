@@ -1,4 +1,4 @@
-// Atlas source: src/app/plugin/host/dom.ts @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/plugin/host/dom.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import type { DomHost } from '../../host/dom';
 
@@ -12,4 +12,6 @@ export const pluginDomHost: DomHost = {
   createVideo: (doc) => doc.adoptNode(createEl('video')),
   ownerWindow: node => node.win,
   activeDocument: () => activeDocument,
+  // Plugin code runs in the main window, so its `window` is that window whichever window has focus.
+  mainDocument: () => window.document,
 };

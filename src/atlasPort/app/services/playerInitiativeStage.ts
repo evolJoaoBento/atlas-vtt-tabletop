@@ -1,6 +1,6 @@
-// Atlas source: src/app/services/playerInitiativeStage.ts @ 0.20.0 (AGPL-3.0, hand-copied for Tabletop: the board's player window shows Atlas's own initiative list; only the imports differ).
+// Atlas source: src/app/services/playerInitiativeStage.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
-import { FIGHT_INTRO_HOLD_MS, PULSE_MS, TURN_FLASH_MS } from './playerInitiativeList';
+import { FIGHT_INTRO_HOLD_MS, PULSE_MS, TURN_FLASH_MS } from './playerInitiativeView';
 import { glideHeight, outwardOf, settle } from './playerInitiativeMotion';
 import { adoptGhosts, ghostsOf, playTurnMotion, snapshotTurn } from '../initiative/motion/turnMotion';
 import { enterList, exitList, LIST_ARRIVAL_MS } from '../initiative/motion/listPresence';

@@ -12,6 +12,7 @@ import type { Tab } from '../atlasPort/app/packages/components/asset-manager/typ
 import { ContextMenuProvider } from '../atlasPort/app/react/root/ContextMenuContext';
 import { readLootRollerState } from '../atlasPort/app/stores/lootRollerSlice';
 import { setHandOffApp } from '../atlasPort/shims/assetHandOffs';
+import { openAtlasRecords } from '../atlasPort/shims/collectionHandOffs';
 import { AtlasUIContext } from '../atlasPort/shims/atlasUI';
 import { ViewStoreProvider } from '../atlasPort/shims/viewStore';
 import { AtlasBridge, type AssetTab } from '../atlasBridge';
@@ -55,6 +56,8 @@ export class AssetWindow {
     // The asset manager acts on this board while it is open.
     setSpawnBoard(this.board);
     setHandOffApp(this.app);
+    // Atlas's records its collection screens read (presets, dice sets, campaigns), opened once as Atlas opens its own.
+    openAtlasRecords(this.app);
     this.store.load(this.board.mapPath(), readLootRollerState(undefined));
     this.render();
   }

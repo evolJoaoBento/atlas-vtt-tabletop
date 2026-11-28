@@ -1,4 +1,4 @@
-// Atlas source: src/app/initiative/motion/turnMotion.ts @ 0.20.0 (AGPL-3.0, hand-copied for Tabletop: the board's player window shows Atlas's own initiative list; only the imports differ).
+// Atlas source: src/app/initiative/motion/turnMotion.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * How both initiative lists (the GM's tracker and the players' list) move when the turn passes on or back: every card

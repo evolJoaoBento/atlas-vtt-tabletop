@@ -1,4 +1,4 @@
-// Atlas source: src/app/measure/measureMove.ts @ 0.19.0 (AGPL-3.0, hand-copied for Tabletop: the 0.15 floor lacks it; only the imports differ).
+// Atlas source: src/app/measure/measureMove.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /** A kept measurement moved as a whole (every point by the same way, so its shape and size stay), an area resized and turned by its far end, and an area turned about its start without any change of size. */
 

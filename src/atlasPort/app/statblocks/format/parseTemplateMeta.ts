@@ -1,4 +1,4 @@
-// Atlas source: src/app/statblocks/format/parseTemplateMeta.ts @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/statblocks/format/parseTemplateMeta.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /** Reads what a template says about itself: where it came from, its licence, its header, its lookup tables. */
 
@@ -9,7 +9,8 @@ import {
 } from '../model/templateTypes';
 import { TRACK_COUNTS, TRACK_LOOKS } from './blockParts';
 import { DERIVED_FROM_KEYS, HEADER_KEYS, HEADER_TRACK_KEYS, IMPORTED_FROM_KEYS, SOURCE_KEYS } from './formatKeys';
-import { describeValue, isRecord } from './jsonValues';
+import { describeValue } from './jsonValues';
+import { isRecord } from '../../utils/guards';
 import { ObjectReader } from './objectReader';
 import { JSON_OBJECT, asJsonRecord, asKey, asNonNegativeInteger, asOneOf, asString, asText, choices } from './valueReads';
 

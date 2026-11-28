@@ -1,10 +1,10 @@
-// Atlas source: src/app/react/components/ClockWidgetDisplay.tsx @ 0.19.0 (AGPL-3.0, hand-copied for Tabletop: the board's widget bar is Atlas's own; only the imports differ).
+// Atlas source: src/app/react/components/ClockWidgetDisplay.tsx @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import React, { useEffect, useRef } from 'react';
 import { useStore } from 'zustand';
 import { Plus, Minus } from 'lucide-react';
-import type { ClockWidget } from '../../types/widgetTypes';
-import type { ViewAtlasStore } from '../../storeFactory';
+import type { ClockWidget } from '../../../shims/atlasTypes';
+import type { ViewAtlasStore } from '../../../shims/paletteSettings';
 import { clampCounterValue, readCounterValue, stepCounter } from '../../utils/counterWidget';
 import {
   CLOCK_VIEW_SIZE,
@@ -86,7 +86,7 @@ export function ClockWidgetDisplay({
       <div className="atlas-widget-content">
         <div className="atlas-widget-value-row">
           <LabelTooltip label={t('clock.clear')}>
-            <button onClick={() => step(-1)} className="atlas-widget-btn">
+            <button type="button" onClick={() => step(-1)} className="atlas-widget-btn">
               <Minus />
             </button>
           </LabelTooltip>
@@ -111,7 +111,7 @@ export function ClockWidgetDisplay({
             )}
           </svg>
           <LabelTooltip label={t('clock.fill')}>
-            <button onClick={() => step(1)} className="atlas-widget-btn">
+            <button type="button" onClick={() => step(1)} className="atlas-widget-btn">
               <Plus />
             </button>
           </LabelTooltip>

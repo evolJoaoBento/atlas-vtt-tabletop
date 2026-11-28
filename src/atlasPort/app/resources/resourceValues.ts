@@ -1,4 +1,4 @@
-// Atlas source: src/app/resources/resourceValues.ts @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/resources/resourceValues.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import type { ResourceDefinition, ResourceHolder, ResourceValue } from './resourceTypes';
 
@@ -54,7 +54,10 @@ export function isKillable(token: ResourceHolder, definitions: readonly Resource
   return definitions.some((definition) => definition.defeatedWhenSpent === true && token.resources?.[definition.key] !== undefined);
 }
 
-/** The token update that sets one resource; a hand-set maximum is remembered in `overriddenMax`. */
+/**
+ * The token update that sets one resource; a hand-set maximum is remembered in `overriddenMax`. It carries the
+ * whole `resources` record, so `token` is the one the store holds now: one read earlier writes its other values back.
+ */
 export function resourceUpdate(
   token: ResourceHolder,
   key: string,

@@ -1,4 +1,4 @@
-// Atlas source: src/app/measure/dragDistance.ts @ 0.19.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/measure/dragDistance.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /** When a dragged token shows how far it has moved: on every drag, only while a fight runs, or never. */
 export type DragDistance = 'always' | 'combat' | 'never';

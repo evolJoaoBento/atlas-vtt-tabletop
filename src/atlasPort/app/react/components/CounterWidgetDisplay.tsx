@@ -1,10 +1,10 @@
-// Atlas source: src/app/react/components/CounterWidgetDisplay.tsx @ 0.19.0 (AGPL-3.0, hand-copied for Tabletop: the board's widget bar is Atlas's own; only the imports differ).
+// Atlas source: src/app/react/components/CounterWidgetDisplay.tsx @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import React, { useEffect, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 import { Plus, Minus } from 'lucide-react';
-import type { CounterWidget } from '../../types/widgetTypes';
-import type { ViewAtlasStore } from '../../storeFactory';
+import type { CounterWidget } from '../../../shims/atlasTypes';
+import type { ViewAtlasStore } from '../../../shims/paletteSettings';
 import { DEFAULT_COUNTER_COLOR, clampCounterValue, readCounterValue, stepCounter } from '../../utils/counterWidget';
 import { WidgetIconGlyph } from './WidgetIconGlyph';
 import { LabelTooltip } from '../../packages/components/primitives/tooltip';
@@ -87,7 +87,7 @@ export function CounterWidgetDisplay({
       <div className="atlas-widget-content">
         <div className="atlas-widget-value-row">
           <LabelTooltip label={t('counter.decrease')}>
-            <button onClick={() => step(-1)} className="atlas-widget-btn">
+            <button type="button" onClick={() => step(-1)} className="atlas-widget-btn">
               <Minus />
             </button>
           </LabelTooltip>
@@ -118,7 +118,7 @@ export function CounterWidgetDisplay({
             </span>
           )}
           <LabelTooltip label={t('counter.increase')}>
-            <button onClick={() => step(1)} className="atlas-widget-btn">
+            <button type="button" onClick={() => step(1)} className="atlas-widget-btn">
               <Plus />
             </button>
           </LabelTooltip>

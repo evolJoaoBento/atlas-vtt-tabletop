@@ -1,9 +1,9 @@
-// Atlas source: src/app/stores/history.ts @ 0.19.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/stores/history.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import type { StoreApi } from 'zustand';
 import type { HistoryState } from './history/historyStore';
 
-export { HISTORY_LIMIT, type HistorySnapshot, type HistoryStep } from './history/trackedSlice';
+export { HISTORY_LIMIT, type HistorySnapshot, type HistoryStep, type UndoDepths } from './history/trackedSlice';
 export type { HistoryState } from './history/historyStore';
 export { withHistory } from './history/historyMiddleware';
 

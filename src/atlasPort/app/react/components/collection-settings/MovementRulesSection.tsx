@@ -1,4 +1,4 @@
-// Atlas source: src/app/react/components/collection-settings/MovementRulesSection.tsx @ 0.19.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/react/components/collection-settings/MovementRulesSection.tsx @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * MovementRulesSection — The steps a token's movement falls into (one move, a second one), each a
@@ -68,7 +68,7 @@ function StepColour({ label, color, onChange }: StepColourProps): React.ReactEle
   useEffect(() => {
     if (!isOpen) return undefined;
     // The document the dialog is in: a popout hears its presses there.
-    const doc = rootRef.current?.ownerDocument ?? document;
+    const doc = rootRef.current?.ownerDocument ?? activeDocument;
     const handlePointerDown = (event: MouseEvent): void => {
       if (!rootRef.current?.contains(event.target as Node | null)) setIsOpen(false);
     };

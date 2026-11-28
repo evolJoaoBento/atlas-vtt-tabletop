@@ -26,7 +26,7 @@ import { woundShare } from '../atlasPort/app/initiative/woundShare';
 import { turnColor } from '../atlasPort/app/initiative/turnColor';
 import { TURN_KEY_ATTRIBUTE, adoptGhosts, ghostsOf, playTurnMotion, snapshotTurn } from '../atlasPort/app/initiative/motion/turnMotion';
 import { scrollWithin } from '../atlasPort/app/utils/scrollWithin';
-import { TURN_FLASH_MS } from '../atlasPort/app/services/playerInitiativeList';
+import { TURN_FLASH_MS } from '../atlasPort/app/services/playerInitiativeView';
 
 export interface InitiativePanelHost {
   /** The tracker as Atlas (or the map file) holds it now. */

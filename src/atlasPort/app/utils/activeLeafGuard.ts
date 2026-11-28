@@ -1,4 +1,4 @@
-// Atlas source: src/app/utils/activeLeafGuard.ts @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/utils/activeLeafGuard.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import type { Workspace, WorkspaceLeaf } from 'obsidian';
 import { getActiveWorkspaceLeaf } from './embeddedLeafFocus';
@@ -74,13 +74,13 @@ export function claimWorkspaceLeafFocus(
   }
 
   const targetLeafEl = container.closest('.workspace-leaf');
-  const activeElement = document.activeElement;
-  const activeLeafEl = activeElement instanceof HTMLElement
+  const activeElement = container.doc.activeElement;
+  const activeLeafEl = activeElement?.instanceOf(HTMLElement)
     ? activeElement.closest('.workspace-leaf')
     : null;
 
   const shouldFocusContainer =
-    activeElement === document.body ||
+    activeElement === container.doc.body ||
     activeElement === null ||
     (targetLeafEl !== null && activeLeafEl !== null && activeLeafEl !== targetLeafEl);
 

@@ -1,14 +1,14 @@
-// Atlas source: src/app/services/PlayerWidgetBar.ts @ 0.19.0 (AGPL-3.0, hand-copied for Tabletop: the board's player window shows Atlas's player window's widgets; only the imports differ).
+// Atlas source: src/app/services/PlayerWidgetBar.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
-import type { ViewAtlasState } from '../storeFactory';
-import type { AnyWidget, ClockWidget, CounterWidget, TimerWidget } from '../types/widgetTypes';
+import type { ViewAtlasState } from '../../shims/paletteSettings';
+import type { AnyWidget, ClockWidget, CounterWidget, TimerWidget } from '../../shims/atlasTypes';
 import { WIDGET_ICON_PATHS, WIDGET_ICON_VIEW_BOX, resolveWidgetIcon } from '../types/widgetIcons';
 import { DEFAULT_COUNTER_COLOR, readCounterValue } from '../utils/counterWidget';
 import { isWidgetOn } from '../utils/widgetActivation';
 import { DEFAULT_TIMER_COLOR, formatTimerTime, isTimerExpired, msUntilNextSecond, timerRun, timerShownSeconds } from '../utils/timerWidget';
 import { CLOCK_VIEW_SIZE, DEFAULT_CLOCK_COLOR, clockFace, clockProgressLabel } from '../utils/clockWidget';
 import { PlayerSceneOverlay, type PlayerSettings } from './PlayerSceneOverlay';
-import type { SettingsService } from './SettingsService';
+import type { SettingsService } from '../../shims/settingsService';
 import { playersListShape, type PlayersListShape } from '../initiative/initiativeLayout';
 import { adoptGhosts, ghostsOf, playTurnMotion, snapshotTurn, widgetMotionMark } from '../initiative/motion/turnMotion';
 import { enterList, exitList, LIST_ARRIVAL_MS, type Outward } from '../initiative/motion/listPresence';

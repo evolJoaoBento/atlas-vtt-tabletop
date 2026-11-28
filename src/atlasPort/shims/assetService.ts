@@ -35,3 +35,6 @@ export const AssetService = {
     return `${type}-${Date.now()}-${Math.random().toString(36).substring(2, 8)}`;
   },
 };
+
+// Atlas's folders (`services/assetPaths.ts`), which Atlas's AssetService hands on to the collection export and import.
+export { ATLAS_VTT_DIR, COLLECTIONS_DIR, GLOBAL_ASSETS_DIR } from '../app/services/assetPaths';

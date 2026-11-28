@@ -18,15 +18,14 @@ test("follows Obsidian's language where Atlas has it", () => {
   setLanguage('zh-TW');
   assert.equal(at('hotkey.assets'), ATLAS_TEXT.zh['hotkey.assets']);
   assert.notEqual(at('hotkey.assets'), ATLAS_TEXT.en['hotkey.assets']);
-  // A text Atlas has not translated is English, as in Atlas.
-  const untranslated = Object.keys(ATLAS_TEXT.en).find((key) => ATLAS_TEXT.zh[key] === undefined && typeof ATLAS_TEXT.en[key] === 'string' && !/[{]/.test(ATLAS_TEXT.en[key] as string));
-  assert.ok(untranslated, 'a text Atlas has not translated into Chinese');
-  setLanguage('zh');
-  assert.equal(at(untranslated as never), ATLAS_TEXT.en[untranslated as never]);
+  // Atlas 0.21's other languages: Brazilian Portuguese takes Atlas's Portuguese.
+  setLanguage('pt-BR');
+  assert.equal(at('toolbarEdit.assets.label'), ATLAS_TEXT.pt['toolbarEdit.assets.label']);
+  assert.notEqual(at('toolbarEdit.assets.label'), 'Asset manager');
 });
 
 test('a language Atlas lacks is English', () => {
-  setLanguage('pt-BR');
+  setLanguage('ja');
   assert.equal(at('toolbarEdit.assets.label'), 'Asset manager');
 });
 
@@ -37,6 +36,6 @@ test('fills placeholders and picks plural forms as Atlas does', () => {
 });
 
 test('every key Tabletop uses is in Atlas\'s English table', () => {
-  assert.deepEqual(ATLAS_LANGUAGES, ['en', 'ru', 'zh']);
+  assert.deepEqual([...ATLAS_LANGUAGES].sort(), ['de', 'en', 'es', 'fr', 'it', 'pt', 'ru', 'zh']);
   for (const key of ATLAS_TEXT_KEYS) assert.ok(ATLAS_TEXT.en[key] !== undefined, key);
 });

@@ -1,4 +1,4 @@
-// Atlas source: src/app/host/dom.ts @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/host/dom.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /** DOM operations supplied by the application that owns the map. */
 export interface DomHost {
@@ -8,6 +8,8 @@ export interface DomHost {
   createVideo(doc: Document): HTMLVideoElement;
   ownerWindow(node: Node): Window;
   activeDocument(): Document;
+  /** The main window's document, where Atlas' map views and the UI around them live. */
+  mainDocument(): Document;
 }
 
 let current: DomHost | undefined;

@@ -88,8 +88,9 @@ test('Atlas 0.18: a Small token (0.875) stands at the cell centre; hex grids and
   near(snapPoint(grid({ snap: false }), 90, 100, 0.75), 90, 100);
 });
 
-test('Atlas 0.18 in the ported sizing: Tiny 0.75 and Small 0.875 in the menu and the statblock map; the ported snap takes the quarter', async () => {
-  const { TOKEN_SIZE_OPTIONS, tokenSizeFromCreatureSize } = await import('../src/atlasPort/app/pixi/token-renderer/tokenSizing');
+test('the ported sizing (Atlas 0.21): Tiny 0.75 and Small 0.875 in the menu and the statblock map; the ported snap takes the quarter', async () => {
+  const { tokenSizeFromCreatureSize } = await import('../src/atlasPort/app/pixi/token-renderer/tokenSizing');
+  const { TOKEN_SIZE_OPTIONS } = await import('../src/atlasPort/app/pixi/token-renderer/tokenSizeOptions');
   const { snapTokenCenter } = await import('../src/atlasPort/app/grid/gridPlacement');
   assert.deepEqual(TOKEN_SIZE_OPTIONS.map((option: { size: number }) => option.size), [0.75, 0.875, 1, 1.5, 2, 2.5]);
   assert.equal(tokenSizeFromCreatureSize('Tiny'), 0.75);

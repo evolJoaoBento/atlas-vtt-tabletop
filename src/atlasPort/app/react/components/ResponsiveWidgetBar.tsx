@@ -1,12 +1,12 @@
-// Atlas source: src/app/react/components/ResponsiveWidgetBar.tsx @ 0.19.0 (AGPL-3.0, hand-copied for Tabletop: the board's widget bar is Atlas's own; only the imports differ).
+// Atlas source: src/app/react/components/ResponsiveWidgetBar.tsx @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useStore } from 'zustand';
 import { useAtlasSettings, useHotkeyLabels } from '../../keyboard/useMapHotkeys';
 import { canRunMapHotkeys, matchesMapHotkey, type HeldWidgetHotkeyId } from '../../keyboard/mapHotkeys';
 import type { WidgetSyncService, WidgetAnimationType, WidgetAnimationPayloads } from '../../services/WidgetSyncService';
-import type { ViewAtlasStore } from '../../storeFactory';
-import type { AnyWidget } from '../../types/widgetTypes';
+import type { ViewAtlasStore } from '../../../shims/paletteSettings';
+import type { AnyWidget } from '../../../shims/atlasTypes';
 import { TimerWidgetDisplay, type TimerWidgetControls } from './TimerWidgetDisplay';
 import { CounterWidgetDisplay } from './CounterWidgetDisplay';
 import { ClockWidgetDisplay } from './ClockWidgetDisplay';
@@ -24,7 +24,7 @@ interface ResponsiveWidgetBarProps {
   widgetSyncService?: WidgetSyncService;
 }
 
-export function ResponsiveWidgetBar({ isPlayerView = false, store, viewId, widgetSyncService }: ResponsiveWidgetBarProps) {
+export function ResponsiveWidgetBar({ isPlayerView = false, store, viewId, widgetSyncService }: ResponsiveWidgetBarProps): React.JSX.Element | null {
   const settings = useAtlasSettings();
   const hotkeyLabel = useHotkeyLabels();
   // Initialize all refs first
@@ -227,7 +227,7 @@ export function ResponsiveWidgetBar({ isPlayerView = false, store, viewId, widge
   // Keyboard shortcut tracking. Listens in the capture phase so a held widget's
   // keys (e.g. Space) win over the map shortcuts that share them.
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
+    const handleKeyDown = (e: KeyboardEvent): void => {
       if (!canRunMapHotkeys(e, viewId)) return;
       if (heldKeys.current.size > 0) {
         const actions = heldWidgetActions.current;
@@ -252,7 +252,7 @@ export function ResponsiveWidgetBar({ isPlayerView = false, store, viewId, widge
       broadcastAnimation('key-held', 'number-key', { keyNumber: num, held: true });
     };
 
-    const handleKeyUp = (e: KeyboardEvent) => {
+    const handleKeyUp = (e: KeyboardEvent): void => {
       const num = heldCodes.current.get(e.code || e.key);
       if (!num) return;
       heldCodes.current.delete(e.code || e.key);
@@ -261,7 +261,7 @@ export function ResponsiveWidgetBar({ isPlayerView = false, store, viewId, widge
       broadcastAnimation('key-held', 'number-key', { keyNumber: num, held: false });
     };
 
-    const handleBlur = () => {
+    const handleBlur = (): void => {
       heldKeys.current.clear();
       heldCodes.current.clear();
       // Clear all possible held keys (1-5)

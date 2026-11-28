@@ -4,10 +4,10 @@
 // - Atlas's texts those files and src/atlasPort/atlasTextKeys.ts use, in every language Atlas speaks, into
 //   src/atlasPort/atlasTextData.ts.
 // Usage: node scripts/sync-atlas-port.mjs [Atlas source checkout] [--dry]   (default: ../atlas-vtt-0.15-ref, the floor)
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, posix, relative, resolve } from 'node:path';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join, posix, relative, resolve } from 'node:path';
 import { build } from 'esbuild';
-import { ALLOWED_PACKAGES, BOUNDARIES, NEWER_ENTRIES, NEWER_OVERRIDES, PATCHES, PORT_ENTRIES } from './atlasPortList.mjs';
+import { ALLOWED_PACKAGES, BOUNDARIES, INLINE_ASSETS, NEWER_ENTRIES, NEWER_OVERRIDES, PATCHES, PORT_ENTRIES, WORKERS } from './atlasPortList.mjs';
 
 const args = process.argv.slice(2);
 // The newer Atlas (default ../atlas-vtt-0.19-ref) the NEWER_ENTRIES come from: files the floor lacks, copied with what they import that the floor lacks too.
@@ -26,6 +26,12 @@ const OUT = 'src/atlasPort/app';
 const SHIMS = 'src/atlasPort/shims';
 
 const toPosix = (path) => path.split('\\').join('/');
+/** The Atlas asset (relative to Atlas's src/app) a Vite `?inline` import names. */
+const inlineAsset = (from, spec, appDir) => toPosix(relative(appDir, resolve(dirname(from), spec.replace(/\?inline$/, ''))));
+/** The Atlas worker entry (relative to src/app, with its .ts) a Vite `?worker&inline` import names. */
+const workerOf = (from, spec, appDir) => `${toPosix(relative(appDir, resolve(dirname(from), spec.replace(/\?.*$/, ''))))}.ts`;
+/** Where the copy of an inlined asset lives: a module whose default export is its data URL, as Vite's `?inline` gives. */
+const INLINED = 'src/atlasPort/assets';
 const IMPORT = /(^|\n)(\s*(?:import|export)\s+(?:type\s+)?(?:[^;'"]*?\sfrom\s+)?)(['"])([^'"]+)\3/g;
 
 /** An import inside Atlas's source: relative, or absolute from Atlas's root (`src/app/...`, `src/utils/cn`). */
@@ -35,7 +41,9 @@ const packageOf = (spec) => spec.split('/').slice(0, spec.startsWith('@') ? 2 : 
 
 function resolveAtlas(from, spec, base_ = root) {
   const base = spec.startsWith('src/') ? resolve(base_, spec) : resolve(dirname(from), spec);
-  for (const candidate of [base, `${base}.ts`, `${base}.tsx`, `${base}.d.ts`, join(base, 'index.ts'), join(base, 'index.tsx')]) if (/\.tsx?$/.test(candidate) && existsSync(candidate)) return candidate;
+  // Exactly as named, letter case too: Atlas has both ivyLeaf.ts and IvyLeaf.tsx, which a Windows disk takes for one name.
+  const named = (candidate) => existsSync(candidate) && readdirSync(dirname(candidate)).includes(basename(candidate));
+  for (const candidate of [base, `${base}.ts`, `${base}.tsx`, `${base}.d.ts`, join(base, 'index.ts'), join(base, 'index.tsx')]) if (/\.tsx?$/.test(candidate) && named(candidate)) return candidate;
   throw new Error(`${relative(app, from)} imports ${spec}, which is not in Atlas's source`);
 }
 
@@ -68,6 +76,8 @@ while (queue.length > 0) {
   for (const match of source.matchAll(IMPORT)) {
     const spec = match[4];
     if (/\.s?css$/.test(spec)) continue; // Atlas's live styles.css holds every stylesheet already
+    if (/\?inline$/.test(spec) && INLINE_ASSETS.includes(inlineAsset(file, spec, appDir))) continue;
+    if (/\?worker/.test(spec) && workerOf(file, spec, appDir) in WORKERS) continue;
     if (/\?(inline|worker|url|raw)/.test(spec)) { problems.push(`${key} imports ${spec} (Vite only: needs a boundary)`); continue; }
     if (!isLocal(spec)) {
       const name = packageOf(spec);
@@ -123,6 +133,17 @@ for (const [key, source] of files) {
   const from = join(newer.has(key) ? newerApp : app, key);
   let rewritten = source.replace(IMPORT, (whole, lead, head, quote, spec) => {
     if (/\.s?css$/.test(spec)) return `${lead}// (stylesheet ${spec}: in Atlas's styles.css)`;
+    if (/\?worker/.test(spec)) {
+      let path = posix.relative(posix.dirname(posix.join(OUT, key)), posix.join(SHIMS, WORKERS[workerOf(from, spec, newer.has(key) ? newerApp : app)])).replace(/\.ts$/, '');
+      if (!path.startsWith('.')) path = `./${path}`;
+      return `${lead}${head}${quote}${path}${quote}`;
+    }
+    if (/\?inline$/.test(spec)) {
+      const asset = inlineAsset(from, spec, newer.has(key) ? newerApp : app);
+      let path = posix.relative(posix.dirname(posix.join(OUT, key)), posix.join(INLINED, `${asset}.ts`)).replace(/\.ts$/, '');
+      if (!path.startsWith('.')) path = `./${path}`;
+      return `${lead}${head}${quote}${path}${quote}`;
+    }
     if (!isLocal(spec)) return whole;
     const target = toPosix(relative(newer.has(key) ? newerApp : app, resolveAtlas(from, spec, newer.has(key) ? newerRoot : root)));
     // Types from a file left out are `any` (shims/atlasTypes.ts).
@@ -130,6 +151,10 @@ for (const [key, source] of files) {
     if (loose) for (const name of typeNamesOf(head)) looseTypes.add(name);
     // A boundary points at its stand-in; an absolute import becomes relative (Tabletop has no `src/` alias).
     const to = loose ? `${SHIMS}/atlasTypes.ts` : target in BOUNDARIES ? `${SHIMS}/${BOUNDARIES[target]}` : posix.join(OUT, target);
+    // Two of Atlas's files that differ only in letter case and extension (ivyLeaf.ts, IvyLeaf.tsx): named with the extension,
+    // which a Windows disk needs to tell them apart.
+    const clash = !loose && !(target in BOUNDARIES) && readdirSync(dirname(join(app, target))).some((name) => name !== basename(target) && name.replace(/\.tsx?$/, '').toLowerCase() === basename(target).replace(/\.tsx?$/, '').toLowerCase());
+    if (clash) return `${lead}${head}${quote}${spec.startsWith('src/') ? posix.relative(posix.dirname(posix.join(OUT, key)), posix.join(OUT, target)) : spec}${spec.startsWith('src/') ? '' : target.slice(target.lastIndexOf('.'))}${quote}`;
     if (!loose && !(target in BOUNDARIES) && !spec.startsWith('src/')) return whole;
     let path = posix.relative(posix.dirname(posix.join(OUT, key)), to).replace(/\.tsx?$/, '').replace(/\/index$/, '');
     if (!path.startsWith('.')) path = `./${path}`;
@@ -150,6 +175,16 @@ for (const [key, source] of files) {
   mkdirSync(dirname(out), { recursive: true });
   // Atlas type-checks its own code; the copies name some of its types loosely (shims/atlasTypes.ts), so they are not checked again.
   writeFileSync(out, `// Atlas source: src/app/${key} @ ${newer.has(key) ? newerVersion : version} (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).\n// @ts-nocheck\n${rewritten}`);
+}
+
+// The assets the copies inline (INLINE_ASSETS), each as a module holding its data URL.
+if (!newerOnly) rmSync(INLINED, { recursive: true, force: true });
+const MIME = { webp: 'image/webp', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', svg: 'image/svg+xml' };
+for (const asset of INLINE_ASSETS) {
+  const out = join(INLINED, `${asset}.ts`);
+  mkdirSync(dirname(out), { recursive: true });
+  const data = readFileSync(join(app, asset)).toString('base64');
+  writeFileSync(out, `// Atlas source: src/app/${asset} @ ${version} (AGPL-3.0), inlined for Tabletop by npm run sync:atlas as Vite's ?inline gives it; do not edit.\nexport default 'data:${MIME[asset.split('.').pop()] ?? 'application/octet-stream'};base64,${data}';\n`);
 }
 
 if (newerOnly) {

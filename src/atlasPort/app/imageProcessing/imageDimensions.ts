@@ -1,4 +1,4 @@
-// Atlas source: src/app/imageProcessing/imageDimensions.ts @ 0.19.0 (AGPL-3.0, hand-copied for Tabletop: a phone's board reads a large map's size before it decodes it smaller).
+// Atlas source: src/app/imageProcessing/imageDimensions.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import type { Size } from './imageLayout';
 

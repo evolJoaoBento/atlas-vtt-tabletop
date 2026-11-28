@@ -1,4 +1,4 @@
-// Atlas source: src/app/react/components/statblock/StatblockRenderer.tsx @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/react/components/statblock/StatblockRenderer.tsx @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { App } from 'obsidian';
@@ -54,8 +54,9 @@ function JavaScriptBlock({ item, monster, replaceVitals }: BlockViewProps): Reac
 
     el.replaceChildren();
     let removedVitals = false;
-    const node = runCallback<Node | null>(item.code, { monster }, null);
-    if (node instanceof Node) {
+    // The layout's own code may hand back anything, not only a node.
+    const node = runCallback<Partial<Node> | null>(item.code, { monster }, null);
+    if (typeof node?.instanceOf === 'function' && node.instanceOf(Node)) {
       el.append(node);
       if (replaceVitals) {
         // Remove only the known Daggerheart resource DOM, retaining other JS content.

@@ -1,4 +1,4 @@
-// Atlas source: src/app/vision/polygonArea.ts @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/vision/polygonArea.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /** Polygons the GM draws on the map as areas (light zones, stairs): whether corners make one, and where its handle sits. */
 

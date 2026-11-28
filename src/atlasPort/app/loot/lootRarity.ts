@@ -1,6 +1,5 @@
-// Atlas source: src/app/loot/lootRarity.ts @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/loot/lootRarity.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
-import { t } from '../../shims/i18n';
 import type { RarityOption } from '../../shims/atlasTypes';
 /**
  * The classic item-rarity ladder games colour loot by. An item's own rarity
@@ -9,14 +8,6 @@ import type { RarityOption } from '../../shims/atlasTypes';
 export const RARITY_TONES = ['common', 'uncommon', 'rare', 'epic', 'legendary'] as const;
 
 export type RarityTone = typeof RARITY_TONES[number];
-
-export const RARITY_LABELS: Record<RarityTone, string> = {
-  common: t('loot.rarity.common'),
-  uncommon: t('loot.rarity.uncommon'),
-  rare: t('loot.rarity.rare'),
-  epic: t('loot.rarity.epic'),
-  legendary: t('loot.rarity.legendary'),
-};
 
 const TONES: ReadonlyArray<readonly [RegExp, RarityTone]> = [
   [/^(common|poor|mundane|junk)$/i, 'common'],

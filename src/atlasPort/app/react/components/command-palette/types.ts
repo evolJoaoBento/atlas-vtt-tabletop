@@ -1,4 +1,4 @@
-// Atlas source: src/app/react/components/command-palette/types.ts @ 0.19.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/react/components/command-palette/types.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import type React from 'react';
 
@@ -27,6 +27,7 @@ export const SETTINGS_PANEL_IDS = [
   'dice-settings',
   'experimental-features',
   'graphics-settings',
+  'appearance',
   'lighting-settings',
   // Tabletop's own pages, in the palette like Atlas's.
   'tabletop-settings',

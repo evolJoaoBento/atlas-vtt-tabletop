@@ -1,4 +1,4 @@
-// Atlas source: src/app/packages/components/asset-manager/utils/layersOver.ts @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/packages/components/asset-manager/utils/layersOver.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /** Layers that stand over the grid: a modal dialog, the window's picker dialogs, a menu, an Obsidian modal. */
 const LAYERS = '[aria-modal="true"], .atlas-asset-manager-move-modal, .modal-container, .menu, .atlas-ctx-menu, [role="menu"]';

@@ -1,4 +1,4 @@
-// Atlas source: src/app/gameSystems/coneAngle.ts @ 0.19.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/gameSystems/coneAngle.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { DEFAULT_CONE_ANGLE } from '../grid/measurementFormat';
 import type { CollectionGridDefaults } from '../types/collectionSettingsTypes';

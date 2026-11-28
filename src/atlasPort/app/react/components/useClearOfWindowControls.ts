@@ -1,4 +1,4 @@
-// Atlas source: src/app/react/components/useClearOfWindowControls.ts @ 0.19.0 (AGPL-3.0, hand-copied for Tabletop: the board's widget bar is Atlas's own; only the imports differ).
+// Atlas source: src/app/react/components/useClearOfWindowControls.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { useCallback, useEffect, useState, type CSSProperties } from 'react';
 

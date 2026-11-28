@@ -1,4 +1,4 @@
-// Atlas source: src/app/grid/mapStretch.ts @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/grid/mapStretch.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * How a map image is drawn so that a regular, level grid fits the grid printed on it. Many maps are

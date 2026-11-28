@@ -1,9 +1,9 @@
-// Atlas source: src/app/packages/components/asset-manager/contextMenus/assetOrganiseEntries.ts @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/packages/components/asset-manager/contextMenus/assetOrganiseEntries.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import type { ContextMenuEntry } from '../../../../react/components/context-menu/AtlasContextMenu';
 import type { AnyAsset } from '../types';
 import type { AssetContextMenuDeps } from './assetContextMenu';
-import type { TransferMode } from '../../../../../shims/atlasTypes';
+import type { TransferMode } from '../../../../services/assetTransfer/transferPlan';
 import { playerCharacterEntry, setPlayerCharacters } from '../../../../../shims/assetHandOffs';
 import { hasAssetTag } from '../../../../services/tagGroups';
 import { runInBackground } from '../../../../utils/backgroundTask';

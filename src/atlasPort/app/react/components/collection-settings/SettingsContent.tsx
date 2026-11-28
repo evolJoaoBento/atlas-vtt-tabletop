@@ -1,0 +1,16 @@
+// Atlas source: src/app/react/components/collection-settings/SettingsContent.tsx @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// @ts-nocheck
+import React from 'react';
+
+interface SettingsContentProps {
+  children: React.ReactNode;
+}
+
+/** The scrolling area of the collection settings dialog that holds the open tab. */
+export function SettingsContent({ children }: SettingsContentProps): React.ReactElement {
+  return (
+    <div className="atlas-collection-settings-content">
+      <div className="atlas-collection-settings-page">{children}</div>
+    </div>
+  );
+}

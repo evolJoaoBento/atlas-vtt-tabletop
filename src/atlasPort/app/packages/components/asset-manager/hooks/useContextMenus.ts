@@ -1,4 +1,4 @@
-// Atlas source: src/app/packages/components/asset-manager/hooks/useContextMenus.ts @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/packages/components/asset-manager/hooks/useContextMenus.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import React from 'react';
 import { openContextMenuGlobal } from '../../../../react/root/ContextMenuContext';
@@ -15,7 +15,7 @@ import type { StatblockLinkState } from './useStatblockLink';
 import { tagGroupOfTab } from '../utils/assetTags';
 import { tabHasFolders } from '../utils/tabKinds';
 import { tabFolderPath } from '../utils/assetFolders';
-import { transferTargets, transferToCollection } from '../../../../../shims/assetHandOffs';
+import { transferTargets, transferToCollection } from '../utils/collectionTransferActions';
 import { openTokenStatblock } from '../utils/openTokenStatblock';
 import type { MenuAnchor } from '../utils/menuAnchor';
 import { runInBackground } from '../../../../utils/backgroundTask';

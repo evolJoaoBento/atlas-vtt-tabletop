@@ -1,4 +1,4 @@
-// Atlas source: src/app/tools/formulaTerms.ts @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/tools/formulaTerms.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * Reads one term of a dice formula: a constant (`3`, `3[bonus]`) or dice with
@@ -30,6 +30,12 @@ const LABEL = new RegExp(String.raw`\[([${LABEL_CHARACTERS}]{1,${LABEL_LENGTH}})
 function matchAt(pattern: RegExp, text: string, at: number): RegExpExecArray | null {
   pattern.lastIndex = at;
   return pattern.exec(text);
+}
+
+/** A label at `at` (`[fire]`) and where it ends, or null. */
+export function readLabel(text: string, at: number): { label: string; end: number } | null {
+  const label = matchAt(LABEL, text, at);
+  return label ? { label: label[1]!, end: LABEL.lastIndex } : null;
 }
 
 /** The term at `at` and where it ends, or null when none starts there. */

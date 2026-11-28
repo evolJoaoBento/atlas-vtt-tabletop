@@ -1,9 +1,10 @@
-// Atlas source: src/app/../utils/debounce.ts @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/../utils/debounce.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
-/** A debounced function; `flush` runs a pending call immediately. */
+/** A debounced function; `flush` runs a pending call immediately, `cancel` drops it. */
 export interface DebouncedFunction<A extends unknown[]> {
   (...args: A): void;
   flush: () => void;
+  cancel: () => void;
 }
 
 /**
@@ -44,6 +45,12 @@ export function debounce<A extends unknown[]>(
       window.clearTimeout(timeout);
       invoke();
     }
+  };
+
+  debounced.cancel = (): void => {
+    window.clearTimeout(timeout);
+    timeout = undefined;
+    lastArgs = undefined;
   };
 
   return debounced;

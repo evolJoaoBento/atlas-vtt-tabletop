@@ -34,3 +34,14 @@ export const base64ToArrayBuffer = (base64: string): ArrayBuffer => { const byte
 export class Scope {}
 export class Modal {}
 export const Keymap = { isModEvent: (): boolean => false };
+// Atlas 0.21's copies import these from Obsidian too; the tests never reach them.
+export class MarkdownView extends View {}
+export class ItemView extends View {}
+export class Events { on(): Record<string, never> { return {}; } off(): void {} offref(): void {} trigger(): void {} }
+export class Menu { addItem(): this { return this; } addSeparator(): this { return this; } showAtMouseEvent(): void {} hide(): void {} }
+export class Plugin extends Component {}
+export class Setting { setName(): this { return this; } setDesc(): this { return this; } }
+export class WorkspaceLeaf {}
+export const debounce = <T extends (...args: never[]) => unknown>(fn: T): T => fn;
+export class FileSystemAdapter {}
+export const requestUrl = async (): Promise<never> => { throw new Error('no network in tests'); };

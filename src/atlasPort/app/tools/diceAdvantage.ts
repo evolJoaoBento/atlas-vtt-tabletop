@@ -1,4 +1,4 @@
-// Atlas source: src/app/tools/diceAdvantage.ts @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/tools/diceAdvantage.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * Advantage and disadvantage: what a dice set's rule for a side does to a
@@ -11,6 +11,7 @@ import type { AdvantageRule, AdvantageSide, RollingDice } from '../../shims/atla
 import { completeFormula } from './completeFormula';
 import type { DieLook } from './diceFormula';
 import { checkFormula } from './formulaChecks';
+import { writtenSide } from './writtenAdvantage';
 import type { DiceTerm, FormulaError, FormulaNode, FormulaTerm, ParsedFormula } from './formulaTypes';
 
 export const ADVANTAGE_SIDES: readonly AdvantageSide[] = ['advantage', 'disadvantage'];
@@ -47,9 +48,12 @@ export function setDiceTerm(terms: readonly FormulaTerm[], rules: RollingDice): 
   return index < 0 ? null : index;
 }
 
-/** The sides that change a roll of `formula` by `rules`: those the set has a rule for, where the roll holds the set's dice. */
+/**
+ * The sides that change a roll of `formula` by `rules`: those the set has a rule for, where the roll holds the
+ * set's dice. A side the formula writes (`adv`) leaves the other side to ask for, which cancels it.
+ */
 export function advantageSidesFor(formula: string, rules: RollingDice): AdvantageSide[] {
-  const complete = completeFormula(formula, rules);
+  const complete = completeFormula(writtenSide(formula).formula, rules);
   return complete.ok && setDiceTerm(complete.parsed.terms, rules) !== null ? ruledSides(rules) : [];
 }
 

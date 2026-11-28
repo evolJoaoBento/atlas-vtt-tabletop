@@ -1,4 +1,4 @@
-// Atlas source: src/app/grid/measurementFormat.ts @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/grid/measurementFormat.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * Turns a distance in grid cells into the label the ruler and the token drag

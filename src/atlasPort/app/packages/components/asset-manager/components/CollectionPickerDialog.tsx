@@ -1,13 +1,13 @@
-// Atlas source: src/app/packages/components/asset-manager/components/CollectionPickerDialog.tsx @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/packages/components/asset-manager/components/CollectionPickerDialog.tsx @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import React, { useRef, useState } from 'react';
 import type { CollectionOption } from '../types';
-import type { TransferMode } from '../../../../../shims/atlasTypes';
+import type { TransferMode } from '../../../../services/assetTransfer/transferPlan';
 import { useDialogEscape } from '../../primitives/useDialogEscape';
 import { useFocusTrap } from '../../primitives/useFocusTrap';
 import { useFocusReturn } from '../hooks/useFocusReturn';
 import { cardIn } from '../utils/cardFocus';
-import { collectionsByName } from '../../../../../shims/assetHandOffs';
+import { collectionsByName } from '../utils/collectionTransferActions';
 import { CutTooltip, isCut } from '../../../../react/components/dm-screen/sound/CutTooltip';
 import { CollectionGlyph } from './collectionGlyph';
 import { PickerDialog } from './PickerDialog';

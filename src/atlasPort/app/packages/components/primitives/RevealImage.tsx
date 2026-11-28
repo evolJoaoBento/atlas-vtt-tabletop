@@ -1,4 +1,4 @@
-// Atlas source: src/app/packages/components/primitives/RevealImage.tsx @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/packages/components/primitives/RevealImage.tsx @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import React from 'react';
 import { cn } from '../../../../utils/cn';
@@ -8,7 +8,10 @@ import { useImageReveal } from './useImageReveal';
 interface RevealImageProps {
   src: string;
   alt: string;
-  /** Defer loading until the image nears the viewport, for long lists. */
+  /**
+   * Defer loading until the image nears the viewport, for long lists. Not for a virtual list's
+   * cards: its rows mount ahead of the view so that their art is there when they scroll in.
+   */
   lazy?: boolean | undefined;
   className?: string | undefined;
   /** Shown in place of an image that could not be loaded. */

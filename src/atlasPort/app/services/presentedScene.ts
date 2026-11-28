@@ -1,4 +1,4 @@
-// Atlas source: src/app/services/presentedScene.ts @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/services/presentedScene.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import type { App } from 'obsidian';
 
@@ -87,6 +87,11 @@ export class PresentedSceneStore implements PresentedSceneSource {
     this.scene = next;
     this.write(next);
     this.listeners.forEach((listener) => listener(next));
+  }
+
+  /** The map at `filePath` is gone: a scene presented from it is presented no longer, so none made later at its path reaches players unasked. */
+  mapDeleted(filePath: string): void {
+    if (this.scene?.filePath === filePath) this.set(null);
   }
 
   private read(): PresentedScene | null {

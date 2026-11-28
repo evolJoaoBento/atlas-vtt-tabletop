@@ -1,4 +1,4 @@
-// Atlas source: src/app/tools/diceExplosion.ts @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/tools/diceExplosion.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * Exploding dice: a die that shows one of its highest faces is rolled again
@@ -44,7 +44,7 @@ export function explodingFaces(sides: number, highFaces: number, lowFaces: numbe
  * The dice rolled because `die` exploded, in the order they were rolled; none
  * when it did not.
  */
-export function rollExplosions(die: RolledDie, explosion: Explosion, random: () => number = Math.random): RolledDie[] {
+export function rollExplosions(die: RolledDie, explosion: Explosion, random: () => number): RolledDie[] {
   const { high, low } = explodingFaces(die.max, explosion.highFaces, explosion.lowFaces);
   const isHigh = (value: number): boolean => value > die.max - high;
 

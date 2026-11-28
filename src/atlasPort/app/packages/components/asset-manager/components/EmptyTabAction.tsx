@@ -1,4 +1,4 @@
-// Atlas source: src/app/packages/components/asset-manager/components/EmptyTabAction.tsx @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/packages/components/asset-manager/components/EmptyTabAction.tsx @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import React from 'react';
 import type { App } from 'obsidian';
@@ -6,7 +6,7 @@ import type { Tab } from '../types';
 import type { AssetService } from '../../../../../shims/assetService';
 import { Button } from '../../primitives/button';
 import { BestiaryTokensOffer } from '../../../../../shims/assetHandOffs';
-import { t } from '../../../../../shims/i18n';
+import { t, tPointer } from '../../../../../shims/i18n';
 
 /**
  * The tabs a GM fills from the asset manager itself. Player characters are made from tokens, and scenes from maps (a
@@ -38,11 +38,11 @@ const CREATE_LABEL: Record<CreatableTab, () => string> = {
  * the Scenes tab where scenes come from (a map), with the way there.
  */
 export function EmptyTabAction({ tab, app, assetService, collection, onCreate, onShowMaps }: EmptyTabActionProps): React.JSX.Element {
-  if (tab === 'party') return <p>{t('am.empty.partyHint')}</p>;
+  if (tab === 'party') return <p>{tPointer('am.empty.partyHint')}</p>;
   if (tab === 'scenes') {
     return (
       <>
-        <p>{t('am.empty.scenesHint')}</p>
+        <p>{tPointer('am.empty.scenesHint')}</p>
         <Button variant="default" className="atlas-empty-action" onClick={onShowMaps}>{t('am.empty.goToMaps')}</Button>
       </>
     );

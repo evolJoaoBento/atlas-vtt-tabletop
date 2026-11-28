@@ -1,4 +1,4 @@
-// Atlas source: src/app/react/components/dice/diceShelf.ts @ 0.19.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/react/components/dice/diceShelf.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * The dice tray's shelf: the rolls a collection saved (`dicePresets`) and the row of the tray (`diceRow`): dice
@@ -11,6 +11,7 @@ import type { DicePreset, DiceRowSlot } from '../../../../shims/atlasTypes';
 import { FORMULA_LIMITS } from '../../../tools/parseFormula';
 import { TRAY_DICE } from './diceTrayPool';
 import { readPresetLook } from './presetLook';
+import { isRecord } from '../../../utils/guards';
 
 /** Places in the row: the number keys 1 to 9, then 0. */
 export const MAX_ROW = 10;
@@ -30,7 +31,6 @@ export interface DiceShelf {
 
 export type ShelfChange = Pick<CollectionSettings, 'dicePresets' | 'diceRow'>;
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const own = (record: Record<string, unknown>, key: string): unknown => (Object.hasOwn(record, key) ? record[key] : undefined);
 
 export const isDieSize = (sides: unknown): sides is number =>

@@ -1,7 +1,7 @@
-// Atlas source: src/app/levels/sceneLevels.ts @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/levels/sceneLevels.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import type { OnLevels, OnOneLevel, SceneLevel } from '../../shims/atlasTypes';
-import type { ViewState } from '../../shims/atlasTypes';
+import type { ViewState } from '../types/viewState';
 import type { MovesWithMap } from '../../shims/atlasTypes';
 
 /** The levels of a scene, bottom first; a scene without them has one level. */
@@ -107,6 +107,16 @@ export function levelExploredMask(state: Pick<ViewState, 'exploredMask' | 'explo
 /** The explored memory of level `id` (null: a scene without levels), wherever the view is: the first level's is `exploredMask`. */
 export function exploredMaskOf(state: Pick<ViewState, 'exploredMask' | 'exploredMasks'> & LevelView, id: string | null): string | null {
   return id === null || id === firstLevelId(state.levels) ? state.exploredMask : state.exploredMasks?.[id] ?? null;
+}
+
+/** The saved explored memories of every level but the one `view` shows, by level id; none in a scene without levels. */
+export function otherLevelsExplored(state: Pick<ViewState, 'exploredMask' | 'exploredMasks'> & LevelView): Record<string, string> {
+  if (!hasLevels(state.levels)) return {};
+  const viewed = viewedLevelId(state);
+  return Object.fromEntries(state.levels.flatMap((level) => {
+    const mask = level.id === viewed ? null : exploredMaskOf(state, level.id);
+    return mask ? [[level.id, mask] as const] : [];
+  }));
 }
 
 /**

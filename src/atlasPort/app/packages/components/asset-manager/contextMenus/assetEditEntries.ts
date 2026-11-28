@@ -1,4 +1,4 @@
-// Atlas source: src/app/packages/components/asset-manager/contextMenus/assetEditEntries.ts @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/packages/components/asset-manager/contextMenus/assetEditEntries.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import type { ContextMenuEntry } from '../../../../react/components/context-menu/AtlasContextMenu';
 import type { AnyAsset } from '../types';
@@ -9,6 +9,8 @@ import { tokenSizeSubmenu } from '../../../../react/components/context-menu/toke
 import { createStatblockEntry } from '../../../../../shims/handOffs';
 import { copyAssetLink } from '../../../../links/atlasLinkText';
 import { t } from '../../../../../shims/i18n';
+import { previewEntry } from '../../../../services/previewByHand';
+import { previewStatblockByHand } from '../../../../services/statblockPreviewByHand';
 
 /** Edit token, Edit encounter or Rename for the clicked asset. */
 function editEntries(asset: AnyAsset, selectedAssets: AnyAsset[], deps: AssetContextMenuDeps): ContextMenuEntry[] {
@@ -81,7 +83,10 @@ function sizeEntries(asset: AnyAsset, selectedAssets: AnyAsset[], deps: AssetCon
 function statblockEntries(asset: AnyAsset, selectedAssets: AnyAsset[], deps: AssetContextMenuDeps): ContextMenuEntry[] {
   if (asset.type !== 'tokens' || selectedAssets.length !== 1) return [];
   if (asset.statblockPath) {
+    const notePath = asset.statblockPath;
     return [
+      // The statblock a held Mod shows over the card, kept until a press outside it
+      previewEntry(() => previewStatblockByHand(deps.app, notePath, { name: asset.name, imagePath: asset.imagePath, showRing: asset.showRing })),
       { type: 'item', label: t('assetGrid.openStatblock'), icon: 'scroll-text', onClick: () => deps.openStatblock(asset) },
       { type: 'item', label: t('am.menu.changeStatblock'), icon: 'file-text', onClick: () => deps.openStatblockLinkModal(asset) },
       { type: 'item', label: t('am.menu.unlinkStatblock'), icon: 'unlink', onClick: () => deps.unlinkStatblock(asset) },

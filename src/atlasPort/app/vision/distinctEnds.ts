@@ -1,4 +1,4 @@
-// Atlas source: src/app/vision/distinctEnds.ts @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/vision/distinctEnds.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 const bits = new Float64Array(2);
 const words = new Uint32Array(bits.buffer);

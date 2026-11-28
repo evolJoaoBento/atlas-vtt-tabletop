@@ -1,4 +1,4 @@
-// Atlas source: src/app/initiative/motion/scrollGlide.ts @ 0.20.0 (AGPL-3.0, hand-copied for Tabletop: the board's player window shows Atlas's own initiative list; only the imports differ).
+// Atlas source: src/app/initiative/motion/scrollGlide.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { cubicBezier, prefersReducedMotion } from '../../utils/motion';
 import { MOVE_EASING_POINTS, TURN_MOVE_MS } from './turnMotion';

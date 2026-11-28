@@ -29,3 +29,13 @@ export class Modal extends Component { contentEl = document.createElement('div')
 export const Keymap = { isModEvent: (): boolean => false, isModifier: (): boolean => false };
 export const Platform = { isMacOS: false, isMobile: false, isDesktop: true, isWin: true };
 export const base64ToArrayBuffer = (text: string): ArrayBuffer => Uint8Array.from(atob(text), (c) => c.charCodeAt(0)).buffer;
+// Atlas 0.21's copies import these from Obsidian too; the harness never reaches them.
+export class ItemView extends View {}
+export class Events { on(): Record<string, never> { return {}; } off(): void {} offref(): void {} trigger(): void {} }
+export class Menu { addItem(): this { return this; } addSeparator(): this { return this; } showAtMouseEvent(): void {} hide(): void {} }
+export class Plugin extends Component {}
+export class Setting { setName(): this { return this; } setDesc(): this { return this; } }
+export class WorkspaceLeaf {}
+export class FileSystemAdapter {}
+export const debounce = <T extends (...args: never[]) => unknown>(fn: T): T => fn;
+export const requestUrl = async (): Promise<never> => { throw new Error('no network in the harness'); };

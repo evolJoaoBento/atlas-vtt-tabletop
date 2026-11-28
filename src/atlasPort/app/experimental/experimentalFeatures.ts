@@ -1,4 +1,4 @@
-// Atlas source: src/app/experimental/experimentalFeatures.ts @ 0.19.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/experimental/experimentalFeatures.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import type { App } from 'obsidian';
 import { t } from '../../shims/i18n';
@@ -19,6 +19,11 @@ export const EXPERIMENTAL_FEATURES = [
     id: 'onlinePlay',
     label: t('experimental.onlinePlay'),
     hint: t('experimental.onlinePlayHint'),
+  },
+  {
+    id: 'roomBucket',
+    label: t('rooms.experimental.label'),
+    hint: t('rooms.experimental.hint'),
   },
 ] as const;
 

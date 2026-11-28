@@ -1,11 +1,11 @@
-// Atlas source: src/app/react/components/command-palette/DiceSettingsPanel.tsx @ 0.19.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/react/components/command-palette/DiceSettingsPanel.tsx @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import React from 'react';
 import { SegmentedControl } from '../../../packages/components/primitives/SegmentedControl';
 import { useAtlasUI } from '../../../../shims/atlasUI';
 import { useDiceDisplay, useDiceVolume } from '../../hooks/useDiceDisplay';
 import { useDiceLook } from '../../hooks/useDiceLook';
-import { useDicePreviews } from '../../hooks/useDicePreviews';
+import { useDicePreviews } from '../../../../shims/paletteSettings';
 import { useShareRolls } from '../../hooks/useShareRolls';
 import { DICE_DISPLAY_HINTS, DICE_DISPLAY_OPTIONS } from '../../../dice3d/diceDisplay';
 import { DICE_FONT_OPTIONS } from '../../../dice3d/diceLook';

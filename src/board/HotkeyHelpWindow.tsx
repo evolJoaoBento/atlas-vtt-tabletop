@@ -14,19 +14,11 @@ import { boardBinding, BOARD_OWN_KEYS, worksOnBoard } from './boardHotkeys';
 export const BOARD_HELP: BoardHotkeyHelp = {
   shows: (id) => worksOnBoard(id),
   binding: (_id, key) => boardBinding(key) ?? key,
-  sections: BOARD_OWN_KEYS.map((group) => (
-    <section key={group.heading} data-tabletop-keys="">
-      <h3>{group.heading}</h3>
-      <dl>
-        {group.keys.map((entry) => (
-          <div key={entry.does}>
-            <dt>{entry.does}{entry.when ? <span className="atlas-tabletop-key-when">{entry.when}</span> : null}</dt>
-            <dd><kbd>{entry.keys}</kbd></dd>
-          </div>
-        ))}
-      </dl>
-    </section>
-  )),
+  // Each of the board's keys as one cap (its text says the keys, `W A S D`), what it is for as the row, when it works beside it.
+  own: BOARD_OWN_KEYS.map((group) => ({
+    title: group.heading,
+    rows: group.keys.map((entry) => ({ id: entry.does, label: entry.when ? `${entry.does} (${entry.when})` : entry.does, combos: [[entry.keys]] })),
+  })),
 };
 
 export class HotkeyHelpWindow {

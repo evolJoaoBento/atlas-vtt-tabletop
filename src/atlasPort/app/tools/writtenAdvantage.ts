@@ -1,4 +1,4 @@
-// Atlas source: src/app/tools/writtenAdvantage.ts @ 0.19.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/tools/writtenAdvantage.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * Advantage written into a formula: `1d20+5 adv`, `+3 dis`, or the word alone

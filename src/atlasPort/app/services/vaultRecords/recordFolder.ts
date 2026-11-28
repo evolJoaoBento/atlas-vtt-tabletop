@@ -1,4 +1,4 @@
-// Atlas source: src/app/services/vaultRecords/recordFolder.ts @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/services/vaultRecords/recordFolder.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * A folder of library records: one JSON file per record in a visible folder,
@@ -11,6 +11,7 @@
 
 import { readRecordText as readRecord, recordText as recordTextOf, type StoredRecord } from '../recordFiles/recordLayout';
 import { freeNamedPath, isNamedAfterStem, nameStem } from '../recordFiles/recordNames';
+import { isRecord } from '../../utils/guards';
 
 export type { StoredRecord } from '../recordFiles/recordLayout';
 export { isWithin } from '../recordFiles/recordLayout';
@@ -42,9 +43,6 @@ export interface RecordStorage {
 
 const EXTENSION = 'json';
 const SUFFIX = `.${EXTENSION}`;
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** Whether `path` is a record file of `spec`: a JSON file in its folder or a folder below it. */
 export function isRecordPath(spec: Pick<RecordFolderSpec, 'folder'>, path: string): boolean {

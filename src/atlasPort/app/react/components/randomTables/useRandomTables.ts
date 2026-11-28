@@ -1,4 +1,4 @@
-// Atlas source: src/app/react/components/randomTables/useRandomTables.ts @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/react/components/randomTables/useRandomTables.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { useEffect, useMemo, useState } from 'react';
 import type { App } from 'obsidian';
@@ -10,7 +10,7 @@ import { readRandomTables } from '../../../randomTables/tableSettings';
 import { AssetService } from '../../../../shims/assetService';
 import type { RandomTableSource, RarityOption } from '../../../../shims/atlasTypes';
 import { collectionItemRarities, sameItemRarities } from '../../../gameSystems/itemRarities';
-import { useSystemPresets } from '../../../../shims/systemPresets';
+import { useSystemPresets } from '../../hooks/useSystemPresets';
 import type { SystemPreset } from '../../../types/systemPresetTypes';
 import { useCollectionLoot, useLootBases } from '../loot/useLootBases';
 

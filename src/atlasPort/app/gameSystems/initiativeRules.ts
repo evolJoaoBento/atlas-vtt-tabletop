@@ -1,4 +1,4 @@
-// Atlas source: src/app/gameSystems/initiativeRules.ts @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/gameSystems/initiativeRules.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * A collection's initiative rules: reading them from the settings, checking and
@@ -8,8 +8,9 @@
 import type { InitiativeMode, InitiativeRules, InitiativeSide } from '../../shims/atlasTypes';
 import type { SystemPreset } from '../types/systemPresetTypes';
 import { isValidDefaultRoll } from './diceRules';
+import { rulesForMap, type RulesLookup } from './mapRules';
 import { modifierSources, sameModifierSources } from './initiativeModifierSources';
-import { BUILT_IN_SIDES, areSidesValid, parseSideRoll, sameSideParts, savedSideParts, sideParts } from './initiativeSideRules';
+import { BUILT_IN_SIDES, areSidesValid, sameSideParts, savedSideParts, sideParts, sideRollParts } from './initiativeSideRules';
 import { cardParts, isCardPartValid, sameCardParts } from './initiativeCardRules';
 
 /** Initiative of a collection without a game system: a d20 each, highest first. */
@@ -29,13 +30,12 @@ export function parseInitiativeRules(raw: unknown): InitiativeRules | undefined 
   const { mode, roll, firstSide } = fields;
   if (!INITIATIVE_MODES.includes(mode as InitiativeMode) || !INITIATIVE_SIDES.includes(firstSide as InitiativeSide)) return undefined;
   if (typeof roll !== 'string' || !isValidDefaultRoll(roll)) return undefined;
-  const sideRoll = parseSideRoll(fields.sideRoll);
   return {
     mode: mode as InitiativeMode,
     roll: roll.trim(),
     ...sideParts(fields.sides, firstSide as InitiativeSide),
     ...modifierSources(fields),
-    ...(sideRoll && { sideRoll }),
+    ...sideRollParts(fields.sideRoll, fields.sideRollOnce),
     ...cardParts(fields),
     ...hitPointRolls(fields.rollHitPoints),
   };
@@ -43,7 +43,7 @@ export function parseInitiativeRules(raw: unknown): InitiativeRules | undefined 
 
 /**
  * Whether the rules can be saved as they stand; while they are edited the roll may be half
- * typed. By sides nothing is rolled, so the roll does not matter there.
+ * typed. By sides only the side roll matters, if set.
  */
 export function isValidInitiativeRules(rules: InitiativeRules): boolean {
   if (rules.mode === 'turn-order') return isValidDefaultRoll(rules.roll);
@@ -85,6 +85,15 @@ export function collectionInitiativeRules(
   return parseInitiativeRules(settings.initiative)
     ?? presets.find((preset) => preset.id === settings.systemPresetId)?.rules.initiative
     ?? { ...DEFAULT_INITIATIVE_RULES };
+}
+
+/**
+ * The initiative rules the map at `mapPath` plays by (`rulesForMap`): those of its rules, read with the
+ * `presets` they may name; the default where it has none or `lookup` cannot be read.
+ */
+export function initiativeRulesForMap(lookup: RulesLookup | null, presets: readonly SystemPreset[], mapPath: string | null | undefined): InitiativeRules {
+  const settings = lookup === null ? null : rulesForMap(lookup, mapPath).settings;
+  return settings === null ? { ...DEFAULT_INITIATIVE_RULES } : collectionInitiativeRules(settings, presets);
 }
 
 export function sameInitiativeRules(a: InitiativeRules | undefined, b: InitiativeRules | undefined): boolean {

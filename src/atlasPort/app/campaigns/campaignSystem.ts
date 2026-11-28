@@ -1,4 +1,4 @@
-// Atlas source: src/app/campaigns/campaignSystem.ts @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/campaigns/campaignSystem.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import type { RulesSettings } from '../gameSystems/mapRules';
 import { parseSystemRules } from '../gameSystems/presetValidation';
@@ -7,7 +7,7 @@ import { rulesOfPreset } from '../gameSystems/systemRules';
 import { parseVisionDefaults } from '../gameSystems/visionDefaults';
 import { parseResourceDefinitions } from '../resources/resourceDefinitions';
 import type { SystemPreset } from '../types/systemPresetTypes';
-import { isRecord } from './campaignValues';
+import { isRecord } from '../utils/guards';
 
 /**
  * The game system a campaign plays by, stored as a collection's rules are: the preset it was taken

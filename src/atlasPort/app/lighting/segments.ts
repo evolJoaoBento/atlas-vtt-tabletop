@@ -1,4 +1,4 @@
-// Atlas source: src/app/lighting/segments.ts @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/lighting/segments.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import type { WallChannel, WallSegment } from '../../shims/atlasTypes';
 
@@ -62,13 +62,24 @@ export interface BlockingWalls {
   limited: WallSegment[];
 }
 
+const split = new WeakMap<readonly WallSegment[], Map<WallChannel | undefined, BlockingWalls>>();
+
 /**
  * The walls that block `channel` (without one, every wall that blocks anything: whoever names
  * no channel is stopped by all of them): two-way ones as segments for the shared field, one-way
  * ones kept whole because whether they block depends on where the light is, and limited ones
- * apart, because they stop only what has crossed another already.
+ * apart, because they stop only what has crossed another already. Worked out once per walls
+ * array and channel, as `sealedWalls` is; the one-way list is a new array with every call.
  */
 export function splitBlocking(walls: readonly WallSegment[], channel?: WallChannel): BlockingWalls {
+  let byChannel = split.get(walls);
+  if (!byChannel) split.set(walls, (byChannel = new Map<WallChannel | undefined, BlockingWalls>()));
+  let blocking = byChannel.get(channel);
+  if (!blocking) byChannel.set(channel, (blocking = splitAnew(walls, channel)));
+  return { ...blocking, oneWay: [...blocking.oneWay] };
+}
+
+function splitAnew(walls: readonly WallSegment[], channel?: WallChannel): BlockingWalls {
   const twoWay: Seg[] = [];
   const oneWay: WallSegment[] = [];
   const limited: WallSegment[] = [];

@@ -1,4 +1,4 @@
-// Atlas source: src/app/packages/components/asset-manager/components/Breadcrumb.tsx @ 0.15.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/packages/components/asset-manager/components/Breadcrumb.tsx @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import React, { useId, useRef } from 'react';
 import { ChevronRight, Folder } from 'lucide-react';
