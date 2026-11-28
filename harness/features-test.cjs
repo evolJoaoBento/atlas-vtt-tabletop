@@ -219,20 +219,26 @@ feature('saved rolls', async ({ page, shot }) => {
   await throwAndWait();
   const kept = await page.evaluate(() => window.boardTest.atlasRolls.at(-1)[1].rolls.filter((die) => !die.dropped).length);
   check('saved rolls: 4d6kh3 keeps three of its four dice', kept === 3, String(kept));
-  // Saving: a name and a formula, as Atlas asks for them.
+  // Saving: a name and a formula, as Atlas asks for them (Atlas's own panel, copied). In a wide window, where the panel stands
+  // beside the tray and the editor floats above it (in a short narrow one Atlas's editor rises past the window's top).
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await wait(400);
   await open();
   const nameField = panel.locator('.atlas-dice-presets__form .atlas-dice-presets__field').first();
   const formulaField = panel.locator('.atlas-dice-presets__form .atlas-dice-presets__field--formula');
   const message = panel.locator('.atlas-dice-presets__form .atlas-dice-presets__message');
+  const saveButton = panel.locator('.atlas-dice-presets__form button[aria-label="Save roll"]');
+  const editor = panel.locator('.atlas-dice-preset-editor');
+  const closeEditor = async () => { await editor.locator('.atlas-dice-preset-editor__done').click(); await wait(250); };
   await formulaField.fill('1d4 + 2');
-  await panel.locator('.atlas-dice-presets__save').click();
+  await saveButton.click();
   check("saved rolls: a roll with no name says so, in Atlas's words, and nothing is saved", (await message.textContent()) === 'Give the roll a name' && (await settings()).dicePresets.length === 2);
   await nameField.fill('Dagger');
   await formulaField.fill('2d7');
-  await panel.locator('.atlas-dice-presets__save').click();
+  await saveButton.click();
   check('saved rolls: a formula the dice cannot throw says why', /d7/.test((await message.textContent()) ?? '') && (await settings()).dicePresets.length === 2, await message.textContent());
   await formulaField.fill('');
-  await panel.locator('.atlas-dice-presets__save').click();
+  await saveButton.click();
   check('saved rolls: no formula says so', (await message.textContent()) === 'Write the roll to save');
   await formulaField.fill('1d4 + 2');
   await formulaField.press('Enter');
@@ -240,8 +246,9 @@ feature('saved rolls', async ({ page, shot }) => {
   const saved = await settings();
   const dagger = saved.dicePresets[2];
   check('saved rolls: a roll of plain dice is written as Atlas writes it: dice to dress, with the bonus beside them', saved.dicePresets.length === 3 && dagger.name === 'Dagger' && dagger.formula === '+2' && dagger.look.dice[0].sides === 4 && dagger.look.dice[0].count === 1, JSON.stringify(dagger));
-  check('saved rolls: it joins the list and the form empties', JSON.stringify(await names()) === '["Fireball","Stats","Dagger"]' && (await nameField.inputValue()) === '' && (await message.textContent()) === '', JSON.stringify(await names()));
+  check("saved rolls: it joins the list, the form empties, and its editor opens so its dice can be dressed at once (Atlas's)", JSON.stringify(await names()) === '["Fireball","Stats","Dagger"]' && (await nameField.inputValue()) === '' && (await message.textContent()) === '' && await editor.isVisible() && (await card('Dagger').getAttribute('aria-current')) === 'true', JSON.stringify(await names()));
   await shot('saved-rolls-saved');
+  await closeEditor();
   // What Atlas changes meanwhile redraws the list and leaves what is being typed.
   await nameField.fill('Typing');
   await page.evaluate(() => {
@@ -252,40 +259,57 @@ feature('saved rolls', async ({ page, shot }) => {
   await wait(200);
   check('saved rolls: a roll saved in Atlas shows at once, and the name being typed stays', JSON.stringify(await names()) === '["Fireball","Stats","Dagger","Rapier"]' && (await nameField.inputValue()) === 'Typing');
   await nameField.fill('');
-  // The ⋯ of a card: Edit and Delete.
+  // The ⋯ of a card: Edit, the dice row pin and Delete.
   await card('Rapier').hover();
   await card('Rapier').locator('.atlas-dice-presets__more').click();
   await wait(200);
   const menuItems = await page.locator('.atlas-ctx-menu .atlas-ctx-item').allTextContents();
-  check("saved rolls: the ⋯ holds Edit, the dice row pin and Delete, in Atlas's order", JSON.stringify(menuItems) === '["Edit","Put in the dice row","Delete"]', JSON.stringify(menuItems));
+  check("saved rolls: the ⋯ holds Edit, the dice row pin and Delete, in Atlas's order", JSON.stringify(menuItems.map((text) => text.trim())) === '["Edit","Put in the dice row","Delete"]', JSON.stringify(menuItems));
   await shot('saved-rolls-menu');
   await page.locator('.atlas-ctx-menu .atlas-ctx-item', { hasText: 'Edit' }).click();
   await wait(250);
-  const editor = panel.locator('.atlas-dice-preset-editor');
   check("saved rolls: Edit opens the roll's editor, its card lit, and the tray stays open", await editor.isVisible() && (await card('Rapier').getAttribute('aria-current')) === 'true' && await tray.isVisible());
   await shot('saved-rolls-edit');
+  // A formula roll's editor: its name and formula, written as they are typed (Atlas's editor has no Save: Done closes it).
   await editor.locator('.atlas-dice-preset-editor__name').fill('Epee');
-  await editor.locator('.atlas-dice-presets__field--formula').fill('1d8 + 4');
-  await editor.locator('.atlas-dice-preset-editor__done').click();
-  await wait(300);
+  await editor.locator('.atlas-dice-preset-editor__formula').fill('1d8 + 4');
+  await wait(700);
   const edited = (await settings()).dicePresets.find((preset) => preset.id === 'rapier');
-  check('saved rolls: Done writes the new name and formula in place', edited?.name === 'Epee' && edited?.formula === '1d8 + 4' && (await editor.count()) === 0 && JSON.stringify(await names()) === '["Fireball","Stats","Dagger","Epee"]', JSON.stringify(edited));
-  // A designed roll keeps its dice: only its name changes.
+  check('saved rolls: what is typed in the editor is written in place once typing rests', edited?.name === 'Epee' && edited?.formula === '1d8 + 4' && JSON.stringify(await names()) === '["Fireball","Stats","Dagger","Epee"]', JSON.stringify(edited));
+  await closeEditor();
+  check('saved rolls: Done closes the editor, the tray staying open', (await editor.count()) === 0 && await tray.isVisible());
+  // A designed roll's editor: its dice as the Dice Lab lays them out, its bonus, and its rules folded away.
   await choose('Fireball', 'Edit');
-  const designed = panel.locator('.atlas-dice-preset-editor');
-  const designedFormula = designed.locator('.atlas-dice-presets__field--formula');
-  check("saved rolls: a designed roll's formula shows what it throws and cannot be typed over", (await designedFormula.inputValue()) === '2d6 + d8 + 2' && await designedFormula.evaluate((input) => input.readOnly));
-  await designed.locator('.atlas-dice-preset-editor__name').fill('Big fireball');
-  await designed.locator('.atlas-dice-preset-editor__name').press('Enter');
+  const labDice = editor.locator('.atlas-dice-lab__die');
+  check("saved rolls: a designed roll's editor lays out its dice as the Dice Lab does", (await labDice.count()) === 3, String(await labDice.count()));
+  await shot('saved-rolls-designed-editor');
+  await editor.locator('button[aria-label="Increase modifier"]').click();
   await wait(300);
-  const fireball = (await settings()).dicePresets.find((preset) => preset.id === 'fire');
-  check("saved rolls: Enter in the editor keeps the designed roll's dice and bonus, with its new name", fireball.name === 'Big fireball' && fireball.formula === '+2' && fireball.look.dice.length === 2 && fireball.look.dice[0].colour === '#ff6a00', JSON.stringify(fireball));
-  // Escape in the editor leaves the editor and keeps the tray.
-  await choose('Stats', 'Edit');
-  await panel.locator('.atlas-dice-preset-editor__name').fill('Nope');
+  let fireball = (await settings()).dicePresets.find((preset) => preset.id === 'fire');
+  check("saved rolls: the editor's bonus step writes the new bonus at once, the dice kept", fireball.formula === '+3' && fireball.look.dice.length === 2 && fireball.look.dice[0].colour === '#ff6a00', JSON.stringify(fireball));
+  const rulesToggle = editor.locator('.atlas-dice-preset-editor__rules-toggle');
+  await rulesToggle.click();
+  await wait(300);
+  check("saved rolls: Rules unfolds the Dice Lab's critical, exploding and advantage rules", (await rulesToggle.getAttribute('aria-expanded')) === 'true' && await editor.locator('.atlas-dice-preset-editor__rules').isVisible());
+  await shot('saved-rolls-designed-rules');
+  await editor.locator('.atlas-dice-preset-editor__name').fill('Big fireball');
   await page.keyboard.press('Escape');
-  await wait(200);
-  check('saved rolls: Escape leaves the editor without writing, and the tray stays open', (await panel.locator('.atlas-dice-preset-editor').count()) === 0 && await tray.isVisible() && (await settings()).dicePresets.find((preset) => preset.id === 'stats').name === 'Stats');
+  await wait(300);
+  fireball = (await settings()).dicePresets.find((preset) => preset.id === 'fire');
+  check('saved rolls: Escape closes the editor, writing the name typed, and the tray stays open', (await editor.count()) === 0 && await tray.isVisible() && fireball.name === 'Big fireball', JSON.stringify(fireball));
+  // The flask: the Dice Lab's sets, one kept as a saved roll with its dice and rules.
+  const flask = panel.locator('button[aria-label="From the Dice Lab"]');
+  await flask.click();
+  await wait(250);
+  const setNames = await names();
+  check("saved rolls: the flask lists the Dice Lab's sets instead of the saved rolls", (await flask.getAttribute('aria-pressed')) === 'true' && setNames.includes('Plain d20') && !setNames.includes('Stats'), JSON.stringify(setNames));
+  await shot('saved-rolls-flask');
+  await card('Plain d20').locator('.atlas-dice-presets__roll').click();
+  await wait(300);
+  const keptSet = (await settings()).dicePresets.at(-1);
+  check('saved rolls: a set picked is kept as a saved roll with its dice, its editor open, the list back', keptSet.name === 'Plain d20' && keptSet.look?.dice?.[0]?.sides === 20 && await editor.isVisible() && (await flask.getAttribute('aria-pressed')) === 'false' && (await names()).includes('Stats'), JSON.stringify(keptSet));
+  await closeEditor();
+  await choose('Plain d20', 'Delete');
   // Delete.
   await choose('Dagger', 'Delete');
   await wait(100);
@@ -295,7 +319,7 @@ feature('saved rolls', async ({ page, shot }) => {
   await choose('Stats', 'Delete');
   await wait(100);
   const warned = await page.evaluate(() => window.boardTest.savedState.warnings);
-  check('saved rolls: a write that fails says so in Atlas\'s words and leaves the roll', warned.includes('The saved rolls could not be saved.') && (await names()).includes('Stats'), JSON.stringify(warned));
+  check("saved rolls: a write that fails says so in Atlas's words and leaves the roll", warned.includes('The saved rolls could not be saved.') && (await names()).includes('Stats'), JSON.stringify(warned));
   await page.evaluate(() => { window.boardTest.savedState.failing = false; });
   // A designed roll with a die the board has none of is not thrown as another die.
   await page.evaluate(() => {
@@ -307,9 +331,27 @@ feature('saved rolls', async ({ page, shot }) => {
   const tableBefore = await page.evaluate(() => window.boardTest.board.dice.object3d.children.length);
   await card('Coin').locator('.atlas-dice-presets__roll').click();
   await wait(300);
-  const coin = await page.evaluate(() => ({ dice: window.boardTest.board.dice.object3d.children.length, open: !document.querySelector('.atlas-tabletop-dice-picker').hidden }));
-  check('saved rolls: a roll with a d3 says there is no d3 and throws nothing, the tray staying open', /d3/.test((await message.textContent()) ?? '') && coin.dice === tableBefore && coin.open, JSON.stringify({ coin, message: await message.textContent() }));
+  const coin = await page.evaluate(() => ({ dice: window.boardTest.board.dice.object3d.children.length, open: !document.querySelector('.atlas-tabletop-dice-picker').hidden, warned: window.boardTest.savedState.warnings.at(-1) }));
+  check('saved rolls: a roll with a d3 says there is no d3 and throws nothing, the tray staying open', /d3/.test(coin.warned ?? '') && coin.dice === tableBefore && coin.open, JSON.stringify(coin));
   await shot('saved-rolls-no-d3');
+  // The saved rolls' tour: Atlas's, shown where Atlas has it still to show; seen here, it is seen in Atlas.
+  await foot.click();
+  await wait(200);
+  await page.evaluate(() => { window.boardTest.savedTour.show = true; });
+  await foot.click();
+  await wait(600);
+  const tourCard = page.locator('.atlas-onboarding-card');
+  check("saved rolls: the saved rolls' tour shows Atlas's first step where Atlas has not shown it yet", await tourCard.isVisible() && /Save a roll/.test(await tourCard.textContent()), await tourCard.textContent().catch(() => 'none'));
+  await shot('saved-rolls-tour');
+  await tourCard.getByRole('button', { name: 'Next' }).click();
+  await wait(300);
+  check('saved rolls: its second step is the dice row', /Your dice row/.test(await tourCard.textContent()));
+  await tourCard.getByRole('button', { name: 'Got it' }).click();
+  await wait(300);
+  check('saved rolls: Got it ends the tour and tells Atlas it was seen', (await tourCard.count()) === 0 && await page.evaluate(() => window.boardTest.savedTour.completed.includes('savedRolls')) && await tray.isVisible());
+  await page.evaluate(() => { window.boardTest.savedTour.show = false; });
+  await page.setViewportSize({ width: 1000, height: 640 });
+  await wait(400);
   // The panel stays out of an Atlas older than 0.18, and of a map in no collection.
   await page.keyboard.press('Escape');
   await page.evaluate(() => { window.boardTest.savedState.version = '0.17.2'; });
@@ -514,7 +556,12 @@ feature('dice row', async ({ page, shot }) => {
   await card('Stats').locator('.atlas-dice-presets__more').click();
   await wait(150);
   const pin = page.locator('.atlas-ctx-menu .atlas-ctx-item', { hasText: 'Put in the dice row' });
-  check("dice row: with a full row the pin is disabled and says why, in Atlas's words", (await pin.getAttribute('aria-disabled')) === 'true' && (await pin.getAttribute('title')) === 'The dice row holds 10; take one out first', await pin.getAttribute('title'));
+  // Atlas's menu (copied, in its saved rolls panel) says why in a tooltip beside the row.
+  const pinDisabled = (await pin.getAttribute('aria-disabled')) === 'true' || (await pin.getAttribute('data-disabled')) !== null || await pin.isDisabled().catch(() => false);
+  await pin.hover({ force: true });
+  await wait(700);
+  const why = await page.getByText('The dice row holds 10; take one out first').count();
+  check("dice row: with a full row the pin is disabled and says why, in Atlas's words", pinDisabled && why >= 1, JSON.stringify({ pinDisabled, why }));
   await pin.click({ force: true });
   await wait(100);
   check('dice row: a disabled pin writes nothing', (await row()).length === 10);

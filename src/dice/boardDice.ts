@@ -17,6 +17,7 @@ import type { AdvantageSide, PlayerSheet } from '../../packages/atlas-host/src/s
 import type { CardHost } from '../sheets/atlasCard';
 import type { ChosenPack } from './dicePack';
 import { DicePicker } from './dicePicker';
+import { SavedRollsPanel } from './savedRollsPanel';
 import { savedRollPlan, type SavedRoll } from './savedRolls';
 import type { SavedRollsAccess } from './savedRollsAccess';
 import type { DiceRules } from './rollRules';
@@ -111,6 +112,8 @@ export class BoardDice {
           rules: () => this.rules(),
           roll: (preset) => this.rollSaved(preset),
           picture: (sides) => this.previews.url(`d${sides}` as DieType),
+          // Atlas's saved rolls panel (React, copied), on the GM's board only.
+          mount: (tray, host) => new SavedRollsPanel(tray, host),
         },
       }),
       onOpenChange: (open) => {

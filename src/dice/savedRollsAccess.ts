@@ -6,7 +6,7 @@
 import { readDiceShelf, type DiceShelf, type ShelfChange } from '../atlasPort/app/react/components/dice/diceShelf';
 import type { AtlasBridge } from '../atlasBridge';
 import { savedRollsOffered } from './savedRolls';
-import type { SavedRollsHost } from './savedRollsPanel';
+import type { SavedRollsHost } from './savedRollsHost';
 
 /** The key under which Atlas remembers, per device, that the saved rolls stand open beside its tray. */
 export const SAVED_ROLLS_OPEN_KEY = 'atlas-vtt-dice-tray-presets-open';
@@ -14,6 +14,8 @@ export const SAVED_ROLLS_OPEN_KEY = 'atlas-vtt-dice-tray-presets-open';
 export type SavedRollsAccess = Omit<SavedRollsHost, 'roll' | 'rules' | 'picture'>;
 
 export interface SavedRollsAccessDeps {
+  /** Obsidian's app (the panel reads Atlas's dice sets and tour through it). */
+  app: SavedRollsHost['app'];
   bridge: Pick<AtlasBridge, 'version' | 'collectionFor' | 'collectionSettings' | 'updateCollectionSettings'>;
   /** The board's map. */
   mapPath(): string;
@@ -33,6 +35,7 @@ export function savedRollsAccess(deps: SavedRollsAccessDeps): SavedRollsAccess {
   /** The map's collection where Atlas keeps saved rolls; null otherwise. */
   const collection = (): string | null => (savedRollsOffered(bridge.version()) ? bridge.collectionFor(deps.mapPath()) : null);
   return {
+    app: deps.app,
     shelf(): DiceShelf | null {
       const id = collection();
       const settings = id === null ? null : bridge.collectionSettings(id);

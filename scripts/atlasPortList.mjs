@@ -274,6 +274,11 @@ export const NEWER_ENTRIES = [
   'react/components/dice/presetLook.ts',
   // The dice row (0.18): how a saved roll shows on its place (the body of its first die, with marks).
   'react/components/dice/presetFace.ts',
+  // Saved rolls, the rest (Atlas 0.21): Atlas's own panel beside the tray, its editor (a roll's dice dressed as in the Dice Lab,
+  // its bonus and rules), the flask that keeps a Dice Lab set as a saved roll, and the saved rolls' tour.
+  'react/components/dice/DicePresetsPanel.tsx',
+  'react/components/dice/DicePresetEditor.tsx',
+  'onboarding/savedRollsTour.ts',
   // Atlas 0.19: dice sets that offer advantage only where they have a rule for it (a Plain d20 for a collection without a system).
   'gameSystems/builtInDiceSets.ts',
   'gameSystems/diceSetResolution.ts',
