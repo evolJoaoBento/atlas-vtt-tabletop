@@ -46,8 +46,9 @@ test('a key rebound in Atlas wins', () => {
 });
 
 test('atlasNewerThanChecked compares with the version the tables were checked against', () => {
-  assert.equal(atlasNewerThanChecked('0.20.1'), true);
-  assert.equal(atlasNewerThanChecked('0.21.0-beta.1'), true);
+  assert.equal(atlasNewerThanChecked('0.21.4'), true);
+  assert.equal(atlasNewerThanChecked('0.22.0-beta.1'), true);
+  assert.equal(atlasNewerThanChecked('0.21.3'), false);
   assert.equal(atlasNewerThanChecked('0.20.0'), false);
   assert.equal(atlasNewerThanChecked('0.19.0'), false);
   assert.equal(atlasNewerThanChecked('0.15.0'), false);

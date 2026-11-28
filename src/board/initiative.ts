@@ -10,7 +10,7 @@
  * starts a fight; its fight state is kept as written, the fields a change makes stale are cleared, and a fight only
  * Atlas can run is refused in the file (`fileCannotRun`).
  */
-import { listedBySides as atlasListedBySides, sideOf as atlasSideOf } from '../../packages/atlas-shared/src/index';
+import { activeSides, listedBySides as atlasListedBySides, sideOf as atlasSideOf } from '../../packages/atlas-shared/src/index';
 import { inSideOrder } from '../atlasPort/app/gameSystems/initiativeSideRules';
 
 export type InitiativeSide = 'players' | 'opponents';
@@ -88,7 +88,15 @@ export type InitiativeAction =
   /** Atlas 0.18's "Reset initiative": ends the fight and empties every number, keeping everyone. Atlas only. */
   | { type: 'resetNumbers' }
   | { type: 'edit'; id: string; changes: Partial<Pick<InitiativeEntry, 'initiative' | 'initiativeModifier' | 'modifierByHand'>> }
-  | { type: 'remove'; id: string; defeated?: readonly string[] };
+  | { type: 'remove'; id: string; defeated?: readonly string[] }
+  /** Atlas 0.9's delayed turn (by cards too since Atlas 0.21): the combatant waits outside the order; had it the turn, the turn passes on. Atlas only. */
+  | { type: 'delay'; id: string; defeated?: readonly string[] }
+  /** A delayed combatant acts now, before the combatant whose turn it is. Atlas only. */
+  | { type: 'actNow'; id: string }
+  /** A fight by cards: the combatant's card swapped with the combatant `withId`'s. Atlas only. */
+  | { type: 'swapCard'; id: string; withId: string }
+  /** Atlas 0.18's Hide from players for one combatant of the list (`hiddenFromPlayers`), its token left as it is. */
+  | { type: 'hiddenFromPlayers'; id: string; hidden: boolean };
 
 const isObj = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const isSide = (value: unknown): value is InitiativeSide => value === 'players' || value === 'opponents';
@@ -141,10 +149,21 @@ export function parseInitiativeRules(raw: unknown): InitiativeRules | undefined 
   return { ...kept, mode, roll: roll.trim(), firstSide, ...(modifier && { modifier }), ...(modifierFallback && { modifierFallback }) };
 }
 
-/** A collection's rules: its own, else those of the game system it was set from, else the default. */
-export function collectionInitiativeRules(settings: { initiative?: unknown; systemPresetId?: unknown } | null): InitiativeRules {
-  const preset = typeof settings?.systemPresetId === 'string' ? PRESET_RULES[settings.systemPresetId] : undefined;
-  return parseInitiativeRules(settings?.initiative) ?? (preset ? structuredClone(preset) : { ...DEFAULT_INITIATIVE_RULES });
+/**
+ * A collection's rules: its own, else those of the game system it was set from (one of Atlas's built-in ones, or one of
+ * the user's `presets`, as Atlas 0.21 reads them for the players too), else the default.
+ */
+export function collectionInitiativeRules(
+  settings: { initiative?: unknown; systemPresetId?: unknown } | null,
+  presets: ReadonlyArray<{ id: string; initiative?: unknown }> = [],
+): InitiativeRules {
+  const own = parseInitiativeRules(settings?.initiative);
+  if (own) return own;
+  const id = typeof settings?.systemPresetId === 'string' ? settings.systemPresetId : undefined;
+  const builtIn = id === undefined ? undefined : PRESET_RULES[id];
+  if (builtIn) return structuredClone(builtIn);
+  const users = id === undefined ? undefined : parseInitiativeRules(presets.find((preset) => preset.id === id)?.initiative);
+  return users ?? { ...DEFAULT_INITIATIVE_RULES };
 }
 
 // ── Sides ───────────────────────────────────────────────────────────────────
@@ -293,15 +312,31 @@ export function readInitiative(raw: unknown): InitiativeState {
     ? { ...raw.sides, first: raw.sides.first, active: raw.sides.active } as InitiativeState['sides']
     : undefined;
   const config = isObj(raw.config) ? raw.config : {};
+  const isActive = raw.isActive === true;
+  const currentIndex = num(raw.currentIndex, -1);
   return {
     ...raw,
-    entries,
-    currentIndex: num(raw.currentIndex, -1),
+    entries: sides || !isActive ? entries : withTurnMark(entries, raw.currentIndex),
+    currentIndex,
     round: num(raw.round, 0),
-    isActive: raw.isActive === true,
+    isActive,
     config: { ...config, autoSort: config.autoSort !== false },
     ...(sides ? { sides } : {}),
   };
+}
+
+/**
+ * The entries of a running fight in turn order or by cards with the turn's mark where Atlas 0.21 has it in memory
+ * (`initiativeFile.ts`): the entry carrying `isActive`. A file (and an Atlas before 0.21) may have the turn's place in
+ * `currentIndex` alone, nobody carrying it, while the combatant with it delayed or left: the entry it goes on from carries
+ * it then, read as Atlas 0.21 reads it (from the last place or past it, the last entry). Atlas 0.21's store has no
+ * `currentIndex`, and its entries carry the mark already.
+ */
+function withTurnMark(entries: InitiativeEntry[], currentIndex: unknown): InitiativeEntry[] {
+  if (entries.some((entry) => entry.isActive)) return entries;
+  const place = Number(currentIndex);
+  const waitsAt = place >= entries.length - 1 ? entries.at(-1) : Number.isInteger(place) && place >= 0 ? entries[place] : undefined;
+  return waitsAt ? entries.map((entry) => (entry === waitsAt ? { ...entry, isActive: true } : entry)) : entries;
 }
 
 /** The combatants in the order the tracker lists them. */
@@ -309,20 +344,64 @@ export function sortedEntries(state: InitiativeState): InitiativeEntry[] {
   return [...state.entries].sort((a, b) => a.order - b.order);
 }
 
-/** The combatants whose turn it is while a fight runs: those marked active, else the one at the current place. */
-export function currentEntries(state: InitiativeState): InitiativeEntry[] {
-  if (!state.isActive) return [];
-  const marked = state.entries.filter((entry) => entry.isActive && entry.sitsOut !== true);
-  if (marked.length > 0) return marked;
-  const at = Math.max(state.currentIndex, 0);
-  return state.entries.slice(at, at + 1);
+/** Whether the turn an entry carries is its own (Atlas 0.21's `holdsTurn`): a combatant that delayed only keeps the turn's place. */
+export function holdsTurn(entry: Pick<InitiativeEntry, 'isActive' | 'delayed'>): boolean {
+  return entry.isActive && entry.delayed !== true;
 }
 
-/** What tells one turn from the next (the horn sounds on it): a key that changes with the round and the combatants. */
+/** What the turn of a fight by sides needs to know of a combatant: its side, and whether it is defeated. */
+export interface SideTurnReader {
+  side(entry: InitiativeEntry): SideId;
+  defeated(entry: InitiativeEntry): boolean;
+}
+
+/**
+ * How a fight by sides on the board reads its combatants: a party member is the players'; a token's side is its own where
+ * the fight knows it (`sideOf`); an enemy without a token the opponents'. `defeated` says whether a token's resources
+ * defeat it, as its card's skull shows.
+ */
+export function sideTurnOf(
+  state: InitiativeState,
+  rules: InitiativeRules,
+  tokens: ReadonlyArray<{ id: string; side: SideId | null; sees: boolean }>,
+  defeated: (tokenId: string) => boolean,
+): SideTurnReader {
+  const known = fightSides(state, rules);
+  const byId = new Map(tokens.map((token) => [token.id, token]));
+  return {
+    side: (entry) => (entry.partyMemberId !== undefined ? 'players' : sideOf(entry.tokenId === undefined ? undefined : byId.get(entry.tokenId), known)),
+    defeated: (entry) => entry.tokenId !== undefined && defeated(entry.tokenId),
+  };
+}
+
+/**
+ * The combatants whose turn it is while a fight runs, as Atlas 0.21 holds the turn (`turnHolders.ts`): in turn order or by
+ * cards the one that carries the turn and has not delayed (none while the turn waits at a delayed one); by sides every
+ * combatant on a side with the turn (tied sides share it) that acts this round: neither sitting out, delayed nor defeated.
+ * By sides nobody carries the turn, so without `bySides` to read the sides by, nobody holds it.
+ */
+export function currentEntries(state: InitiativeState, bySides?: SideTurnReader): InitiativeEntry[] {
+  if (!state.isActive) return [];
+  const fight = state.sides;
+  if (fight) {
+    if (!bySides) return [];
+    const turn = new Set<SideId>(activeSides(fight as never, state.round));
+    return state.entries.filter((entry) => entry.sitsOut !== true && entry.delayed !== true && turn.has(bySides.side(entry)) && !bySides.defeated(entry));
+  }
+  const holder = state.entries.find(holdsTurn);
+  return holder ? [holder] : [];
+}
+
+/**
+ * What tells one turn from the next (the horn sounds on it): the round and who holds it, the combatant's entry or by sides
+ * the sides with the turn (Atlas's `turnKey`).
+ */
 export function turnAnnouncement(state: InitiativeState): { key: string } | null {
-  const current = currentEntries(state);
-  if (current.length === 0) return null;
-  return { key: `${state.round}:${current.map((entry) => entry.id).join(',')}` };
+  if (!state.isActive) return null;
+  const fight = state.sides;
+  if (fight) return { key: `${state.round}:s:${[...activeSides(fight as never, state.round)].sort().join(',')}` };
+  const holder = state.entries.find(holdsTurn);
+  return holder ? { key: `${state.round}:e:${holder.id}` } : null;
 }
 
 /** The tokens of the combatants holding their turn back, while a fight runs. */
@@ -331,6 +410,6 @@ export function delayedTokens(state: InitiativeState): string[] {
 }
 
 /** The tokens of the combatants whose turn it is: a party member or an enemy without a token has none to light. */
-export function currentTokenIds(state: InitiativeState): string[] {
-  return currentEntries(state).flatMap((entry) => (entry.tokenId === undefined ? [] : [entry.tokenId]));
+export function currentTokenIds(state: InitiativeState, bySides?: SideTurnReader): string[] {
+  return currentEntries(state, bySides).flatMap((entry) => (entry.tokenId === undefined ? [] : [entry.tokenId]));
 }

@@ -14,9 +14,10 @@
  */
 import type { MenuEntry } from './atlasMenu';
 import {
-  SIDE_LABELS, fightSides, initiativeEdit, listedBySides, modifierText, otherSide, sideLabel, sideOf, sortedEntries,
-  type InitiativeAction, type InitiativeEntry, type InitiativeRules, type InitiativeSide, type InitiativeState,
+  fightSides, holdsTurn, initiativeEdit, listedBySides, modifierText, sideLabel, sideOf, sortedEntries, turnAnnouncement,
+  type InitiativeAction, type InitiativeEntry, type InitiativeRules, type InitiativeState, type SideId,
 } from './initiative';
+import type { TrackerOffer } from './tokenWriter';
 import type { BoardToken, TokenSettings } from './mapModel';
 import { at } from '../atlasPort/atlasText';
 import { t } from '../atlasPort/shims/i18n';
@@ -50,9 +51,10 @@ export interface InitiativePanelHost {
   roll(entryId?: string): void;
   act(action: InitiativeAction): void;
   /** Whether Atlas (when it holds the map) offers the change; always in the file. */
-  offers(action: 'reset' | 'sitsOut' | 'resetNumbers'): boolean;
+  offers(action: TrackerOffer): boolean;
   setHidden(tokenId: string, hidden: boolean): void;
-  setSide(tokenId: string, side: InitiativeSide): void;
+  /** Puts the token on a side of a fight by sides: one of the two built-in ones, or one the collection named. */
+  setSide(tokenId: string, side: SideId): void;
   /** Shows the token: the camera goes to it. */
   showToken(tokenId: string): void;
   /**
@@ -158,7 +160,7 @@ export class InitiativePanel {
     this.header(state, rules, bySides, entries.length === 0);
 
     // The turn the list shows: it flashes where it begins, and stays in view
-    const turn = state.isActive ? `${state.round}:${state.sides?.active ?? state.entries.find((entry) => entry.isActive)?.id ?? ''}` : '';
+    const turn = turnAnnouncement(state)?.key ?? '';
     const turnMoved = turn !== this.shownTurn;
     // The turn passing on (or back) wraps the cards round the row; a fight starting or ending only rearranges them
     const turnPassed = turnMoved && turn !== '' && this.shownTurn !== '';
@@ -273,7 +275,7 @@ export class InitiativePanel {
       'atlas-initiative-card',
       !compact && 'atlas-initiative-card--tile',
       this.sideOfEntry(entry, tokens, sides) === 'players' && 'atlas-initiative-card--ally',
-      entry.isActive && !bySides && 'atlas-initiative-card--active',
+      holdsTurn(entry) && !bySides && 'atlas-initiative-card--active',
       defeated && 'atlas-initiative-card--defeated',
       hidden && 'atlas-initiative-card--hidden',
       token?.offMap === true && 'atlas-initiative-card--off-map',
@@ -394,34 +396,80 @@ export class InitiativePanel {
     return [...(this.host.options?.() ?? []), ...(rows.length > 0 ? [{ type: 'separator' } as MenuEntry] : []), ...rows];
   }
 
-  /** The card's menu (Atlas's `initiativeCardMenu`), read again whenever the menu redraws. */
+  /**
+   * The card's menu (Atlas 0.21's `initiativeCardMenu`), read again whenever the menu redraws. In turn order it rolls and
+   * edits the combatant's number; by sides there is none, and the card moves to another side; in a fight by cards it swaps
+   * its card. While a fight runs a combatant sits a round out, and in turn order or by cards delays its turn and acts again
+   * when the GM says. Hide from players leaves the map alone (the entry's `hiddenFromPlayers`); Show also shows a hidden
+   * token, or the players' list would still leave it out. Atlas's Place on map, statblock preview and conditions are not here.
+   */
   private cardMenu(entryId: string, card: HTMLElement): MenuEntry[] {
     const state = this.host.state();
     const entry = state.entries.find((candidate) => candidate.id === entryId);
     if (!entry) return [];
     const rules = this.host.rules();
     const bySides = listedBySides(state, rules);
+    const cards = state.cards !== undefined;
+    const numbered = !bySides && !cards;
+    const fightRuns = state.isActive;
+    // A player at the table rolls their own number (Atlas 0.18's party member).
+    const isParty = entry.partyMemberId !== undefined;
     const token = entry.tokenId === undefined ? undefined : this.host.tokens().find((candidate) => candidate.id === entry.tokenId);
     const tokenId = entry.tokenId;
-    const hidden = token?.hidden ?? false;
-    // A token on one of the two built-in sides moves to the other; one on a side Atlas 0.9 named is moved in Atlas.
-    const own = sideOf(token, fightSides(state, rules));
-    const other = own === 'players' || own === 'opponents' ? otherSide(own) : null;
-    const item = (label: string, onClick: () => void): MenuEntry => ({ type: 'item', label, onClick });
+    const hidden = token?.hidden === true || entry.hiddenFromPlayers === true;
+    const item = (label: string, icon: string | undefined, onClick: () => void): MenuEntry => ({ type: 'item', label, ...(icon !== undefined && { icon }), onClick });
+    const act = (action: InitiativeAction) => (): void => this.host.act(action);
+
+    // By sides: to the other side at once, or of more sides to the one the GM picks (the fight's names, else the rules').
+    const known = fightSides(state, rules);
+    const named = state.sides?.order ?? rules.sides ?? [];
+    const others = known.filter((side) => side !== sideOf(token, known));
+    const moveToLabel = (side: SideId): string => {
+      if (side === 'players') return at('initiative.moveToPlayers');
+      if (side === 'opponents') return at('initiative.moveToOpponents');
+      return at('initRules.moveTo', { side: sideLabel(side, named) });
+    };
+    const moveToSide: MenuEntry[] = !bySides || tokenId === undefined || others.length === 0 ? []
+      : others.length === 1
+        ? [item(moveToLabel(others[0]!), 'arrow-left-right', () => this.host.setSide(tokenId, others[0]!))]
+        : [{ type: 'submenu', label: at('initRules.moveToSide'), icon: 'arrow-left-right', children: () => others.map((side) => item(sideLabel(side, named), undefined, () => this.host.setSide(tokenId, side))) }];
+
+    // By cards: each other card once, in the order they act.
+    const seen = new Set<unknown>();
+    const swapTargets = !cards || entry.card === undefined || !this.host.offers('swapCard') ? [] : sortedEntries(state).filter((other) => {
+      if (other.card === undefined || other.card === entry.card || seen.has(other.card)) return false;
+      seen.add(other.card);
+      return true;
+    });
+    const swapCard: MenuEntry[] = swapTargets.length === 0 ? []
+      : [{ type: 'submenu', label: at('initRules.swapCard'), icon: 'repeat', children: () => swapTargets.map((other) => item(`${other.name} (${String(other.card)})`, undefined, act({ type: 'swapCard', id: entry.id, withId: other.id }))) }];
+
+    const sitOut: MenuEntry[] = !fightRuns || !this.host.offers('sitsOut') ? []
+      : [entry.sitsOut
+        ? item(at('initiative.actThisRound'), 'play', act({ type: 'sitsOut', id: entry.id, sitsOut: false }))
+        : item(at('initiative.sitOut'), 'pause', act({ type: 'sitsOut', id: entry.id, sitsOut: true }))];
+    const delay: MenuEntry[] = !fightRuns || bySides || !this.host.offers(cards ? 'delayByCards' : 'delay') ? []
+      : [entry.delayed
+        ? item(at('initiative.actNow'), 'step-forward', act({ type: 'actNow', id: entry.id }))
+        : item(at('initiative.delay'), 'hourglass', act({ type: 'delay', id: entry.id }))];
+
+    const toggleHidden = (): void => {
+      if (!hidden) return this.host.act({ type: 'hiddenFromPlayers', id: entry.id, hidden: true });
+      if (entry.hiddenFromPlayers) this.host.act({ type: 'hiddenFromPlayers', id: entry.id, hidden: false });
+      if (token?.hidden && tokenId !== undefined) this.host.setHidden(tokenId, false);
+    };
+
     return [
-      ...(bySides ? [] : [item('Roll Initiative', () => this.host.roll(entry.id))]),
-      item('Move to Front', () => this.host.act({ type: 'front', id: entry.id })),
-      item('Move to Back', () => this.host.act({ type: 'back', id: entry.id })),
-      ...(bySides
-        ? [
-          ...(other && tokenId !== undefined ? [item(`Move to ${SIDE_LABELS[other]}`, () => this.host.setSide(tokenId!, other))] : []),
-          ...(state.isActive && this.host.offers('sitsOut')
-            ? [item(entry.sitsOut ? 'Act This Round' : 'Sit Out This Round', () => this.host.act({ type: 'sitsOut', id: entry.id, sitsOut: !entry.sitsOut }))]
-            : []),
-        ]
-        : [item('Edit Initiative', () => this.openPopup(entry, card))]),
-      ...(tokenId !== undefined ? [item(hidden ? 'Show to Players' : 'Hide from Players', () => this.host.setHidden(tokenId, !hidden))] : []),
-      { type: 'item', label: 'Remove from Initiative', destructive: true, onClick: () => this.host.act({ type: 'remove', id: entry.id }) },
+      ...(numbered && !isParty ? [item(at('initiative.roll'), 'dice', () => this.host.roll(entry.id))] : []),
+      item(at('initiative.toFront'), 'arrow-up-to-line', act({ type: 'front', id: entry.id })),
+      item(at('initiative.toBack'), 'arrow-down-to-line', act({ type: 'back', id: entry.id })),
+      ...moveToSide,
+      ...(numbered ? [item(at('initiative.edit'), 'pencil', () => this.openPopup(entry, card))] : []),
+      ...swapCard,
+      ...sitOut,
+      ...delay,
+      item(hidden ? at('initiative.showToPlayers') : at('initiative.hideFromPlayers'), hidden ? 'eye' : 'eye-off', toggleHidden),
+      { type: 'item', label: at('initiative.remove'), icon: 'trash-2', destructive: true, onClick: act({ type: 'remove', id: entry.id }) },
     ];
   }
 

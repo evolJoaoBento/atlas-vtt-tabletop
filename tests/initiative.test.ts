@@ -86,13 +86,13 @@ test('reordering, front and back renumber the order and follow the turn', () => 
   let state = applyInitiative(fight(), { type: 'start', rules: { mode: 'turn-order', roll: '1d20', firstSide: 'players' } });
   state = applyInitiative(state, { type: 'reorder', from: 0, to: 2 });
   assert.equal(ids(state), 'bca');
-  assert.equal(state.currentIndex, 2);
+  // Atlas 0.21: the turn is the entry that carries it, so it goes where that entry goes.
+  assert.equal(active(state), 'a');
   state = applyInitiative(state, { type: 'front', id: 'c' });
   assert.equal(ids(state), 'cba');
   state = applyInitiative(state, { type: 'back', id: 'c' });
   assert.equal(ids(state), 'bac');
-  // As in Atlas, only moving the combatant whose turn it is moves the turn's index.
-  assert.equal(state.currentIndex, 2);
+  assert.equal(active(state), 'a');
 });
 
 test('removing the combatant whose turn it is passes the turn on; Clear empties the tracker and ends the fight', () => {
@@ -223,12 +223,16 @@ test('the turn announcement changes only when the round or whose turn it is does
   const next = applyInitiative(started, { type: 'next' }, () => 0.5);
   assert.notEqual(turnAnnouncement(next)!.key, first.key);
   // A round that wraps changes the key even when one combatant stands alone.
-  const solo = fight({ entries: [entry('a', 0)], isActive: true, round: 1, currentIndex: 0 });
+  const solo = fight({ entries: [entry('a', 0, { isActive: true })], isActive: true, round: 1 });
   const soloNext = { ...solo, round: 2 };
   assert.notEqual(turnAnnouncement(solo)!.key, turnAnnouncement(soloNext)!.key);
-  // Two combatants sharing a turn are one key.
-  const shared = fight({ entries: [entry('a', 0, { isActive: true }), entry('b', 1, { isActive: true })], isActive: true, round: 1 });
-  assert.equal(turnAnnouncement(shared)!.key, '1:a,b');
+  // Atlas 0.21: a combatant that delayed only keeps the turn's place; nobody holds the turn then.
+  const waiting = fight({ entries: [entry('a', 0, { isActive: true, delayed: true }), entry('b', 1)], isActive: true, round: 1 });
+  assert.equal(turnAnnouncement(waiting), null);
+  assert.deepEqual(currentEntries(waiting), []);
+  // By sides the key is the sides with the turn, never a combatant's.
+  const bySides = fight({ entries: [entry('a', 0, { isActive: true })], isActive: true, round: 2, sides: { first: 'players', active: 'opponents' } });
+  assert.equal(turnAnnouncement(bySides)!.key, '2:s:opponents');
   // Delayed combatants' tokens are listed only while a fight runs.
   const held = fight({ entries: [entry('a', 0, { delayed: true }), entry('b', 1)], isActive: true });
   assert.deepEqual(delayedTokens(held), ['t-a']);
@@ -254,7 +258,7 @@ test('Atlas 0.18: entries without a token (party members, enemies) are kept, so 
   // The current one has no token: nothing is highlighted, the announcement names the party member.
   assert.deepEqual(currentEntries(state).map((one) => one.id), ['p']);
   assert.deepEqual(currentTokenIds(state), []);
-  assert.equal(turnAnnouncement(state)!.key, '3:p');
+  assert.equal(turnAnnouncement(state)!.key, '3:e:p');
   // Without a marked entry, currentIndex indexes the whole list (the party member is the second).
   const unmarked = readInitiative({ ...raw, entries: raw.entries.map((one) => ({ ...one, isActive: false })) });
   assert.deepEqual(currentEntries(unmarked).map((one) => one.id), ['p']);
@@ -265,4 +269,54 @@ test('Atlas 0.18: entries without a token (party members, enemies) are kept, so 
   // A drag reorders by place in the full list.
   const moved = applyInitiative(state, { type: 'reorder', from: 2, to: 0 }, () => 0.5);
   assert.deepEqual(sortedEntries(moved).map((one) => one.id), ['e', 'a', 'p']);
+});
+
+test('Atlas 0.21: a fight by sides is held by every combatant of the side with the turn that acts this round', async () => {
+  const { currentEntries, currentTokenIds } = await import('../src/board/initiative');
+  const state = fight({
+    entries: [entry('a', 0, { isActive: true }), entry('b', 1), entry('c', 2, { sitsOut: true }), entry('d', 3), entry('e', 4, { delayed: true })],
+    isActive: true, round: 1, sides: { first: 'players', active: 'players' },
+  });
+  const side: Record<string, string> = { a: 'opponents', b: 'players', c: 'players', d: 'players', e: 'players' };
+  const reader = { side: (one: { id: string }) => side[one.id]!, defeated: (one: { id: string }) => one.id === 'd' };
+  // The mark an entry may still carry counts for nothing by sides: b alone acts (c sits out, d is defeated, e delayed).
+  assert.deepEqual(currentEntries(state, reader).map((one) => one.id), ['b']);
+  assert.deepEqual(currentTokenIds(state, reader), ['t-b']);
+  // Without the sides to read, nobody holds it.
+  assert.deepEqual(currentEntries(state), []);
+});
+
+test('Atlas 0.21: a file with the turn in currentIndex alone carries it on the entry it goes on from', () => {
+  const raw = { entries: [entry('a', 0), entry('b', 1, { delayed: true }), entry('c', 2)], isActive: true, round: 1, currentIndex: 1 };
+  assert.deepEqual(readInitiative(raw).entries.map((one) => one.isActive), [false, true, false]);
+  // From the last place or past it, the last entry; a marked entry wins; by sides nothing is marked.
+  assert.equal(readInitiative({ ...raw, currentIndex: 7 }).entries[2]!.isActive, true);
+  assert.deepEqual(readInitiative({ ...raw, entries: raw.entries.map((one) => ({ ...one, isActive: one.id === 'a' })) }).entries.map((one) => one.isActive), [true, false, false]);
+  assert.deepEqual(readInitiative({ ...raw, sides: { first: 'players', active: 'players' } }).entries.map((one) => one.isActive), [false, false, false]);
+});
+
+test('Atlas 0.21: delay passes the turn on, act now takes it back, and removing the holder passes it on', () => {
+  let state = applyInitiative(fight(), { type: 'start', rules: DEFAULT });
+  state = applyInitiative(state, { type: 'delay', id: 'a' });
+  assert.equal(active(state), 'b');
+  assert.equal(state.entries.find((one) => one.id === 'a')!.delayed, true);
+  state = applyInitiative(state, { type: 'actNow', id: 'a' });
+  assert.equal(active(state), 'a');
+  assert.equal(ids(state), 'abc');
+  state = applyInitiative(state, { type: 'remove', id: 'a' });
+  assert.equal(active(state), 'b');
+  state = applyInitiative(state, { type: 'hiddenFromPlayers', id: 'b', hidden: true });
+  assert.equal(state.entries.find((one) => one.id === 'b')!.hiddenFromPlayers, true);
+  state = applyInitiative(state, { type: 'hiddenFromPlayers', id: 'b', hidden: false });
+  assert.equal('hiddenFromPlayers' in state.entries.find((one) => one.id === 'b')!, false);
+});
+
+test('a collection set from a user preset plays by its initiative rules; its own rules and built-in presets come first', () => {
+  const presets = [{ id: 'mine', initiative: { mode: 'sides', roll: '1d20', firstSide: 'opponents' } }, { id: 'broken', initiative: { mode: 'nope' } }];
+  assert.equal(collectionInitiativeRules({ systemPresetId: 'mine' }, presets).mode, 'sides');
+  assert.equal(collectionInitiativeRules({ systemPresetId: 'mine' }, presets).firstSide, 'opponents');
+  assert.equal(collectionInitiativeRules({ systemPresetId: 'broken' }, presets).mode, 'turn-order');
+  assert.equal(collectionInitiativeRules({ systemPresetId: 'gone' }, presets).mode, 'turn-order');
+  assert.equal(collectionInitiativeRules({ systemPresetId: 'builtin:cairn' }, presets).mode, 'sides');
+  assert.equal(collectionInitiativeRules({ systemPresetId: 'mine', initiative: { mode: 'cards', roll: '1d20', firstSide: 'players' } }, presets).mode, 'cards');
 });

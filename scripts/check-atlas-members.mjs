@@ -59,7 +59,11 @@ const MEMBERS = [
   // The fog tool (tokenWriter.ts, atlasBridge.ts): Atlas 0.15 has addFogOperation and clearFog; the rest is 0.17-0.18's (optional).
   ['insertMapObjects', 'tokenWriter.ts (store action: paste)'],
   ['duplicateMapObjects', 'tokenWriter.ts (store action: duplicate)'],
-  ['removeMapObjects', 'tokenWriter.ts (store action: cut)'],
+  // Atlas 0.21's writes of every kind of object (atlasObjects.ts; it falls back on each kind's own action of 0.20 and before).
+  ['addObject', 'atlasObjects.ts (store action, 0.21: walls and lights added)'],
+  ['patchObject', 'atlasObjects.ts (store action, 0.21: walls, lights, pins and kept measurements changed)'],
+  ['removeObjects', 'atlasObjects.ts (store action, 0.21: tokens cut or deleted, walls, lights, liquids, features and measurements taken off)'],
+  ['addTokens', 'tokenWriter.ts (store action: a token copied; 0.21 has no addToken)'],
   ['addFogOperation', 'tokenWriter.ts (store action)'],
   ['clearFog', 'tokenWriter.ts (store action)'],
   ['addFogOperations', 'tokenWriter.ts (store action, 0.17+)'],
@@ -75,8 +79,10 @@ const MEMBERS = [
   ['setGMView', 'gmView.ts (view store action)'],
   ['measureTool', 'atlasMeasureTool.ts (view store field: the Measure tool choices, shared with Atlas toolbar)'],
   ['setMeasureTool', 'atlasMeasureTool.ts (view store action)'],
-  ['updateMeasure', 'tokenWriter.ts (store action: a kept measurement moved, recoloured, deleted from its popover)'],
-  ['deleteMeasure', 'tokenWriter.ts (store action: a kept measurement taken off, also from its popover)'],
+  // Atlas 0.21's turn actions the board's card menu uses (Delay Turn, Act Now, Swap Card With).
+  ['delayInitiativeTurn', 'tokenWriter.ts (store action: Delay Turn)'],
+  ['actNowInInitiative', 'tokenWriter.ts (store action: Act Now)'],
+  ['swapInitiativeCards', 'tokenWriter.ts (store action: Swap Card With)'],
   ['isExperimentalOn', 'shims/settingsService.ts (settings service, for the copied hotkeys and statblock counters)'],
   ['atlas-vtt:collection-settings-changed', 'BoardView.ts (workspace event: a collection\'s settings were saved)'],
   // The dice tray's saved rolls (savedRollsAccess.ts): the collection's settings, which only Atlas 0.18 keeps.

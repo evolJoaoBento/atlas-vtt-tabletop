@@ -1,6 +1,6 @@
 # Tabletop for Atlas VTT
 
-**Compatible with Atlas VTT 0.15.0 to 0.20.0.** Needs Atlas VTT 0.15 or later, and Connect for Atlas VTT 0.15.0 (the same fusion release).
+**Compatible with Atlas VTT 0.15.0 to 0.21.3.** Needs Atlas VTT 0.15 or later, and Connect for Atlas VTT 0.15.0 (the same fusion release).
 
 **Atlas VTT 0.16's drawings and texts** are read the way Atlas reads them: a drawing, text or stamp you hide from your players in Atlas is drawn on your board but never in the players' window, nor on a player's board; filled shapes (solid or soft, with the holes you cut), lines of no width, stamps by any pin symbol and turned stamps are drawn as Atlas draws them, in Atlas's order. Not yet: dashed lines, arrowheads, the outline look of a text, and wrapped text (drawn on one line).
 
@@ -27,7 +27,10 @@ with either; it does not depend on one.
   - Right-click a token to assign a mini, or to show it as a disc or a standee.
 - **Initiative:** Atlas's initiative tracker stands as a row across the board's top, Baldur's Gate style, in Atlas 0.20's own look (its cards, side headings and round; Atlas's styles draw them): portraits side by side, the turn lit, scrolling sideways when there are more than fit. Its buttons (Roll, Start or End combat, the options, the turn arrows) show while the pointer is near it. **I** shows or hides it (or the
   **Initiative tracker** switch under **Tabletop Settings → Visibility**). Add tokens from their right-click menu. While a fight runs, the up and down arrows pass the turn
-  instead of moving the camera. When Atlas has the map open, the tracker is Atlas's own, changed through Atlas. The player window shows Atlas's players' list too, in a row across its top (Atlas 0.20's own list: only what players may see, from the turn on), while the board's tracker or Atlas's is open.
+  instead of moving the camera. A card's right-click menu is Atlas 0.21's: roll, move to front or back, edit, move to another
+  side, swap cards, sit out a round, delay the turn and act now (in turn order and by cards), hide from players, remove. A
+  collection set from a game system preset of your own plays by that preset's initiative rules. When Atlas has the map open,
+  the tracker is Atlas's own, changed through Atlas. The player window shows Atlas's players' list too, in a row across its top (Atlas 0.20's own list: only what players may see, from the turn on), while the board's tracker or Atlas's is open.
 - **Widgets:** Atlas's counters, clocks and timers stand at the board's top right, as on Atlas's map: Atlas's own widget
   bar, on the map Atlas has open, so a counter stepped or a timer started on the board is the same one in Atlas (and for
   your players). Hold 1 to 5 over the board to step one with the keyboard, as in Atlas. They show while Atlas has the map open.

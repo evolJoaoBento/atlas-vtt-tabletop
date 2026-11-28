@@ -1,4 +1,4 @@
-// Atlas source: src/app/services/playerInitiativeCard.ts @ 0.20.0 (AGPL-3.0, hand-copied for Tabletop: the board's player window shows Atlas's own initiative list; only the imports differ).
+// Atlas source: src/app/services/playerInitiativeCard.ts @ 0.20.0 (AGPL-3.0, hand-copied for Tabletop: the board's player window shows Atlas's own initiative list; only the imports differ), with 0.21's turn mark (`holdsTurn`).
 // @ts-nocheck
 import { TURN_KEY_ATTRIBUTE } from '../initiative/motion/turnMotion';
 import { turnColor } from '../initiative/turnColor';
@@ -27,7 +27,8 @@ export function playerCardKey(entry: Pick<PlayerInitiativeEntry, 'tokenId' | 'na
 export function renderPlayerCard(parent: HTMLElement, { entry, token }: Combatant, look: PlayerInitiativeLook, combatActive: boolean): void {
   // Marked by its combatant, so it glides to its new place as the turn passes (`turnMotion.ts`)
   const card = parent.createDiv({ cls: 'atlas-initiative-card atlas-initiative-card--tile', attr: { role: 'listitem', [TURN_KEY_ATTRIBUTE]: playerCardKey(entry) } });
-  if (combatActive && entry.isActive) {
+  // Atlas 0.21's `holdsTurn`: a combatant that delayed keeps only the turn's place.
+  if (combatActive && entry.isActive && entry.delayed !== true) {
     card.addClass('atlas-initiative-card--active');
     card.setAttribute('aria-current', 'true');
   }

@@ -63,6 +63,8 @@ export interface AtlasSceneState {
   /** Several tokens in one step (one undo): `[{ id, changes }]`. */
   updateTokens?: (updates: Array<{ id: string; changes: Record<string, unknown> }>) => void;
   addToken?: (data: Record<string, unknown>) => string;
+  /** Atlas 0.21 adds tokens only through this (0.20's `addToken` was one of these). */
+  addTokens?: (data: Array<Record<string, unknown>>) => string[];
   deleteTokens?: (ids: string[]) => void;
   /** Atlas's copy, cut and paste: take objects off (a token's auras go with it), and put detached copies on (the new ids; they become the selection). */
   removeMapObjects?: (ids: string[]) => void;
@@ -88,6 +90,10 @@ export interface AtlasSceneState {
   endCombat?: () => void;
   setInitiativeSitsOut?: (id: string, sitsOut: boolean) => void;
   resetInitiative?: () => void;
+  /** Atlas 0.9's delayed turn and acting now; 0.9's card swap of a fight by cards. */
+  delayInitiativeTurn?: (id: string, defeated?: ReadonlySet<string>) => void;
+  actNowInInitiative?: (id: string) => void;
+  swapInitiativeCards?: (id: string, withId: string) => void;
   /** Atlas 0.18: ends the fight, empties every number and keeps everyone in the tracker. */
   resetInitiativeNumbers?: () => void;
   /** Atlas's doors: open or shut one (a locked one stays shut), lock or unlock one. */
@@ -130,6 +136,13 @@ export interface AtlasSceneState {
   deleteWalls?: (ids: string[]) => void;
   addMapFeatures?: (data: ReadonlyArray<Record<string, unknown>>) => string[];
   deleteMapFeature?: (id: string) => void;
+  /**
+   * Atlas 0.21's writes of every kind of scene object, each one undo step; they replace the add, change and removal
+   * actions of each kind above (`board/atlasObjects.ts` asks for these first, then those).
+   */
+  addObject?: (kind: string, data: Record<string, unknown>) => string;
+  patchObject?: (kind: string, id: string, changes: Record<string, unknown>) => void;
+  removeObjects?: (ids: readonly string[]) => void;
   /** Changes a pin's fields (Atlas's pin menu: `readable`); a field given as undefined is removed. */
   updateNotePin?: (id: string, changes: Record<string, unknown>) => void;
 }
