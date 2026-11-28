@@ -54,7 +54,8 @@ import { pinMenuEntries } from './pinMenu';
 import { presentToEntry } from './sessionMenus';
 import { SpellAskModal } from '../spellAskModal';
 import { conditionChange, conditionStep, resetChange, type ConditionFields } from './tokenEdits';
-import { currentTokenIds, delayedTokens, emptyInitiative, ownModifier, readInitiative, statblockModifier, turnAnnouncement, type InitiativeAction, type InitiativeState } from './initiative';
+import { currentTokenIds, delayedTokens, emptyInitiative, sideTurnOf, ownModifier, readInitiative, statblockModifier, turnAnnouncement, type InitiativeAction, type InitiativeState } from './initiative';
+import { canPatch, canRemove } from './atlasObjects';
 import { InitiativePanel, type InitiativePanelHost } from './initiativePanel';
 import { BoardWidgets, PlayerWindowWidgets } from './widgetBar';
 import { PlayerWindowInitiative } from './playerInitiative';
@@ -1795,10 +1796,11 @@ export class BoardView extends ItemView {
         const path = this.path;
         if (path) this.gmMeasure(path, change);
       },
-      // A kept measurement edited on the board (its handle and popover): through Atlas's own actions where it has them (0.19 has `updateMeasure`).
+      // A kept measurement edited on the board (its handle and popover): through Atlas's own actions where it has them
+      // (0.19's `updateMeasure`, 0.21's `patchObject`; `atlasObjects.ts`).
       measureWrites: () => {
-        const state = (this.path ? this.services.writer.holder(this.path)?.atlasStore.getState() : null) as { updateMeasure?: unknown; deleteMeasure?: unknown } | null | undefined;
-        return { update: typeof state?.updateMeasure === 'function', remove: typeof state?.deleteMeasure === 'function' };
+        const state = this.path ? this.services.writer.holder(this.path)?.atlasStore.getState() : null;
+        return { update: state ? canPatch(state, 'measures') : false, remove: state ? canRemove(state, 'measures') : false };
       },
       updateMeasure: (id, changes) => {
         const path = this.path;
@@ -2501,13 +2503,19 @@ export class BoardView extends ItemView {
   private showInitiative(): void {
     this.initiative?.render();
     const fight = this.liveInitiative();
-    this.board?.setActiveTokens(currentTokenIds(fight));
+    const tokens = this.map?.tokens ?? [];
+    const tokenOf = new Map(tokens.map((token) => [token.id, token]));
+    const bySides = sideTurnOf(fight, this.rules.initiative, tokens, (id) => {
+      const token = tokenOf.get(id);
+      return token !== undefined && token.kind === 'character' && isDefeated(token, this.rules.definitions);
+    });
+    this.board?.setActiveTokens(currentTokenIds(fight, bySides));
     this.board?.setDelayedTokens(delayedTokens(fight));
     // Atlas's turn banner: the turn passing, a fight's start and end (opening the board in the middle of a fight says nothing).
     const turn = turnAnnouncement(fight);
     this.board?.showTurnBanner(this.turnAnnouncer.look(this.turnBannerState(), turnBannerEnabled(new AtlasBridge(this.app).settings())), (path) => this.portraitUrl(path));
     // The horn goes through the board's own watcher, which also hears the file's tracker, so one turn sounds once.
-    this.board?.hearTurn(turn?.key ?? null, currentTokenIds(fight));
+    this.board?.hearTurn(turn?.key ?? null, currentTokenIds(fight, bySides));
   }
 
   /** What says when the turn banner shows (Atlas's `TurnWatch` and `FightWatch`). */

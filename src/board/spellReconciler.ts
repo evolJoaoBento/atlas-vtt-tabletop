@@ -17,6 +17,7 @@ import type { AtlasView } from '../atlas';
 import { placedMeasure } from './boardMeasures';
 import { derivedRecords, readSpellRules, type DerivedFeature, type DerivedLight, type DerivedWall, type RuleScale } from './spellRules';
 import { readSpell } from './spells';
+import { addObject, canAdd, canPatch, canRemove, patchObject, removeObjects } from './atlasObjects';
 
 type Raw = Record<string, unknown>;
 const isObj = (value: unknown): value is Raw => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -125,11 +126,12 @@ export function reconcileSpells(view: AtlasView, scale: RuleScale | null): numbe
   const plan = planReconcile(state.objects ?? {}, scale);
   let written = 0;
   history.untracked(() => {
-    if (plan.deleteWalls.length > 0 && state.deleteWalls) { state.deleteWalls(plan.deleteWalls); written += plan.deleteWalls.length; }
-    if (state.addWall) for (const wall of plan.addWalls) { state.addWall({ ...wall }); written += 1; }
-    if (state.deleteMapFeature) for (const id of plan.deleteFeatures) { state.deleteMapFeature(id); written += 1; }
+    // Atlas 0.21's object writes, else the actions of each kind before it (`atlasObjects.ts`).
+    if (plan.deleteWalls.length > 0 && canRemove(state, 'walls')) { removeObjects(state, 'walls', plan.deleteWalls); written += plan.deleteWalls.length; }
+    if (canAdd(state, 'walls')) for (const wall of plan.addWalls) { addObject(state, 'walls', { ...wall }); written += 1; }
+    if (plan.deleteFeatures.length > 0 && canRemove(state, 'mapFeatures')) { removeObjects(state, 'mapFeatures', plan.deleteFeatures); written += plan.deleteFeatures.length; }
     if (plan.addFeatures.length > 0 && state.addMapFeatures) { state.addMapFeatures(plan.addFeatures.map((feature) => ({ ...feature }))); written += plan.addFeatures.length; }
-    if (state.updateMeasure) for (const { id, light } of plan.lights) { state.updateMeasure(id, { light: { ...light } }); written += 1; }
+    if (canPatch(state, 'measures')) for (const { id, light } of plan.lights) { patchObject(state, 'measures', id, { light: { ...light } }); written += 1; }
   });
   return written;
 }

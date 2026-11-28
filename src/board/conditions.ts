@@ -5,6 +5,7 @@
  * holds it. Pure.
  */
 import { collectionInitiativeRules, type InitiativeRules } from './initiative';
+import type { UserPresetRules } from './userPresets';
 import { mapDefinitions, type ResourceDefinition } from './resources';
 import { NO_MOVEMENT_RULES, parseMovementRules, type MovementRules } from '../../packages/atlas-shared/src/index';
 
@@ -49,15 +50,18 @@ export function emptyRules(inCollection = false): CollectionRules {
   return { conditions: new Map(), definitions: mapDefinitions(null, inCollection), gridDefaults: null, initiative: collectionInitiativeRules(null), movement: NO_MOVEMENT_RULES };
 }
 
-/** Reads a collection's rules from Atlas's asset index; `collection` is null for a map outside every collection. */
-export function readCollectionRules(metadata: unknown, collection: string | null): CollectionRules {
+/**
+ * Reads a collection's rules from Atlas's asset index; `collection` is null for a map outside every collection. `presets`
+ * are the user's game system presets, whose initiative rules a collection set from one follows.
+ */
+export function readCollectionRules(metadata: unknown, collection: string | null, presets: readonly UserPresetRules[] = []): CollectionRules {
   const rules = emptyRules(collection !== null);
   if (collection === null) return rules;
   const settings = isObj(metadata) && isObj(metadata.collections) && isObj(metadata.collections[collection]) ? metadata.collections[collection].settings : null;
   if (!isObj(settings)) return rules;
   rules.definitions = mapDefinitions(settings, true);
   rules.gridDefaults = isObj(settings.gridDefaults) ? settings.gridDefaults : null;
-  rules.initiative = collectionInitiativeRules(settings);
+  rules.initiative = collectionInitiativeRules(settings, presets);
   rules.movement = parseMovementRules(settings.movement) ?? NO_MOVEMENT_RULES;
   if (Array.isArray(settings.conditions)) {
     for (const entry of settings.conditions) {

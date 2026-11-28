@@ -40,7 +40,7 @@ import { GroupBar, hpChange, hpKey, turned } from './groupActions';
 import { TokenLabels, type HoverTarget } from './labels';
 import type { BoardMap, BoardToken } from './mapModel';
 import { ResourceControls, openValueEditor, type ControlSpec, type EditorAnchor, type ScreenRect, type ValueEditor } from './resourceControls';
-import { resourceUpdate, withCurrent, type ResourceValue } from './resources';
+import { isDefeated, resourceUpdate, withCurrent, type ResourceValue } from './resources';
 import { IconPiece, InkPiece, PinPiece, PropPiece, TextPiece, TokenPiece, type PoseContext } from './pieces';
 import { numberCells, type CellNumbers } from './cellNumbers';
 import { stripGeometry } from './surface';
@@ -105,7 +105,7 @@ import { positionOf } from './camera';
 import { wireDiceSounds } from '../sound/diceSounds';
 import { boardHeard } from '../sound/boardHeard';
 import { doorChanges, RecentDrops, remoteMoves, sceneKey } from '../sound/miniSounds';
-import { currentTokenIds, turnAnnouncement } from './initiative';
+import { currentTokenIds, sideTurnOf, turnAnnouncement } from './initiative';
 import { TurnBannerDisplay, type PortraitSource } from '../atlasPort/app/initiative/banner/turnBannerElement';
 import type { TurnBannerCommand } from './turnBanner';
 import { BoardChanges } from '../sound/boardChanges';
@@ -1953,7 +1953,7 @@ export class Board {
     }
     if (was) this.hearRemoteMoves(was, onMap);
     this.hearRemoteDoors(map, sameScene);
-    this.hearMapChanges(map, rules.conditions, scene, sameScene);
+    this.hearMapChanges(map, rules, scene, sameScene);
     if (this.selectedId !== null && !this.tokens.has(this.selectedId)) this.select(null);
     // Tokens just added (the asset manager's spawn) are selected once they stand on the board.
     if (this.pendingSelection && this.pendingSelection.every((id) => this.tokens.has(id))) {
@@ -3710,9 +3710,14 @@ export class Board {
    * Fog the GM placed or revealed (one chime however many operations came), a condition put on a token (staggered when
    * several came together) and a turn passing, since the last sync of this scene. Scene loads and switches are silent.
    */
-  private hearMapChanges(map: BoardMap, conditions: CollectionRules['conditions'], scene: string, sameScene: boolean): void {
+  private hearMapChanges(map: BoardMap, rules: CollectionRules, scene: string, sameScene: boolean): void {
+    const { conditions } = rules;
     const fight = map.initiative ?? null;
-    const current = fight ? currentTokenIds(fight) : [];
+    const tokenOf = new Map(map.tokens.map((token) => [token.id, token]));
+    const current = fight ? currentTokenIds(fight, sideTurnOf(fight, rules.initiative, map.tokens, (id) => {
+      const token = tokenOf.get(id);
+      return token !== undefined && token.kind === 'character' && isDefeated(token, rules.definitions);
+    })) : [];
     const turnKey = fight ? turnAnnouncement(fight)?.key ?? null : null;
     const changes = this.changes.next({
       id: scene,

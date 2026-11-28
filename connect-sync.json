@@ -1,18 +1,20 @@
 {
   "connect": {
-    "commit": "9c375f5178d47ecde1aaeb8e96b407fae36eae41"
+    "commit": "90f1c174b0dd2695f4aaa4d3b144bb80449b870b"
   },
   "files": {
     "packages/atlas-shared/README.md": "4fde8a0601b6ef91d03051dbbda39e0faecf5ada86f9c7ccbad71308c6b70c5e",
-    "packages/atlas-shared/SOURCE.json": "12479f9349122154a99ed7cb66690da23a29e4f3d0b65243edd8ee4f742ae3a9",
-    "packages/atlas-shared/files.mjs": "e94eb528a273122669b4a7f2533f9c7bca546136da444b1c82664380b6f1fbca",
+    "packages/atlas-shared/SOURCE.json": "0c8a5daa1cbe0f0794d444fd290e4c624eea7fca01adec389b7333d8ba6674fe",
+    "packages/atlas-shared/files.mjs": "ea7d216eb07ab525069280e95031c41038a2ba3d9160af6254926d0fb4cccae4",
     "packages/atlas-shared/src/app/annotations/annotationFit.ts": "8ea3b5221956f77a60d4d5a99f795a02ba6c8f9c7474e7767198d36b6fdc8774",
     "packages/atlas-shared/src/app/annotations/annotationList.ts": "b4157a569ba0d8fe4c98802bf34157be1b6628b811db76679d81d53c24d5cac7",
     "packages/atlas-shared/src/app/annotations/annotationTypes.ts": "12c331b49fc802011c4f9b5ecd833a87e99bb956335caf915165c4a782355666",
     "packages/atlas-shared/src/app/annotations/drawSizes.ts": "412fdc2f406daf3acec9086788c7daebc38cd32d31bc4e411cb0469e8b07d28c",
     "packages/atlas-shared/src/app/appearance/colourPresets.ts": "cc843500698e81060f017b759e2f76c7fd9c68c69d21e9a342bced2e2c621d5b",
     "packages/atlas-shared/src/app/characters/playerTokens.ts": "1af1951ad099d7c86b19713214b89cfd5c24bb1242acaedf5ca3eab8713d0ffc",
-    "packages/atlas-shared/src/app/dice3d/diceLook.ts": "c5a6dfeae2d2b8a7eea253234d4cd80f08940130463455d4c3004bc39e249be0",
+    "packages/atlas-shared/src/app/dice3d/diceLook.ts": "0a0cbc1f9ee5b96c6af8c40a3a1b24d3445d236183187c0493eb83085924cd43",
+    "packages/atlas-shared/src/app/dice3d/numeralInk.ts": "9c74af9e9fdc2ef4ea56701456f576bbb52a67d2fcd80f32e76f688df3d036b8",
+    "packages/atlas-shared/src/app/dice3d/stageTone.ts": "926b9a55a60d9fb2a55185c2b875885af4e642bf171211f3d2f6e130afcecc55",
     "packages/atlas-shared/src/app/gameSystems/diceRules.ts": "142ea29388b77c7c6b87d72871b5f80445da92ca14362d7089b9c426c8914aa3",
     "packages/atlas-shared/src/app/gameSystems/diceSets.ts": "bfa24c360007952824658a5b082632e8cc4ecd128eca934475f8564fe59df01f",
     "packages/atlas-shared/src/app/gameSystems/initiativeSideRules.ts": "922252131c534900c80a973a08fa5e4c81a6bd20980fa8fa2031480fdf6cc3bd",
@@ -34,10 +36,11 @@
     "packages/atlas-shared/src/app/initiative/party.ts": "950ce2dd044ac540c9d8540b3edf75d7fdd08f2fc4154e134a63beae9e5406e9",
     "packages/atlas-shared/src/app/initiative/sideOrder.ts": "f75cd8f7ff8ec8658e00a62647a279e9ae558f3f0e8b967c1af79cbfda25b501",
     "packages/atlas-shared/src/app/initiative/sides.ts": "d48b0b4e8379147a8383d67df4bf0b850f08834d2d09cdbef3d82868dc43be1a",
-    "packages/atlas-shared/src/app/initiative/turnHolders.ts": "1c37cbbdac7ca42d4fd5b4b45b9eff04a87c1894c088da2f85cc2f53dd54ae08",
+    "packages/atlas-shared/src/app/initiative/turnHolders.ts": "5df0248404d866a58415f0a56e032ef4ebf87750e668a262523e0c50192cef1e",
     "packages/atlas-shared/src/app/levels/levelObjects.ts": "8136cd7035460e07e3f7c8d9acec65da3dbfd98b68a9644d241ee5aab7acd770",
     "packages/atlas-shared/src/app/levels/sceneLevels.ts": "960d9f800d366f62da246e91e4131b899618798092f2e7482daf3ff646d12cd0",
     "packages/atlas-shared/src/app/lighting/lightingConstants.ts": "4687e015c7168104bf9412a0b5cc468a7df18a611868c2aa314f1659eccc1293",
+    "packages/atlas-shared/src/app/lighting/srgb.ts": "edc986191a0ffef67ac9b8550e863987761d4421ad61f37b9829e56255dcf17f",
     "packages/atlas-shared/src/app/measure/areaRules.ts": "2bbc7006f84c0971fe7d3393abcbe10e81284ea3a8ca0e36e1d5b24bfefcacb1",
     "packages/atlas-shared/src/app/measure/dragDistance.ts": "9a5ec629be74dcfb3729c59e60fa0f6e4e667255006acc0319de5e0417513961",
     "packages/atlas-shared/src/app/measure/dragMovement.ts": "6a4a991ce28deffd6b134a30cf68dd9e0cc6307b2f43e91f8e8818ba54691ef1",
@@ -72,7 +75,7 @@
     "packages/atlas-shared/src/app/types/diceSetTypes.ts": "eee6955690031127b04bd06ef90d711d4288d68e79c765e5de1074251d84e09d",
     "packages/atlas-shared/src/app/types/gridTypes.ts": "02a511275e32be6f21b82afd15029216dd9941e38b47a30edd925094f4c415c1",
     "packages/atlas-shared/src/app/types/initiativeRulesTypes.ts": "f8dea0be3655020b986169a35b212ac9e49b004407580d226ec0f91812a96141",
-    "packages/atlas-shared/src/app/types/initiativeTypes.ts": "7966195af600a82ae20071f6693c643006997b7ebd8c4b1559d0d327391ea3fd",
+    "packages/atlas-shared/src/app/types/initiativeTypes.ts": "753078d5dad93a0eb401058a5f7fcf5c3ceca2d8bb87d8170bf00394f2fd6d4e",
     "packages/atlas-shared/src/app/types/lightPresetTypes.ts": "98829dbea2aa32983d196a77145a96b6d6c8005a69a8bf2ec988be3c08bf49ce",
     "packages/atlas-shared/src/app/types/lightingTypes.ts": "329f659038133feb9910a870f885367c294a71e4aa730f5aa2f5e5ad3e92faac",
     "packages/atlas-shared/src/app/types/pinIconPaths.ts": "3308df872f527511a0a4d14ce5a58611cb3f2df806b4e723fe66f8dc298ada3e",
@@ -89,7 +92,7 @@
     "packages/atlas-shared/src/app/utils/hexColor.ts": "dba01c8dbf894a30193ec6e34908dfca2909e64189264e5dc40d97fdf52d5b4f",
     "packages/atlas-shared/src/app/vision/polygonBounds.ts": "55da528b77eee1424b754f78e632bf934a24228f58d10297e6905e325e496a93",
     "packages/atlas-shared/src/app/vision/visibility.ts": "39641f0ed0b48a285514552ac66c2d90d7513ae2cb305da29dd1ef50c5d11ca2",
-    "packages/atlas-shared/src/index.ts": "667da9f58fe98861f8eb6a79ccefc306ffa5bd6e4ce7b98e12f8eac08b72ef7e",
+    "packages/atlas-shared/src/index.ts": "615350593bb9ed6dcc2aa782eb89358e430e68f2cfa5f6a903221cc69f88414d",
     "packages/atlas-host/src/atlasFloor.ts": "405449d94ce817cec153c2e3b33e9d242bd096b518bfbf2940b2be5224aa911b",
     "packages/atlas-host/src/atlasHost.ts": "ea9e9e57b63f76411c7ff52297674a13115669c41ab05a96ec0a759a7f855488",
     "packages/atlas-host/src/hostLeaf.ts": "2aee06b918ec52d289f257b5d96f7df344c1f3d45b448dbd3350de447f19de8d",
@@ -107,6 +110,6 @@
     "packages/atlas-host/src/sheets/templateSheets.ts": "f097aaa600f5b946d89c80d4c51d0ee1d351f57a997826f1092bb181e2e00968",
     "packages/atlas-host/src/spellMeasure.ts": "38e26a2689d5712ac4232389499730a6faff6efb4fcc940cdd3490c3437bb687",
     "packages/atlas-host/src/wake.ts": "28986ec0911ac5e18b9cab496d71f8ad56f2f22c2a05edc2e4b70b8c77798cb2",
-    "src/connectWire.ts": "b8d1d231af85888a44d5165668947c1f349d4366fb27d0942c7279dac97f23f5"
+    "src/connectWire.ts": "6be0a6b43a3c9658f9972d1828b37648650ccba94f2a1507830a1e30774ccc04"
   }
 }

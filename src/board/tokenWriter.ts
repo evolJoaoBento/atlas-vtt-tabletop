@@ -15,6 +15,10 @@ import type { AtlasSceneState, AtlasView } from '../atlas';
 import { defeatedResources, resourceUpdate, type ResourceDefinition, type ResourceValue, type ResourceHolder } from './resources';
 import { initiativeEntryFor } from './tokenEdits';
 import type { InitiativeAction } from './initiative';
+
+/** The tracker's changes that an Atlas may lack (`TokenWriter.offers`); `delay` covers acting now. */
+export type TrackerOffer = 'reset' | 'sitsOut' | 'resetNumbers' | 'delay' | 'swapCard';
+import { addObject, canAdd, canPatch, canRemove, patchObject, removeObjects } from './atlasObjects';
 import { mergeExtra, type WallExtraChange } from './recordExtras';
 import type { ExtrasMove } from './extrasMigration';
 import { moveOf, type StackPlan } from './stackMove';
@@ -81,7 +85,7 @@ function sendToAtlas(state: AtlasSceneState, action: InitiativeAction): boolean 
       // The combatants kept beside the map (Atlas 0.9) go with the tracker, as Atlas's Clear takes them.
       const beside = Object.values(state.objects.tokens).filter((token) => (token as { offMap?: unknown }).offMap === true).map((token) => token.id);
       state.resetInitiative();
-      if (beside.length > 0) state.deleteTokens?.(beside);
+      if (beside.length > 0 && canRemove(state, 'tokens')) removeObjects(state, 'tokens', beside);
       return true;
     }
     case 'resetNumbers': return state.resetInitiativeNumbers ? (state.resetInitiativeNumbers(), true) : false;
@@ -92,9 +96,14 @@ function sendToAtlas(state: AtlasSceneState, action: InitiativeAction): boolean 
       state.removeFromInitiative(action.id, new Set(action.defeated ?? []));
       // One kept beside the map (Atlas 0.9) goes with its token, as Atlas removes it.
       const token = tokenId ? state.objects.tokens[tokenId] as { offMap?: unknown } | undefined : undefined;
-      if (tokenId && token?.offMap === true) state.deleteTokens?.([tokenId]);
+      if (tokenId && token?.offMap === true && canRemove(state, 'tokens')) removeObjects(state, 'tokens', [tokenId]);
       return true;
     }
+    case 'delay': return state.delayInitiativeTurn ? (state.delayInitiativeTurn(action.id), true) : false;
+    case 'actNow': return state.actNowInInitiative ? (state.actNowInInitiative(action.id), true) : false;
+    case 'swapCard': return state.swapInitiativeCards ? (state.swapInitiativeCards(action.id, action.withId), true) : false;
+    case 'hiddenFromPlayers':
+      return state.updateInitiativeEntry ? (state.updateInitiativeEntry(action.id, { hiddenFromPlayers: action.hidden ? true : undefined }), true) : false;
   }
 }
 
@@ -207,10 +216,12 @@ export class TokenWriter {
   async copy(path: string, id: string, newId: string, x: number, y: number): Promise<void> {
     if (this.holder(path) === null) await this.ready(path);
     const state = this.tokenStore(path, id);
-    if (!state.addToken) throw TokenWriter.missing('way to add a token');
+    // Atlas 0.21 has only `addTokens`; 0.20's `addToken` was that for one token.
+    const addTokens = state.addTokens ?? (state.addToken ? (data: Array<Record<string, unknown>>) => data.map((one) => state.addToken!(one)) : undefined);
+    if (!addTokens) throw TokenWriter.missing('way to add a token');
     const source = structuredClone(state.objects.tokens[id]) as unknown as RawToken;
     delete source.instanceNumber;
-    state.addToken({ ...source, id: newId, x, y });
+    addTokens([{ ...source, id: newId, x, y }]);
   }
 
   /** Changes a token through Atlas's store, which holds its resources as `resources`. */
@@ -254,12 +265,15 @@ export class TokenWriter {
   }
 
   /** Whether the tracker can do `action` on this map: when Atlas holds it, as Atlas offers it; else it will be asked. */
-  offers(path: string, action: 'reset' | 'sitsOut' | 'resetNumbers'): boolean {
+  offers(path: string, action: TrackerOffer): boolean {
     const state = this.holder(path)?.atlasStore.getState();
     // Reset initiative is Atlas 0.18's: hidden until Atlas holds the map and has it.
     if (action === 'resetNumbers') return typeof state?.resetInitiativeNumbers === 'function';
     if (!state) return true;
-    return action === 'reset' ? typeof state.resetInitiative === 'function' : typeof state.setInitiativeSitsOut === 'function';
+    const member: Record<Exclude<TrackerOffer, 'resetNumbers'>, keyof AtlasSceneState> = {
+      reset: 'resetInitiative', sitsOut: 'setInitiativeSitsOut', delay: 'delayInitiativeTurn', swapCard: 'swapInitiativeCards',
+    };
+    return typeof state[member[action]] === 'function';
   }
 
   /**
@@ -320,21 +334,19 @@ export class TokenWriter {
   async updateMeasure(path: string, id: string, changes: Readonly<Record<string, unknown>>): Promise<void> {
     if (this.holder(path) === null) await this.ready(path);
     const state = this.store(path);
-    if (!state.updateMeasure) throw TokenWriter.missing('measures');
-    const update = state.updateMeasure;
+    if (!canPatch(state, 'measures')) throw TokenWriter.missing('measures');
     if (!Object.hasOwn(state.objects?.measures ?? {}, id)) return;
-    this.asOneStep(path, () => update(id, { ...changes }));
+    this.asOneStep(path, () => patchObject(state, 'measures', id, { ...changes }));
   }
 
   /** Takes measures off the map, together in one step of Atlas's history; one Atlas no longer has is passed over. */
   async removeMeasures(path: string, ids: readonly string[]): Promise<void> {
     if (this.holder(path) === null) await this.ready(path);
     const state = this.store(path);
-    if (!state.deleteMeasure) throw TokenWriter.missing('measures');
-    const remove = state.deleteMeasure;
+    if (!canRemove(state, 'measures')) throw TokenWriter.missing('measures');
     const there = ids.filter((id) => Object.hasOwn(state.objects?.measures ?? {}, id));
     if (there.length === 0) return;
-    this.asOneStep(path, () => { for (const id of there) remove(id); });
+    this.asOneStep(path, () => removeObjects(state, 'measures', there));
   }
 
   /**
@@ -345,14 +357,13 @@ export class TokenWriter {
   async setWallExtras(path: string, ids: readonly string[], change: WallExtraChange): Promise<void> {
     if (this.holder(path) === null) await this.ready(path);
     const state = this.store(path);
-    if (!state.updateWall) throw TokenWriter.missing('wall update');
-    const update = state.updateWall;
+    if (!canPatch(state, 'walls')) throw TokenWriter.missing('wall update');
     const walls = state.objects?.walls ?? {};
     // A wall that already is as asked is left alone: setting what is there is no step of anyone's undo.
     const next = ids.filter((id) => Object.hasOwn(walls, id)).map((id) => ({ id, tabletop: mergeExtra(walls[id]?.tabletop, change) }))
       .filter(({ id, tabletop }) => JSON.stringify(tabletop ?? null) !== JSON.stringify(mergeExtra(walls[id]?.tabletop, {}) ?? null));
     if (next.length === 0) return;
-    this.asOneStep(path, () => { for (const { id, tabletop } of next) update(id, { tabletop }); });
+    this.asOneStep(path, () => { for (const { id, tabletop } of next) patchObject(state, 'walls', id, { tabletop }); });
   }
 
   /**
@@ -365,9 +376,8 @@ export class TokenWriter {
     const lights = state.objects?.lights ?? {};
     const tokens = state.objects?.tokens ?? {};
     if (Object.hasOwn(lights, lightId)) {
-      if (!state.updateLight) throw TokenWriter.missing('light update');
-      const update = state.updateLight;
-      this.asOneStep(path, () => update(lightId, { tabletop: mergeExtra(lights[lightId]?.tabletop, { height }) }));
+      if (!canPatch(state, 'lights')) throw TokenWriter.missing('light update');
+      this.asOneStep(path, () => patchObject(state, 'lights', lightId, { tabletop: mergeExtra(lights[lightId]?.tabletop, { height }) }));
     } else if (Object.hasOwn(tokens, lightId)) {
       if (!state.updateToken) throw TokenWriter.missing('token update');
       const update = state.updateToken;
@@ -386,8 +396,8 @@ export class TokenWriter {
     const write = (): void => {
       // Read fresh at every write: an action swaps the store's state.
       const now = (): AtlasSceneState => view.atlasStore.getState();
-      for (const { id, change } of move.walls) now().updateWall?.(id, { tabletop: mergeExtra(now().objects?.walls?.[id]?.tabletop, change) });
-      for (const { id, height } of move.lights) now().updateLight?.(id, { tabletop: mergeExtra(now().objects?.lights?.[id]?.tabletop, { height }) });
+      for (const { id, change } of move.walls) patchObject(now(), 'walls', id, { tabletop: mergeExtra(now().objects?.walls?.[id]?.tabletop, change) });
+      for (const { id, height } of move.lights) patchObject(now(), 'lights', id, { tabletop: mergeExtra(now().objects?.lights?.[id]?.tabletop, { height }) });
       for (const { id, height } of move.tokens) now().updateToken?.(id, { tabletop: mergeExtra((now().objects?.tokens?.[id] as { tabletop?: unknown } | undefined)?.tabletop, { lightHeight: height }) });
     };
     if (move.walls.length + move.lights.length + move.tokens.length === 0) return;
@@ -395,8 +405,8 @@ export class TokenWriter {
     const history = view.atlasStore.temporal?.getState();
     if (!history?.untracked) throw TokenWriter.missing('untracked writes');
     const state = view.atlasStore.getState();
-    if (move.walls.length > 0 && !state.updateWall) throw TokenWriter.missing('wall update');
-    if (move.lights.length > 0 && !state.updateLight) throw TokenWriter.missing('light update');
+    if (move.walls.length > 0 && !canPatch(state, 'walls')) throw TokenWriter.missing('wall update');
+    if (move.lights.length > 0 && !canPatch(state, 'lights')) throw TokenWriter.missing('light update');
     if (move.tokens.length > 0 && !state.updateToken) throw TokenWriter.missing('token update');
     history.untracked(write);
     // Atlas's undo puts back the whole records a step changed, as they were: a step from before the move would take
@@ -452,30 +462,30 @@ export class TokenWriter {
   async replaceLiquids(path: string, change: readonly string[] | LiquidPlan, adding: ReadonlyArray<Record<string, unknown>> = []): Promise<string[]> {
     if (this.holder(path) === null) await this.ready(path);
     const state = this.store(path);
-    if (!state.addLiquids || !state.deleteLiquid) throw TokenWriter.missing('liquids');
+    if (!state.addLiquids || !canRemove(state, 'liquids')) throw TokenWriter.missing('liquids');
     // A plan is made here, on the liquids Atlas has now: what the caller read before may be a write behind.
     const { remove, add, removeLights = [] } = typeof change === 'function' ? change(state.objects?.liquids ?? {}, state.objects?.lights ?? {}) : { remove: change, add: adding };
     const there = remove.filter((id) => Object.hasOwn(state.objects?.liquids ?? {}, id));
     const lightsThere = removeLights.filter((id) => Object.hasOwn(state.objects?.lights ?? {}, id));
     if (there.length === 0 && add.length === 0 && lightsThere.length === 0) return [];
     const glows = add.some((liquid) => liquid.glow !== undefined);
-    if ((glows && !state.addLight) || (lightsThere.length > 0 && !state.deleteLight)) throw TokenWriter.missing('lights');
+    if ((glows && !canAdd(state, 'lights')) || (lightsThere.length > 0 && !canRemove(state, 'lights'))) throw TokenWriter.missing('lights');
     const view = this.holder(path);
     // Read fresh at every write: an action swaps the store's state.
     const now = (): AtlasSceneState => view?.atlasStore.getState() ?? state;
     return this.asOneStep(path, () => {
-      for (const id of there) now().deleteLiquid?.(id);
-      for (const id of lightsThere) now().deleteLight?.(id);
+      removeObjects(now(), 'liquids', there);
+      removeObjects(now(), 'lights', lightsThere);
       if (add.length === 0) return [];
       const lights: Array<string | null> = [];
       const inputs = add.map(({ glow, ...liquid }) => {
-        const light = glow && typeof glow === 'object' ? now().addLight?.({ ...(glow as Record<string, unknown>) }) ?? null : null;
+        const light = glow && typeof glow === 'object' ? addObject(now(), 'lights', { ...(glow as Record<string, unknown>) }) : null;
         lights.push(light);
         return light && liquid.liquid === 'lava' ? { ...liquid, lavaLight: light } : liquid;
       });
       const ids = now().addLiquids?.(inputs) ?? [];
       // A level that is full takes the first ones it has room for: the lights of the rest go again.
-      for (const light of lights.slice(ids.length)) if (light) now().deleteLight?.(light);
+      removeObjects(now(), 'lights', lights.slice(ids.length).filter((light): light is string => light !== null));
       return ids;
     });
   }
@@ -593,10 +603,10 @@ export class TokenWriter {
     const history = view.atlasStore.temporal?.getState();
     if (!history?.untracked) throw TokenWriter.missing('untracked writes');
     const state = view.atlasStore.getState();
-    if (!state.addLiquids || !state.deleteLiquid) throw TokenWriter.missing('liquids');
+    if (!state.addLiquids || !canRemove(state, 'liquids')) throw TokenWriter.missing('liquids');
     const ids = history.untracked(() => {
       const made = view.atlasStore.getState().addLiquids?.(add.map((liquid) => ({ ...liquid }))) ?? [];
-      if (made.length < add.length) for (const id of made) view.atlasStore.getState().deleteLiquid?.(id);
+      if (made.length < add.length) removeObjects(view.atlasStore.getState(), 'liquids', made);
       return made;
     });
     if (ids.length < add.length) throw new Error('this level holds no more liquids: remove some in Atlas first');
@@ -617,8 +627,8 @@ export class TokenWriter {
   async setWindow(path: string, ids: readonly string[], window: boolean): Promise<void> {
     if (this.holder(path) === null) await this.ready(path);
     const state = this.store(path);
-    if (!state.updateWall) throw TokenWriter.missing('wall update');
-    for (const id of ids) state.updateWall(id, { blocks: window ? 'movement' : undefined });
+    if (!canPatch(state, 'walls')) throw TokenWriter.missing('wall update');
+    for (const id of ids) patchObject(state, 'walls', id, { blocks: window ? 'movement' : undefined });
   }
 
   /** Turns Atlas's Snap to grid (for tokens) on or off for the map. */
@@ -689,8 +699,8 @@ export class TokenWriter {
   async setPinReadable(path: string, id: string, readable: boolean): Promise<void> {
     if (this.holder(path) === null) await this.ready(path);
     const state = this.store(path);
-    if (!state.updateNotePin) throw TokenWriter.missing('pin update');
-    state.updateNotePin(id, { readable: readable ? true : undefined });
+    if (!canPatch(state, 'pins')) throw TokenWriter.missing('pin update');
+    patchObject(state, 'pins', id, { readable: readable ? true : undefined });
   }
 
   /** Kills the token, as Atlas's Kill does: every resource that defeats it spent. */
@@ -713,10 +723,10 @@ export class TokenWriter {
   async cutTokens(path: string, ids: readonly string[]): Promise<MapObjectContent | null> {
     if (this.holder(path) === null) await this.ready(path);
     const state = this.store(path);
-    if (!state.removeMapObjects) throw TokenWriter.missing('way to cut tokens');
+    if (!canRemove(state, 'mapObjects')) throw TokenWriter.missing('way to cut tokens');
     const content = await this.tokensToCopy(path, ids);
     if (!content) return null;
-    state.removeMapObjects(ids.filter((id) => Object.hasOwn(state.objects?.tokens ?? {}, id)));
+    removeObjects(state, 'mapObjects', ids.filter((id) => Object.hasOwn(state.objects?.tokens ?? {}, id)));
     return content;
   }
 
@@ -761,7 +771,7 @@ export class TokenWriter {
   async remove(path: string, id: string): Promise<void> {
     if (this.holder(path) === null) await this.ready(path);
     const state = this.tokenStore(path, id);
-    if (!state.deleteTokens) throw TokenWriter.missing('way to delete a token');
-    state.deleteTokens([id]);
+    if (!canRemove(state, 'tokens')) throw TokenWriter.missing('way to delete a token');
+    removeObjects(state, 'tokens', [id]);
   }
 }

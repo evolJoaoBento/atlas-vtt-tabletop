@@ -1,7 +1,8 @@
 /**
  * The harness's stand-in for Atlas's initiative tracker: its store actions (`initiativeSlice`, `turns.ts`) as the
  * harness's Atlas runs them on its map, so the board's tracker can be played without Atlas. Tabletop itself changes
- * the tracker only through Atlas's store (`tokenWriter.ts`); nothing here is used by the plugin.
+ * the tracker only through Atlas's store (`tokenWriter.ts`); nothing here is used by the plugin. As in Atlas 0.21 the turn
+ * is the entry that carries `isActive` (none by sides), and `currentIndex` is never written.
  */
 import { otherSide, ownModifier, readInitiative, rollInitiativeDice, statblockModifier, type InitiativeAction, type InitiativeEntry, type InitiativeState } from '../src/board/initiative';
 
@@ -53,19 +54,17 @@ function backToRoundBefore(state: InitiativeState): void {
 
 function giveTurn(state: InitiativeState, index: number): void {
   state.entries.forEach((entry, at) => { entry.isActive = at === index; });
-  state.currentIndex = index;
 }
 
 function turnIndex(state: InitiativeState): number {
-  const index = state.entries.findIndex((entry) => entry.isActive);
-  return index === -1 ? state.currentIndex : index;
+  return state.entries.findIndex((entry) => entry.isActive);
 }
 
 /** The next combatant that acts takes the turn; past the last one a round begins. Nothing moves while nobody can act. */
-function nextTurn(state: InitiativeState, defeated: ReadonlySet<string>): void {
+function nextTurn(state: InitiativeState, defeated: ReadonlySet<string>, from = turnIndex(state)): void {
   const { entries } = state;
   if (!entries.some((entry) => canStillAct(entry, defeated))) return;
-  let index = turnIndex(state);
+  let index = from;
   for (let step = 0; step < 2 * entries.length; step++) {
     index++;
     if (index >= entries.length) {
@@ -152,7 +151,6 @@ export function applyInitiative(given: InitiativeState, action: InitiativeAction
       const [moved] = entries.splice(from, 1);
       entries.splice(to, 0, moved);
       renumber(entries);
-      if (moved.isActive) state.currentIndex = to;
       break;
     }
     case 'front': {
@@ -161,7 +159,6 @@ export function applyInitiative(given: InitiativeState, action: InitiativeAction
       const [moved] = entries.splice(index, 1);
       entries.unshift(moved);
       renumber(entries);
-      if (moved.isActive) state.currentIndex = 0;
       break;
     }
     case 'back': {
@@ -170,7 +167,6 @@ export function applyInitiative(given: InitiativeState, action: InitiativeAction
       const [moved] = entries.splice(index, 1);
       entries.push(moved);
       renumber(entries);
-      if (moved.isActive) state.currentIndex = entries.length - 1;
       break;
     }
     case 'start': {
@@ -180,19 +176,16 @@ export function applyInitiative(given: InitiativeState, action: InitiativeAction
       // By sides the turn belongs to a side, never to one combatant.
       if (action.rules.mode === 'sides') {
         state.sides = { first: action.rules.firstSide, active: action.rules.firstSide };
-        state.currentIndex = -1;
         break;
       }
       // The first combatant that acts takes the turn; the first of all where none does.
       if (entries.length > 0) giveTurn(state, Math.max(entries.findIndex((entry) => actsInTurn(entry, defeated)), 0));
-      else state.currentIndex = 0;
       break;
     }
     case 'end': {
       clearFight(state);
       state.isActive = false;
       state.round = 0;
-      state.currentIndex = -1;
       break;
     }
     case 'sitsOut': {
@@ -207,7 +200,6 @@ export function applyInitiative(given: InitiativeState, action: InitiativeAction
       state.entries = [];
       state.isActive = false;
       state.round = 0;
-      state.currentIndex = -1;
       break;
     }
     // Atlas 0.18's Reset initiative: the fight ends and every number is emptied, everyone stays.
@@ -215,7 +207,6 @@ export function applyInitiative(given: InitiativeState, action: InitiativeAction
       clearFight(state);
       state.isActive = false;
       state.round = 0;
-      state.currentIndex = -1;
       for (const entry of state.entries) { entry.initiative = 0; entry.awaitingInitiative = true; entry.isActive = false; }
       break;
     }
@@ -239,14 +230,52 @@ export function applyInitiative(given: InitiativeState, action: InitiativeAction
       entries.splice(index, 1);
       renumber(entries);
       if (!hadTurn || entries.length === 0) break;
-      // In a running fight in turn order the turn passes on as if it had ended; otherwise the one now there takes it.
-      if (state.isActive && !state.sides) {
-        state.currentIndex = index - 1;
-        nextTurn(state, defeated);
+      // In a running fight in turn order the turn passes on as if it had ended; otherwise, and while nobody can act, the
+      // one now there takes it, so a fight keeps one (Atlas 0.21).
+      if (state.isActive && !state.sides && entries.some((entry) => canStillAct(entry, defeated))) {
+        nextTurn(state, defeated, index - 1);
         break;
       }
-      const next = Math.min(index, entries.length - 1);
-      giveTurn(state, next);
+      giveTurn(state, Math.min(index, entries.length - 1));
+      break;
+    }
+    // Atlas 0.21: the combatant waits outside the order; had it the turn, the turn passes on as Next turn would.
+    case 'delay': {
+      const entry = entries[find(action.id)];
+      if (!entry || entry.delayed) break;
+      entry.delayed = true;
+      if (entry.isActive) nextTurn(state, defeated);
+      break;
+    }
+    // The delayed combatant takes its place right before the one with the turn, and the turn; by cards its number stays.
+    case 'actNow': {
+      const from = find(action.id);
+      const entry = entries[from];
+      if (!entry?.delayed) break;
+      delete entry.delayed;
+      if (state.sides) break;
+      const current = entries.find((other) => other.isActive && !other.delayed && other !== entry);
+      if (current) {
+        entries.splice(from, 1);
+        entries.splice(entries.indexOf(current), 0, entry);
+        if (!state.cards) { entry.initiative = current.initiative; entry.tieBreak = tieBreakOf(current); }
+        renumber(entries);
+      }
+      giveTurn(state, entries.indexOf(entry));
+      break;
+    }
+    case 'swapCard': {
+      const a = entries[find(action.id)];
+      const b = entries[find(action.withId)];
+      if (!a || !b) break;
+      [a.card, b.card] = [b.card, a.card];
+      break;
+    }
+    case 'hiddenFromPlayers': {
+      const entry = entries[find(action.id)];
+      if (!entry) break;
+      if (action.hidden) entry.hiddenFromPlayers = true;
+      else delete entry.hiddenFromPlayers;
       break;
     }
   }
