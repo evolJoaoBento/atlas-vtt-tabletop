@@ -736,7 +736,7 @@ feature('table sounds', async ({ page, shot }) => {
   const delays = now.map((play) => play.delayMs);
   check('table sounds: conditions on a group are staggered, and an unknown one is the generic sound', now.length === 3 && now.filter((p) => p.id === 'condition.frightened').length === 2 && now.some((p) => p.id === 'condition.applied') && new Set(delays).size === 3, JSON.stringify(now));
   // The turn.
-  const turn = (index, round = 1) => page.evaluate(async ([index, round]) => { const { board } = window.boardTest; await board.load({ ...board.map, initiative: { ...board.map.initiative, isActive: true, currentIndex: index, round } }); }, [index, round]);
+  const turn = (index, round = 1) => page.evaluate(async ([index, round]) => { const { board } = window.boardTest; const { initiative } = board.map; await board.load({ ...board.map, initiative: { ...initiative, entries: initiative.entries.map((entry, at) => ({ ...entry, isActive: at === index })), isActive: true, currentIndex: index, round } }); }, [index, round]);
   await clear();
   await turn(0);
   check('table sounds: a fight starting is no turn passing', (await heard()).length === 0, JSON.stringify(await heard()));
@@ -760,11 +760,11 @@ feature('table sounds', async ({ page, shot }) => {
   // tracker advances to C: one horn. The file catching up to C is no second horn.
   await clear();
   await page.evaluate(async () => { const { board } = window.boardTest; await board.load({ ...board.map, path: 'live.atlasmap', initiative: { ...board.map.initiative, isActive: true, currentIndex: 0, round: 1 } }); });
-  await page.evaluate(() => window.boardTest.board.hearTurn('1:e-other', ['orc']));
+  await page.evaluate(() => window.boardTest.board.hearTurn('1:e:e-other', ['orc']));
   check('table sounds: a live tracker ahead of the file when the scene opens is silent', (await heard()).length === 0, JSON.stringify(await heard()));
-  await page.evaluate(() => window.boardTest.board.hearTurn('1:e-gob', ['gob']));
+  await page.evaluate(() => window.boardTest.board.hearTurn('1:e:e-gob', ['gob']));
   check('table sounds: the live tracker advancing afterwards blows the horn once', JSON.stringify(ids(await heard())) === '["turn.horn"]', JSON.stringify(await heard()));
-  await page.evaluate(() => window.boardTest.board.hearTurn('1:e-gob', ['gob']));
+  await page.evaluate(() => window.boardTest.board.hearTurn('1:e:e-gob', ['gob']));
   await turn(1);
   check('table sounds: reporting it again, and the file catching up, are silent', (await heard()).length === 1, JSON.stringify(await heard()));
   // A scene switch is silent whatever changed.
@@ -9669,7 +9669,7 @@ feature('fog tool bars', async ({ page, shot }) => {
   // Tooltips: the modes and shapes say what Atlas says.
   const hoverTip = async (selector) => { await window_hover(page, q(selector)); await page.waitForTimeout(600); const text = await tip(); await page.mouse.move(5, 5); await page.waitForTimeout(300); return text; };
   const fogTip = await hoverTip('.atlas-tabletop-fog-bars [data-fog-mode="fog"]');
-  check('fog bars: Fog\'s tooltip is Atlas\'s', fogTip === 'FogHold Alt to erase instead. Right-click fog to reveal or delete it', fogTip);
+  check('fog bars: Fog\'s tooltip is Atlas\'s', fogTip === 'FogHold Alt to erase. Right-click fog to reveal or delete it', fogTip);
   const eraserTip = await hoverTip('.atlas-tabletop-fog-bars [data-fog-mode="eraser"]');
   check('fog bars: Eraser\'s tooltip is Atlas\'s', eraserTip === 'EraserHold Alt to add fog instead', eraserTip);
   const polygonTip = await hoverTip('.atlas-tabletop-fog-bars [data-fog-shape="polygon"]');
