@@ -33,3 +33,6 @@ export const AssetThumbnailService = {
     return found;
   },
 };
+
+/** Atlas 0.21's thumbnail of an asset (`AssetThumbnailService.ts`): 256 px a side at WebP quality 0.8, as the collection export writes them. */
+export const THUMBNAIL_SPEC = { size: 256, quality: 0.8 };

@@ -15,7 +15,7 @@ import type { StatblockLinkState } from './useStatblockLink';
 import { tagGroupOfTab } from '../utils/assetTags';
 import { tabHasFolders } from '../utils/tabKinds';
 import { tabFolderPath } from '../utils/assetFolders';
-import { transferTargets, transferToCollection } from '../../../../../shims/assetHandOffs';
+import { transferTargets, transferToCollection } from '../utils/collectionTransferActions';
 import { openTokenStatblock } from '../utils/openTokenStatblock';
 import type { MenuAnchor } from '../utils/menuAnchor';
 import { runInBackground } from '../../../../utils/backgroundTask';

@@ -16,7 +16,7 @@ import { spawnMenuEntries } from './spawnMenuEntries';
 import type { AssetTagChange } from '../utils/assetTags';
 import { runInBackground } from '../../../../utils/backgroundTask';
 import type { AtlasView } from '../../../../../shims/atlasTypes';
-import type { TransferMode } from '../../../../../shims/atlasTypes';
+import type { TransferMode } from '../../../../services/assetTransfer/transferPlan';
 import type { CreateScenePrefill } from '../hooks/useAssetCrud';
 import { sceneMenuEntries } from './sceneMenuEntries';
 import { openScene } from '../../../../../shims/boardOpen';

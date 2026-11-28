@@ -1,7 +1,7 @@
 // Atlas source: src/app/loot/lootHistoryPaths.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { COLLECTIONS_DIR, collectionFolderPath } from '../services/assetPaths';
-import { COLLECTION_DATA_DIR } from '../../shims/installRecord';
+import { COLLECTION_DATA_DIR } from '../services/collectionBundle/installRecord';
 
 /** The folder at a collection's root with one loot history file per device. Atlas' own: never an asset, never exported. */
 export const LOOT_HISTORY_FOLDER = 'loot-history';

@@ -1,17 +1,26 @@
 // Stand-ins for Atlas's authoring windows the copies open (react/components/CollectionSettingsModal.tsx and
-// statblocks/editor/openTemplateEditor.ts @ 0.15.0, AGPL-3.0). They need nothing from the board, so they are Atlas's:
-// the board says where to find them instead of carrying a second copy of Atlas's settings and editors.
+// statblocks/editor/openTemplateEditor.ts, AGPL-3.0). The statblock editors are Atlas's: the board says where to find them.
+// The collection settings are Atlas 0.21's own, copied, on an Atlas 0.21 or later (`CollectionSettingsModal` below).
 import { createElement, useEffect, type ReactNode } from 'react';
 import { MenuIcon, type ContextMenuEntry } from '../app/react/components/context-menu/AtlasContextMenu';
+import { CollectionSettingsModal as AtlasCollectionSettingsModal } from '../app/react/components/CollectionSettingsModal';
+import { atlasHasCollectionScreens } from './collectionHandOffs';
 import { Notice, type App } from 'obsidian';
 
-export function CollectionSettingsModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => void; [prop: string]: unknown }): null {
+/**
+ * The collection settings (Atlas 0.21's `CollectionSettingsModal`, copied whole: every tab, the Dice Lab among them): Atlas's
+ * own on an Atlas 0.21 or later, whose services they save through. An older Atlas keeps its own settings, which the board
+ * points to instead.
+ */
+export function CollectionSettingsModal(props: { isOpen: boolean; onClose: () => void; [prop: string]: unknown }): ReactNode {
+  const { isOpen, onClose } = props;
+  const own = atlasHasCollectionScreens();
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || own) return;
     new Notice("Tabletop: change the collection's settings in Atlas (its Dashboard).");
     onClose();
-  }, [isOpen, onClose]);
-  return null;
+  }, [isOpen, onClose, own]);
+  return own ? createElement(AtlasCollectionSettingsModal as never, props as never) : null;
 }
 
 export async function openTemplateEditor(_app: App, _options: { templateId: string; collectionId: string }): Promise<void> {

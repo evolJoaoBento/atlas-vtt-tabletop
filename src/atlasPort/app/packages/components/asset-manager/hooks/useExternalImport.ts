@@ -2,7 +2,7 @@
 // @ts-nocheck
 import { useEffect, useRef } from 'react';
 import type { ExternalImport } from '../../../../../shims/atlasTypes';
-import type { CollectionTransferActions } from '../../../../../shims/assetHandOffs';
+import type { CollectionTransferActions } from './useCollectionTransfer';
 
 /**
  * Starts the review of a bundle handed to the asset manager from outside (an Armarium install) once the window is

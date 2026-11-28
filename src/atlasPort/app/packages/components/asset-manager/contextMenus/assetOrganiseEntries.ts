@@ -3,7 +3,7 @@
 import type { ContextMenuEntry } from '../../../../react/components/context-menu/AtlasContextMenu';
 import type { AnyAsset } from '../types';
 import type { AssetContextMenuDeps } from './assetContextMenu';
-import type { TransferMode } from '../../../../../shims/atlasTypes';
+import type { TransferMode } from '../../../../services/assetTransfer/transferPlan';
 import { playerCharacterEntry, setPlayerCharacters } from '../../../../../shims/assetHandOffs';
 import { hasAssetTag } from '../../../../services/tagGroups';
 import { runInBackground } from '../../../../utils/backgroundTask';

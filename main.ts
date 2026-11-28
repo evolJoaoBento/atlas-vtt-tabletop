@@ -1,3 +1,4 @@
+import { releaseAtlasRecords } from './src/atlasPort/shims/collectionHandOffs';
 import { Notice, addIcon, Plugin, PluginSettingTab, Setting, TFile, debounce, type App, type ButtonComponent, type SettingDefinitionItem, type SettingDefinitionRender, type WorkspaceLeaf } from 'obsidian';
 import { readMaterialDefaults, type MaterialDefaults } from './src/materialDefaults';
 import { readSurvey, type ArSurvey } from './src/arTable';
@@ -656,6 +657,8 @@ export default class TabletopPlugin extends Plugin {
   }
 
   onunload(): void {
+    // The Atlas records the board's copies of Atlas's collection screens opened (src/atlasPort/shims/collectionHandOffs.ts).
+    releaseAtlasRecords(this.app);
     // A cutscene run for players ends, and Connect hears it (it reads the source once more on the unload event).
     this.cutscenes.dispose();
     this.spellLibrary?.dispose();

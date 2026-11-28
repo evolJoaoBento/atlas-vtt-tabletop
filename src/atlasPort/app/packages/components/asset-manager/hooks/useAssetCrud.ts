@@ -8,14 +8,14 @@ import { saveEncounter, type EncounterTokenDraft } from '../../../../encounters/
 import type { AssetService } from '../../../../../shims/assetService';
 import { showAtlasToast } from '../../../../react/components/AtlasToast';
 import { ensureFolder, isPathTaken } from '../../../../plugin/vaultFolders';
-import { useCollectionTransfer, type CollectionTransferActions } from '../../../../../shims/assetHandOffs';
+import { useCollectionTransfer, type CollectionTransferActions } from './useCollectionTransfer';
 import { t } from '../../../../../shims/i18n';
 import { folderIdOf, tabFolderPath } from '../utils/assetFolders';
 import { useFolderMove } from './useFolderMove';
 import { moveFoldersInto, type FolderMoveContext } from '../utils/folderMoveActions';
 import { runInBackground } from '../../../../utils/backgroundTask';
 import { tabHasFolders } from '../utils/tabKinds';
-import type { CollectionPick } from '../../../../../shims/assetHandOffs';
+import type { CollectionPick } from '../utils/collectionTransferActions';
 
 /** Background and name carried over when a scene is created from a map asset. */
 export interface CreateScenePrefill {

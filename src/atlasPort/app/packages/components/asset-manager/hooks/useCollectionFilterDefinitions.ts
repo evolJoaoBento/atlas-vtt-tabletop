@@ -6,7 +6,7 @@ import { CATALOG_CREATURE_FILTERS } from '../../../../creatures/creatureFieldCat
 import { collectionCreatureFilters } from '../../../../creatures/creatureFilterDefinitions';
 import type { AssetService } from '../../../../../shims/assetService';
 import type { CreatureFilterDefinition } from '../../../../types/creatureFilterTypes';
-import { useSystemPresets } from '../../../../../shims/systemPresets';
+import { useSystemPresets } from '../../../../react/hooks/useSystemPresets';
 import { useRoleTemplates } from '../../../../react/components/collection-settings/useRoleTemplates';
 import { collectionStatblockRoles } from '../../../../statblocks/roles/collectionStatblockRoles';
 

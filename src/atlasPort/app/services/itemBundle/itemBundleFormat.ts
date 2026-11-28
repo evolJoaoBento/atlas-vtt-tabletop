@@ -15,7 +15,7 @@ import {
   DICE_SET_ROLE, PRESET_ROLE, SAFE_UID, TEMPLATE_BODY_ROLE, TEMPLATE_ROLE, isBundleFile, isSafeBundlePath,
   type BundleFile, type BundleFileRole,
 } from '../collectionBundle/bundleFormat';
-import type { DerivedFormat } from '../../../shims/atlasTypes';
+import type { DerivedFormat } from '../../imageProcessing/imageEncoder';
 import { t } from '../../../shims/i18n';
 
 /** The item bundle format of the three kinds above, which this version reads and writes. */

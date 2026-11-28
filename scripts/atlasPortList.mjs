@@ -37,10 +37,18 @@ export const PORT_ENTRIES = [
   'measure/measureMove.ts',
   'initiative/art/artInset.ts',
   'imageProcessing/imageDimensions.ts',
+  // Atlas 0.21's collection screens, copied whole; the asset manager reaches them through gates in the stand-ins
+  // (BOUNDARIES), which show them on an Atlas 0.21 or later and hand over to Atlas's own before.
+  'react/components/CollectionSettingsModal.tsx',
+  'packages/components/asset-manager/CreateCollectionModal.tsx',
+  'packages/components/asset-manager/collection-transfer/CollectionTransferLayer.tsx',
   // What the stand-in for pixi/decodedImage.ts (shims/decodedImage.ts: Atlas's without its Pixi texture source) takes from Atlas.
   'imageProcessing/imageElement.ts',
   'imageProcessing/imageLayout.ts',
   'pixi/utils/textureCanvas.ts',
+  // What the image worker's stand-in (shims/imageWorker.ts) runs on the main thread.
+  'imageProcessing/imageRenderer.ts',
+  'imageProcessing/band/bandTypes.ts',
 ];
 
 /** Atlas file → Tabletop stand-in (relative to src/atlasPort/shims), for imports the copies must not follow. */
@@ -50,13 +58,10 @@ export const BOUNDARIES = {
   // Where Atlas's floating UI joins the page: Atlas's own copy would remove the running Atlas's host (and all in it).
   'host/portalHost.ts': 'portalHost.ts',
   'services/AssetService.ts': 'assetService.ts',
-  'services/collectionBundle/installRecord.ts': 'installRecord.ts',
   'plugin/deviceId.ts': 'deviceId.ts',
-  'react/components/CollectionSettingsModal.tsx': 'handOffs.tsx',
   'statblocks/editor/openTemplateEditor.ts': 'handOffs.tsx',
   'services/PlayerLootDisplay.ts': 'playerWindow.ts',
   'services/SettingsService.ts': 'settingsService.ts',
-  'react/hooks/useSystemPresets.ts': 'systemPresets.ts',
   'react/root/AtlasUIContext.tsx': 'atlasUI.tsx',
   'react/ViewStoreContext.tsx': 'viewStore.ts',
   'onboarding/lootTutorials.ts': 'tutorials.ts',
@@ -70,12 +75,8 @@ export const BOUNDARIES = {
   'packages/components/asset-manager/encounter-builder/EncounterBuilder.tsx': 'assetHandOffs.tsx',
   'packages/components/asset-manager/CreateSceneModal.tsx': 'assetHandOffs.tsx',
   'packages/components/asset-manager/StatblockLinkModal.tsx': 'assetHandOffs.tsx',
-  'packages/components/asset-manager/collection-transfer/CollectionTransferLayer.tsx': 'assetHandOffs.tsx',
   'packages/components/asset-manager/hooks/useUvttImport.ts': 'assetHandOffs.tsx',
-  'packages/components/asset-manager/CreateCollectionModal.tsx': 'assetHandOffs.tsx',
-  'packages/components/asset-manager/utils/collectionTransferActions.ts': 'assetHandOffs.tsx',
   'services/createScene.ts': 'assetHandOffs.tsx',
-  'packages/components/asset-manager/hooks/useCollectionTransfer.ts': 'assetHandOffs.tsx',
   // Atlas 0.15's starter tokens offer downloads a token pack into the vault: that is Atlas's to do, not the board's.
   'packages/components/asset-manager/components/BestiaryTokensOffer.tsx': 'assetHandOffs.tsx',
   'packages/components/asset-manager/hooks/useStarterOfferDismissal.ts': 'assetHandOffs.tsx',
@@ -108,6 +109,15 @@ export const BOUNDARIES = {
   // Atlas 0.21: what the asset manager and the palette pages reach that is Atlas's alone (sharing to the Armarium, the dice
   // previews of the Dice page's 3D renderer, the online play's key settings, the Appearance page's pictures).
   'pixi/decodedImage.ts': 'decodedImage.ts',
+  'react/components/CollectionSettingsModal.tsx': 'handOffs.tsx',
+  'packages/components/asset-manager/CreateCollectionModal.tsx': 'assetHandOffs.tsx',
+  'packages/components/asset-manager/collection-transfer/CollectionTransferLayer.tsx': 'assetHandOffs.tsx',
+  // The collection screens (Atlas 0.21, copied whole): the Dice Lab's pictures of each die are drawn by Atlas's 3D dice renderer,
+  // the Statblocks tab is Atlas's statblock editor, and sharing a collection to the Armarium is Atlas's.
+  'react/components/collection-settings/dice-lab/useDieImages.ts': 'collectionHandOffs.ts',
+  'statblocks/settings/StatblocksTab.tsx': 'collectionHandOffs.ts',
+  'armarium/upload/createShareSession.ts': 'collectionHandOffs.ts',
+  'armarium/share/leaveShare.ts': 'collectionHandOffs.ts',
   'armarium/share/openItemShare.tsx': 'assetHandOffs.tsx',
   'armarium/share/openMusicShare.tsx': 'assetHandOffs.tsx',
   'dungeons/generatorSettings.ts': 'paletteSettings.ts',
@@ -122,12 +132,29 @@ export const BOUNDARIES = {
   'dice3d/diceLookRuntime.ts': 'paletteSettings.ts',
 };
 
+/** Atlas's pictures the copies import with Vite's `?inline`, embedded as data URLs (src/atlasPort/assets). */
+export const INLINE_ASSETS = [
+  // The sample token of the collection settings' Resources tab (the fighter of the starter tokens).
+  'assets/starter-tokens/fighter.webp',
+];
+
+/**
+ * Atlas's web workers (imported with Vite's `?worker&inline`) → Tabletop's stand-in under src/atlasPort/shims, which runs the
+ * same job on the main thread behind the Worker interface (Tabletop's build makes no workers).
+ */
+export const WORKERS = {
+  // The asset manager's collection export (pictures made WebP) and covers.
+  'imageProcessing/imageWorker.ts': 'imageWorker.ts',
+};
+
 /** Packages the copies may import (Tabletop bundles or Obsidian provides them). */
 export const ALLOWED_PACKAGES = [
   'obsidian', 'yaml', 'react', 'react-dom', 'framer-motion', 'lucide-react', 'clsx', 'tailwind-merge',
   '@radix-ui/react-tooltip', '@radix-ui/react-slot', '@radix-ui/react-dropdown-menu', '@radix-ui/react-slider', '@tanstack/react-virtual', 'zustand',
   // Atlas 0.15's lighting/polygonClip.ts (reached by the asset manager's scene menus); Tabletop bundles it already.
   'clipper2-ts',
+  // Atlas 0.21's collection export and import (a .zip), at Atlas's own version.
+  'jszip',
 ];
 
 /**

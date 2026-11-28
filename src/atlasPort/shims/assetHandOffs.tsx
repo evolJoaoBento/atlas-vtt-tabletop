@@ -2,7 +2,10 @@
 // creator, encounter builder, new scene, statblock link, new collection, collection export/import, Universal VTT import,
 // player characters, deleting token assets (Atlas checks the maps that use them first), and the starter tokens offer. None needs the board, so the
 // board opens Atlas's own asset manager on the tab instead of carrying a second copy of them.
-import { useEffect, useState, type ReactNode } from 'react';
+import { createElement, useEffect, useState, type ReactNode } from 'react';
+import { CreateCollectionModal as AtlasCreateCollectionModal } from '../app/packages/components/asset-manager/CreateCollectionModal';
+import { CollectionTransferLayer as AtlasCollectionTransferLayer } from '../app/packages/components/asset-manager/collection-transfer/CollectionTransferLayer';
+import { atlasHasCollectionScreens } from './collectionHandOffs';
 import { Notice, type App } from 'obsidian';
 import { AtlasBridge, type AssetTab } from '../../atlasBridge';
 
@@ -34,11 +37,17 @@ export function TokenCreator(props: Props): null {
 export function EncounterBuilder(props: Props): null {
   return HandOff({ open: true, onClose: props.onClose, what: 'Build encounters', tab: 'encounters' });
 }
-export function CreateCollectionModal(props: Props): null {
-  return HandOff({ open: true, onClose: props.onClose, what: 'Make collections' });
+/** A new collection (Atlas 0.21's `CreateCollectionModal`, copied) on an Atlas 0.21 or later; an older one makes it in Atlas. */
+export function CreateCollectionModal(props: Props): ReactNode {
+  return atlasHasCollectionScreens()
+    ? createElement(AtlasCreateCollectionModal as never, props as never)
+    : HandOff({ open: true, onClose: props.onClose, what: 'Make collections' });
 }
-export function CollectionTransferLayer(props: Props): null {
-  return HandOff({ open: props.transfer != null, onClose: props.closeTransfer, what: 'Export and import collections' });
+/** Export and import of collections (Atlas 0.21's `CollectionTransferLayer`, copied) on an Atlas 0.21 or later. */
+export function CollectionTransferLayer(props: Props): ReactNode {
+  return atlasHasCollectionScreens()
+    ? createElement(AtlasCollectionTransferLayer as never, props as never)
+    : HandOff({ open: props.transfer != null, onClose: props.closeTransfer, what: 'Export and import collections' });
 }
 /** CreateSceneModal and StatblockLinkModal (both default exports in Atlas). */
 export default function DialogHandOff(props: Props): null {
