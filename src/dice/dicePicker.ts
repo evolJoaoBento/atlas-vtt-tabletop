@@ -14,7 +14,7 @@ import { presetFaceParts } from '../atlasPort/app/react/components/dice/presetFa
 import { STANDARD_ROW_CHANGE } from '../atlasPort/app/react/components/dice/diceShelf';
 import { placeKey, rowColumns, rowPlaces, type RowPlace } from './diceRow';
 import { buildRowEditor } from './diceRowEditor';
-import { BOOKMARK_SVG, SavedRollsPanel, type SavedRollsHost } from './savedRollsPanel';
+import { BOOKMARK_SVG, type SavedRollsHost, type SavedRollsOffer, type SavedRollsPanelView } from './savedRollsHost';
 
 export type AdvantageSide = NonNullable<RollRequest['advantage']>;
 
@@ -139,7 +139,7 @@ export interface DicePickerOptions {
   /** Opens the board's dice log from the button in the tray. */
   onOpenLog?(): void;
   /** The collection's saved rolls beside the tray (Atlas 0.18's); left out, the tray has none. */
-  saved?: SavedRollsHost;
+  saved?: SavedRollsOffer;
 }
 
 /** Lucide's `dices` (ISC): the toolbar's Dice button. */
@@ -193,14 +193,15 @@ export class DicePicker {
   private readonly swatches: HTMLElement;
   private swatchesFor: DieType | null = null;
   /** The saved rolls beside the tray, and the bookmark at its foot that opens them. */
-  private readonly saved: SavedRollsPanel | null;
+  private readonly saved: SavedRollsPanelView | null;
   private readonly savedButton: HTMLButtonElement | null = null;
   private readonly stops: Array<() => void> = [];
   private readonly onOutside = (event: PointerEvent): void => {
     const target = event.target as Node;
     // The Dice button toggles the tray itself.
-    // A menu of the saved rolls lies in the document, outside the tray, and is the tray's too.
-    if ((target as Element).closest?.('.atlas-ctx-menu')) return;
+    // A menu of the saved rolls lies in the document, outside the tray, and is the tray's too; so is the saved rolls' tour over
+    // it, which explains the tray and must not close it (Atlas's `DiceDropdownMenu`).
+    if ((target as Element).closest?.('.atlas-ctx-menu, .atlas-onboarding-overlay')) return;
     if (!this.panel.contains(target) && !this.panel.parentElement?.contains(target)) this.close();
   };
 
@@ -274,7 +275,7 @@ export class DicePicker {
       this.change(emptyPick());
     }, 'Roll');
     this.clear = button('btn btn--outline btn--sm', actions, 'Clear', () => this.change(emptyPick()), 'Clear');
-    this.saved = this.opts.saved ? new SavedRollsPanel(this.panel, this.opts.saved) : null;
+    this.saved = this.opts.saved ? this.opts.saved.mount(this.panel, this.opts.saved) : null;
     if (this.saved) {
       // At the foot's left, before Clear, as in Atlas: its name and key (P) in its tooltip.
       const saved = this.saved;

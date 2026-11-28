@@ -759,6 +759,7 @@ export class BoardView extends ItemView {
   private savedRolls(): SavedRollsAccess {
     const workspace = this.app.workspace as unknown as { on(name: string, callback: (id: string) => void): EventRef; offref(ref: EventRef): void };
     return savedRollsAccess({
+      app: this.app,
       bridge: new AtlasBridge(this.app),
       mapPath: () => this.path ?? '',
       changed: (listener) => {
