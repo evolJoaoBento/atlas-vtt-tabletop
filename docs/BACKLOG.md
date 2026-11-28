@@ -27,8 +27,8 @@ opening Atlas's 2D map with the tool chosen).
 11. **Sound tool** (S; Atlas 2D-only tool).
 12. **Widget keys** (1–5, + / −, and Space / R while a widget is held; 2026-11-20, user).
 13. **"Only show toolbar on hover" setting** (Atlas 0.18).
-14. **Five new languages** (de, fr, es, pt, it) for the ported panels (Atlas 0.18; needs a port re-sync from
-    `2075-code/atlas-vtt-0.18-ref`).
+14. **The Dice Lab's die pictures** (Atlas 0.21's `useDieImages`, drawn by Atlas's 3D dice renderer, `dice3d/`): the board's copy of
+    the collection settings shows each die as Atlas's labelled tile. The board could draw them with its own dice.
 15. **Turn banner, the rest** (Atlas 0.18; the GM's banner over the board is done): the players' banner in Tabletop's player window
     (Atlas's `TurnBannerStage`, viewer `players`: hidden combatants are not announced, names follow the player view's setting), the
     camera following the turn (Atlas's `followTurn`). Connect's player page has no turn banner either. (The "Turn banner" switch is done:
@@ -56,3 +56,6 @@ opening Atlas's 2D map with the tool chosen).
     combatant unclaimed.
 28. **Atlas 0.21's Sidekick** (the DM screen on a phone: keys, sound, statblocks with initiative and rolls): Atlas's own, nothing on the board;
     listed so a later look can decide whether the board offers a Sidekick key or its fight list.
+29. **Collection screens, the rest** (Atlas 0.21's collection settings, new collection, export and import are on the board, copied):
+    the Statblocks tab (Atlas's statblock editor) and sharing a collection to the Armarium open in Atlas; the Armarium pane opens
+    Atlas's asset manager on it.
