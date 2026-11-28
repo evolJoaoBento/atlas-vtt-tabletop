@@ -114,7 +114,6 @@ export const BOUNDARIES = {
   'packages/components/asset-manager/collection-transfer/CollectionTransferLayer.tsx': 'assetHandOffs.tsx',
   // The collection screens (Atlas 0.21, copied whole): the Dice Lab's pictures of each die are drawn by Atlas's 3D dice renderer,
   // the Statblocks tab is Atlas's statblock editor, and sharing a collection to the Armarium is Atlas's.
-  'react/components/collection-settings/dice-lab/useDieImages.ts': 'collectionHandOffs.ts',
   'statblocks/settings/StatblocksTab.tsx': 'collectionHandOffs.ts',
   'armarium/upload/createShareSession.ts': 'collectionHandOffs.ts',
   'armarium/share/leaveShare.ts': 'collectionHandOffs.ts',
@@ -126,16 +125,17 @@ export const BOUNDARIES = {
   'statblocks/editor/interaction/surfaceActions.ts': 'handOffs.tsx',
   // An installed song or sound opens in Atlas's own Sound view.
   'packages/components/asset-manager/hooks/useInstalledItemOpener.ts': 'assetHandOffs.tsx',
-  'react/hooks/useDicePreviews.ts': 'paletteSettings.ts',
   'services/gmScreenKeysSettings.ts': 'paletteSettings.ts',
   'appearance/lookPictures.ts': 'paletteSettings.ts',
-  'dice3d/diceLookRuntime.ts': 'paletteSettings.ts',
 };
 
 /** Atlas's pictures the copies import with Vite's `?inline`, embedded as data URLs (src/atlasPort/assets). */
 export const INLINE_ASSETS = [
   // The sample token of the collection settings' Resources tab (the fighter of the starter tokens).
   'assets/starter-tokens/fighter.webp',
+  // The dice renderer's card and numeral sheets, which draw the Dice Lab's pictures of each die.
+  'assets/dice3d/card.webp',
+  'assets/dice3d/numerals.webp',
 ];
 
 /**
@@ -155,6 +155,8 @@ export const ALLOWED_PACKAGES = [
   'clipper2-ts',
   // Atlas 0.21's collection export and import (a .zip), at Atlas's own version.
   'jszip',
+  // Atlas 0.21's dice renderer (dice3d), which draws the Dice Lab's pictures of each die; the board's own 3D view bundles it.
+  'three',
 ];
 
 /**

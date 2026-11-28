@@ -17,7 +17,7 @@
  */
 
 import type { RolledDie } from '../tools/diceFormula';
-import type { DieSides } from '../../shims/atlasTypes';
+import type { DieSides } from './dieGeometry';
 
 export const DIE_BODIES: DieSides[] = [4, 6, 8, 10, 12, 20];
 

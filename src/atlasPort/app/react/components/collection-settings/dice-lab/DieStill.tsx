@@ -5,7 +5,7 @@ import { cn } from '../../../../../utils/cn';
 import { restingAspect } from '../../../../dice3d/diceScene';
 import { Skeleton } from '../../../../packages/components/primitives/Skeleton';
 import { notation } from './dieNames';
-import type { DieImageState } from '../../../../../shims/collectionHandOffs';
+import type { DieImageState } from './useDieImages';
 
 /** A die the dice renderer has no body for (a d7), or a document without 3D dice: a tile in its colour with its sides on it. */
 export function PlainDie({ sides, className }: { sides: number; className?: string | undefined }): React.ReactElement {

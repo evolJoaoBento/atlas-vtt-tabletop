@@ -78,7 +78,7 @@ import { AppearanceShortcuts } from './command-palette/AppearanceShortcuts';
 import { hotkeyHelpCommand } from './command-palette/hotkeyHelpCommand';
 import { mapTourCommand } from './command-palette/mapTourCommand';
 import { SettingsService } from '../../../shims/settingsService';
-import { useDicePreviewWarmUp } from '../../../shims/paletteSettings';
+import { useDicePreviewWarmUp } from '../hooks/useDicePreviews';
 import { docsCommand } from './command-palette/docsCommand';
 import { armariumCommand } from './command-palette/armariumCommand';
 import { isSettingsPanelId, type CommandOption, type SettingsPanelId } from './command-palette/types';

@@ -1,9 +1,7 @@
 // Stand-ins for what Atlas 0.21's collection screens (copied whole: the collection settings with the Dice Lab, new collection,
-// export and import) reach that is Atlas's alone, and the Atlas records those screens read, opened for the board's copies as
+// export and import) reach that is Atlas's alone, and the Atlas records those screens read (and the look of Atlas's dice, which the copied dice renderer draws them in), opened for the board's copies as
 // Atlas's plugin opens its own (Atlas's main.ts).
 //
-// - The Dice Lab's pictures of each die (`useDieImages`) are drawn by Atlas's 3D dice renderer: the Lab shows its dice by
-//   their number of sides, as Atlas does while a picture is not drawn.
 // - The Statblocks tab (offered only with Atlas's statblock editor switched on) is Atlas's editor: it says so.
 // - Sharing a collection to the Armarium (`createShareSession`) is Atlas's: the Armarium opens in Atlas's asset manager.
 import { createElement, type ReactElement } from 'react';
@@ -16,13 +14,11 @@ import { TemplateLibrary } from '../app/statblocks/library/TemplateLibrary';
 import { CreatureIndex } from '../app/creatures/CreatureIndex';
 import { SoundLibrary } from '../app/soundLibrary/SoundLibrary';
 import { SoundRecordStore } from '../app/soundLibrary/SoundRecordStore';
+import { applyDiceLook } from '../app/dice3d/diceLookRuntime';
+import type { DiceLook } from '../app/dice3d/diceLook';
+import { releaseStagePools } from '../app/dice3d/stagePool';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-
-/** No die's picture: the Dice Lab draws each die by its sides (Atlas's own fallback while a picture is not drawn). */
-export function useDieImages(_dice: readonly unknown[], _doc: Document | null): (die: unknown) => null {
-  return () => null;
-}
 
 export function StatblocksTab(_props: Record<string, unknown>): ReactElement {
   return createElement('p', { className: 'atlas-setting-hint' }, "Statblock templates are edited in Atlas's own collection settings.");
@@ -55,6 +51,38 @@ export function atlasHasCollectionScreens(): boolean {
 }
 
 let opened: App | null = null;
+let unfollowLook: (() => void) | null = null;
+
+interface AtlasDiceSettings {
+  getDiceLook?: () => DiceLook;
+  onChange?: (listener: () => void) => (() => void) | void;
+}
+
+/**
+ * Paints the board's copy of Atlas's dice renderer (the Dice Lab's and the Dice page's pictures of dice) with the look in
+ * Atlas's settings, as Atlas's `registerDiceLookSync` paints its own: at once, when the setting changes, and when Obsidian's
+ * CSS changes (accent dice take the accent colour).
+ */
+function followDiceLook(app: App): (() => void) | null {
+  const settings = (app as any)?.plugins?.plugins?.['atlas-vtt']?.settingsService as AtlasDiceSettings | undefined;
+  if (typeof settings?.getDiceLook !== 'function') return null;
+  let applied = '';
+  const apply = (force: boolean): void => {
+    let look: DiceLook;
+    try { look = settings.getDiceLook!(); } catch { return; }
+    const key = `${look.colour}:${look.font}`;
+    if (!force && key === applied) return;
+    applied = key;
+    void applyDiceLook(look).catch((error: unknown) => console.error('Tabletop: painting the dice failed:', error));
+  };
+  apply(true);
+  const offSettings = typeof settings.onChange === 'function' ? settings.onChange(() => apply(false)) : undefined;
+  const cssRef = app.workspace?.on?.('css-change', () => apply(true));
+  return () => {
+    if (typeof offSettings === 'function') offSettings();
+    if (cssRef) app.workspace.offref(cssRef);
+  };
+}
 
 /**
  * Opens the Atlas records the copies read for `app` (the vault's game system presets, dice sets and campaigns, and the
@@ -69,6 +97,17 @@ export function openAtlasRecords(app: App): void {
   PlayedRules.open(app, campaigns);
   void campaigns.load().catch((error: unknown) => console.error('Tabletop: reading the campaigns failed:', error));
   void DiceSetFiles.open(app).load().catch((error: unknown) => console.error('Tabletop: reading the dice sets failed:', error));
+  followAtlasDiceLook(app);
+}
+
+/**
+ * Keeps the copied dice renderer painted with Atlas's dice look from now on (Tabletop's load, and the asset manager's first
+ * opening in case Atlas was not there yet); once per app.
+ */
+export function followAtlasDiceLook(app: App): void {
+  if (unfollowLook) return;
+  const stop = followDiceLook(app);
+  if (stop) unfollowLook = stop;
 }
 
 /** Lets go of every Atlas record the copies opened (Tabletop unloads). */
@@ -81,5 +120,9 @@ export function releaseAtlasRecords(app: App): void {
   CreatureIndex.release(app);
   SoundRecordStore.release(app);
   SoundLibrary.release(app);
+  // The WebGL contexts the copied dice renderer drew its pictures with (Atlas's `registerDiceStageRelease`).
+  releaseStagePools();
   if (opened === app) opened = null;
+  unfollowLook?.();
+  unfollowLook = null;
 }

@@ -16,6 +16,17 @@ test('the falloff that replaced three.js\'s adds the halo for a flagged lamp', (
   assert.match(chunk, /float halo = flagged \? 0\.80 \* exp/);
 });
 
+test("only the board's lamps take its falloff: any other light (three.js's decay 2, as in the dice's studio room) keeps three.js's own", () => {
+  const chunk = THREE.ShaderChunk.lights_pars_begin;
+  // three.js's own falloff is kept under another name and still used ...
+  assert.match(chunk, /float threeDistanceAttenuation\( const in float lightDistance, const in float cutoffDistance, const in float decayExponent \)/);
+  assert.match(chunk, /1\.0 \/ max\( pow\( lightDistance, decayExponent \), 0\.01 \)/);
+  // ... for every decay a board lamp never has (a share 0–1, or one flagged for the halo).
+  assert.match(chunk, /bool boardLamp = decayExponent <= 1\.0 \|\| \( decayExponent >= 10\.0 && decayExponent <= 11\.0 \);/);
+  assert.match(chunk, /if \( !boardLamp \) return threeDistanceAttenuation\( lightDistance, cutoffDistance, decayExponent \);/);
+  assert.equal(chunk.match(/float getDistanceAttenuation\(/g)?.length, 1);
+});
+
 test('turning the halo on flags the lamps already up, and new ones; off unflags them', () => {
   const rig = new LightRig();
   const light = { id: 'a', x: 10, y: 10, bright: 10, dim: 20, color: '#ffaa55', intensity: 1, angle: null, rotation: 0, darkness: false, hidden: false, tokenId: null, animation: 'none', activeBelowAmbient: null } as unknown as Parameters<LightRig['update']>[0][number];

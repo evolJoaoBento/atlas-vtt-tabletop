@@ -5,7 +5,7 @@ import { SegmentedControl } from '../../../packages/components/primitives/Segmen
 import { useAtlasUI } from '../../../../shims/atlasUI';
 import { useDiceDisplay, useDiceVolume } from '../../hooks/useDiceDisplay';
 import { useDiceLook } from '../../hooks/useDiceLook';
-import { useDicePreviews } from '../../../../shims/paletteSettings';
+import { useDicePreviews } from '../../hooks/useDicePreviews';
 import { useShareRolls } from '../../hooks/useShareRolls';
 import { DICE_DISPLAY_HINTS, DICE_DISPLAY_OPTIONS } from '../../../dice3d/diceDisplay';
 import { DICE_FONT_OPTIONS } from '../../../dice3d/diceLook';

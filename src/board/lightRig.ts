@@ -42,8 +42,15 @@ export function decayOf(brightShare: number, halo: boolean): number {
   return brightShare + (halo ? HALO_FLAG : 0);
 }
 
-/** Atlas's falloff: full inside the bright share (`decayExponent`), dim in the band beyond, fading out at each edge; plus Atlas's halo when flagged. */
+/**
+ * Atlas's falloff: full inside the bright share (`decayExponent`), dim in the band beyond, fading out at each edge; plus Atlas's
+ * halo when flagged. Only for the board's lamps, whose decay is a share (0 to 1) or one flagged for the halo: any other light
+ * keeps three.js's own falloff (`threeDistanceAttenuation`), as the studio room the copied Atlas dice renderer bakes its
+ * reflections from does (three.js's decay 2: read as a share, its lamp of 900 lit the dice white).
+ */
 const ATLAS_FALLOFF = `float getDistanceAttenuation( const in float lightDistance, const in float cutoffDistance, const in float decayExponent ) {
+	bool boardLamp = decayExponent <= 1.0 || ( decayExponent >= ${HALO_FLAG.toFixed(1)} && decayExponent <= ${(HALO_FLAG + 1).toFixed(1)} );
+	if ( !boardLamp ) return threeDistanceAttenuation( lightDistance, cutoffDistance, decayExponent );
 	if ( cutoffDistance <= 0.0 ) return 1.0;
 	bool flagged = decayExponent >= ${(HALO_FLAG / 2).toFixed(1)};
 	float share = flagged ? decayExponent - ${HALO_FLAG.toFixed(1)} : decayExponent;
@@ -62,7 +69,8 @@ const ATLAS_FALLOFF = `float getDistanceAttenuation( const in float lightDistanc
   const start = chunk.indexOf('float getDistanceAttenuation(');
   const end = chunk.indexOf('float getSpotAttenuation(');
   if (start < 0 || end < start) return;
-  THREE.ShaderChunk.lights_pars_begin = chunk.slice(0, start) + ATLAS_FALLOFF + chunk.slice(end);
+  const own = chunk.slice(start, end).replace('float getDistanceAttenuation(', 'float threeDistanceAttenuation(');
+  THREE.ShaderChunk.lights_pars_begin = chunk.slice(0, start) + own + ATLAS_FALLOFF + chunk.slice(end);
 })();
 
 /** A light's strength on the board for Atlas's intensity 1, against the board's daylight. */

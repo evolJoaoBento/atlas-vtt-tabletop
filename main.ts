@@ -1,4 +1,4 @@
-import { releaseAtlasRecords } from './src/atlasPort/shims/collectionHandOffs';
+import { followAtlasDiceLook, releaseAtlasRecords } from './src/atlasPort/shims/collectionHandOffs';
 import { Notice, addIcon, Plugin, PluginSettingTab, Setting, TFile, debounce, type App, type ButtonComponent, type SettingDefinitionItem, type SettingDefinitionRender, type WorkspaceLeaf } from 'obsidian';
 import { readMaterialDefaults, type MaterialDefaults } from './src/materialDefaults';
 import { readSurvey, type ArSurvey } from './src/arTable';
@@ -627,7 +627,7 @@ export default class TabletopPlugin extends Plugin {
     this.applyFloor(atlasFloor(this.app));
     this.register(watchAtlasFloor(this.app, (floor) => this.applyFloor(floor)));
     this.register(() => { this.followedAtlas?.stop(); this.followedAtlas = null; });
-    this.app.workspace.onLayoutReady(() => { this.followAtlasSettings(); void this.fusionCarryOver(); });
+    this.app.workspace.onLayoutReady(() => { this.followAtlasSettings(); void this.fusionCarryOver(); followAtlasDiceLook(this.app); });
   }
 
   /**
