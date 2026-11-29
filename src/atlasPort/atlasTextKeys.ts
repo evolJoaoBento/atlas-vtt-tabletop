@@ -19,6 +19,10 @@ export const ATLAS_TEXT_KEYS = [
   // The saved rolls' tour, named as Atlas's tray names it (src/dice/savedRollsPanel.tsx).
   'tour.savedRolls.label',
   'toolbar.notePin',
+  // The pin tool's options (Atlas's `PinToolGroup`): its cell switch on a hex grid, and why it is off without a grid.
+  'toolbar.pinOptions',
+  'toolbar.linkToHex',
+  'toolbar.snapNeedsGrid',
 ] as const;
 
 /** The fog tool's texts are Atlas 0.18's, the synced snapshot lacks them: `atlasTextFog.ts` has them (generated from 0.18). */

@@ -29,6 +29,7 @@ export const TOOLBAR_BUTTON_IDS = [
   'move-options',
   'fog',
   'pin',
+  'pin-options',
   'measure',
   'measure-options',
   'water',
@@ -175,6 +176,11 @@ export const TOOLBAR_BUTTONS: Readonly<Record<ToolbarButtonId, ToolbarButtonSpec
     available: ({ actions }) => actions.pin !== undefined,
     toggle: true,
     active: ({ actions }) => actions.pin?.on() === true,
+  },
+  'pin-options': {
+    id: 'pin-options', label: at('toolbar.pinOptions'), icon: 'sliders', modes: ['edit', 'play'],
+    keywords: ['pin', 'note pin', 'options', 'snap', 'hex', 'link to hex', 'cell'],
+    available: ({ actions }) => actions.pin !== undefined,
   },
   measure: {
     id: 'measure', label: 'Measure', icon: 'ruler', modes: ['play'],

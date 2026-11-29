@@ -15,6 +15,24 @@ export interface PinPreview {
   label: string | null;
 }
 
+/**
+ * The cell a click puts the pin in while the tool's cell switch applies, lit up as Atlas's map lights it (its
+ * `HexLinkRenderer`): the outline, in map pixels, inset by its stroke so neighbours do not overlap.
+ */
+export interface PinCell {
+  points: Array<{ x: number; y: number }>;
+  stroke: number;
+}
+
+/** The tool's cell switch (Atlas's Snap, or Link to hex on a hex grid), as its menu row shows it. */
+export interface PinCellSwitch {
+  /** The map's grid is of hexes: the switch links the note to a hex. */
+  hex: boolean;
+  on: boolean;
+  /** The map has no grid to go to a cell of: the row stays, disabled. */
+  unavailable: boolean;
+}
+
 /** Atlas's Note Pin tool, as the board drives it. */
 export interface BoardPinTool {
   /** The tool was taken up or put away (P, the toolbar). */
@@ -32,12 +50,17 @@ export interface BoardPinTool {
   move(id: string, x: number, y: number): boolean;
   /** Atlas's key for the tool, as the shortcut help writes it; null without one. */
   hotkey(): string | null;
+  /** The cell switch as Atlas's map holds it (per view, never saved); null while no Atlas view holds the map. */
+  cellSwitch(): PinCellSwitch | null;
+  setCellSwitch(on: boolean): void;
 }
 
 /** What the tool needs of the board. */
 export interface PinToolBoard {
   /** Shows the tool's preview pin standing on the ground there (null: none). */
   showPinPreview(preview: PinPreview | null): void;
+  /** Lights up the cell the pin goes to, on the ground under it (null: none). */
+  showPinCell(cell: PinCell | null): void;
   /** Where a pin at this place of the map is on screen (client pixels), standing on its ground; null off screen. */
   pinScreenPoint(x: number, y: number): { x: number; y: number } | null;
 }

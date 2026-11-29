@@ -13,7 +13,36 @@ import { fogIcon, type FogIconId } from './atlasToolIcons';
 import type { AtlasTooltip } from './atlasTooltip';
 import type { FogBarActions } from './fogTool';
 
-type MakeElement = <K extends keyof HTMLElementTagNameMap>(tag: K, className: string, parent: HTMLElement, text?: string) => HTMLElementTagNameMap[K];
+export type MakeElement = <K extends keyof HTMLElementTagNameMap>(tag: K, className: string, parent: HTMLElement, text?: string) => HTMLElementTagNameMap[K];
+
+/** Atlas's `ToolSwitchRow` / `DropdownToggleRow`: a row with a switch that its text (`textId`) names; `flip` turns it. */
+export function switchRow(el: MakeElement, parent: HTMLElement, textId: string, label: string, flip: () => void): { row: HTMLElement; toggle: HTMLElement } {
+  const row = el('div', 'atlas-dropdown-toggle-row', parent);
+  const text = el('span', 'atlas-dropdown-toggle-row__label', row, label);
+  text.id = textId;
+  const toggle = el('div', 'atlas-toggle', row);
+  toggle.setAttribute('role', 'switch');
+  toggle.setAttribute('aria-labelledby', text.id);
+  toggle.tabIndex = 0;
+  const turn = (): void => { if (toggle.getAttribute('aria-disabled') !== 'true') flip(); };
+  toggle.addEventListener('click', turn);
+  toggle.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+    turn();
+  });
+  return { row, toggle };
+}
+
+/** Shows a `switchRow`'s switch on or off, as Atlas's `ToggleSwitch` draws it. */
+export function paintSwitch(el: MakeElement, toggle: HTMLElement, on: boolean): void {
+  toggle.setAttribute('aria-checked', String(on));
+  const state = on ? 'on' : 'off';
+  toggle.replaceChildren();
+  const sw = el('div', `atlas-toggle__switch atlas-toggle__switch--${state}`, toggle);
+  const thumb = el('div', `atlas-toggle__thumb atlas-toggle__thumb--${state}`, sw);
+  setSvg(thumb, fogIcon(on ? 'on' : 'off'));
+}
 
 /** The dot on the size button, in pixels: as small and as large as the button's icon may be (Atlas's `SIZE_DOT`). */
 const SIZE_DOT = { min: 4, max: 16 } as const;
@@ -202,21 +231,8 @@ export class FogToolBars {
 
   /** Atlas's `ToolSwitchRow` / `DropdownToggleRow`: a row with a switch that its text names. */
   private switchRow(parent: HTMLElement, id: 'fogSnap' | 'fogConstrain', label: string): void {
-    const row = this.el('div', 'atlas-dropdown-toggle-row', parent);
-    const text = this.el('span', 'atlas-dropdown-toggle-row__label', row, label);
-    text.id = `atlas-tabletop-fog-${id}`;
-    const toggle = this.el('div', 'atlas-toggle', row);
-    toggle.setAttribute('role', 'switch');
-    toggle.setAttribute('aria-labelledby', text.id);
-    toggle.tabIndex = 0;
+    const { toggle } = switchRow(this.el, parent, `atlas-tabletop-fog-${id}`, label, () => { this.actions.setSwitch(id, !this.actions.switchOn(id)); this.sync(); });
     toggle.dataset.fogSwitch = id;
-    const flip = (): void => { this.actions.setSwitch(id, !this.actions.switchOn(id)); this.sync(); };
-    toggle.addEventListener('click', flip);
-    toggle.addEventListener('keydown', (event) => {
-      if (event.key !== 'Enter' && event.key !== ' ') return;
-      event.preventDefault();
-      flip();
-    });
     this.switches.set(id, toggle);
   }
 
@@ -329,15 +345,7 @@ export class FogToolBars {
     const percent = Math.round((opacity ?? DEFAULT_GM_FOG_OPACITY) * 100);
     if (this.opacityInput.value !== String(percent)) this.opacityInput.value = String(percent);
     this.opacityValue.textContent = `${percent}%`;
-    for (const [id, toggle] of this.switches) {
-      const on = this.actions.switchOn(id);
-      toggle.setAttribute('aria-checked', String(on));
-      const state2 = on ? 'on' : 'off';
-      toggle.replaceChildren();
-      const sw = this.el('div', `atlas-toggle__switch atlas-toggle__switch--${state2}`, toggle);
-      const thumb = this.el('div', `atlas-toggle__thumb atlas-toggle__thumb--${state2}`, sw);
-      setSvg(thumb, fogIcon(on ? 'on' : 'off'));
-    }
+    for (const [id, toggle] of this.switches) paintSwitch(this.el, toggle, this.actions.switchOn(id));
     const rooms = this.actions.hasWalls() && offers.hideRooms;
     this.roomsItem.disabled = !rooms;
     // A disabled button takes no pointer: the row around it does, so its tooltip still opens.

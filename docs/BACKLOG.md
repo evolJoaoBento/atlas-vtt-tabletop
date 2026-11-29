@@ -9,10 +9,9 @@ since the camera keeps W/A/S/D/Q/E) do nothing for now; for each, decide what it
 opening Atlas's 2D map with the tool chosen).
 
 1. **Pin tool, the rest** (Atlas 0.21's Note Pin tool is on the board: its picker, placing on the ground or a raised top, drag,
-    open, Atlas's pin menu, P): the cell Shift lands in is not lit up (Atlas's `hex-link-preview`; the preview pin stands in its
-    middle); no button for the tool's Snap / Link to hex switch (Shift turns it around); a dungeon made for a pin (Atlas's generator
-    stands in its own map view: the board's picker says so); pins on a scene with levels (`addNotePin` files the pin on the level
-    Atlas's view shows, which may not be the one the board shows).
+    open, Atlas's pin menu, P, the lit cell, the Snap / Link to hex switch, the board's level): a dungeon made for a pin (Atlas's
+    generator stands in its own map view, and Atlas tells no one which scene it made, so the board's picker says where to make it);
+    on a hex grid Atlas's chip over the lit hex (its number and its note's name).
 2. **Text tool** (T; Atlas 2D-only tool).
 3. **Draw tool** (B; Atlas 2D-only tool).
 4. **Erase tool** (E; Atlas 2D-only tool).

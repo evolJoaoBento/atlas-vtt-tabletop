@@ -12,7 +12,8 @@ import type { LiquidKind, WaterMotion } from './water';
 import { setSvg } from '../svg';
 import { atlasMeasureControlIcon, atlasMeasureEffectIcon, atlasMeasureIcon, atlasToolIcon, fogIcon, gmViewIcon, helpIcon, historyIcon, modeIcon, peekIcon, waterIcon } from './atlasToolIcons';
 import { peekButtonState, type PeekButtonState } from './lightingPeek';
-import { FogToolBars } from './fogToolBar';
+import { FogToolBars, paintSwitch, switchRow } from './fogToolBar';
+import type { PinCellSwitch } from './pinPlacing';
 import type { FogBarActions } from './fogTool';
 import { at } from '../atlasPort/atlasText';
 import {
@@ -114,7 +115,14 @@ export interface ToolbarActions {
   /** The GM's fog tool (Atlas 0.18's: its button and two bars), in Edit mode; absent where the board has no fog tool. */
   fog?: FogBarActions;
   /** Atlas's Note Pin tool (P), on the GM's board in Obsidian: whether it is on, turning it on or off, its key. */
-  pin?: { on(): boolean; toggle(): void; hotkey(): string | null };
+  pin?: {
+    on(): boolean;
+    toggle(): void;
+    hotkey(): string | null;
+    /** The tool's cell switch (Atlas's Snap, Link to hex on a hex grid); null while it cannot be read. */
+    cell?(): PinCellSwitch | null;
+    setCell?(on: boolean): void;
+  };
   /** The GM's water brush: painting or erasing (null: off), its radius in grid cells, and how all of the map's water moves. */
   waterTool?(): 'paint' | 'erase' | 'fill' | null;
   setWaterTool?(mode: 'paint' | 'erase' | 'fill' | null): void;
@@ -367,6 +375,12 @@ export class BoardToolbar {
   private readonly fogGroup: HTMLElement;
   private readonly pinGroup: HTMLElement;
   private readonly pinButton: HTMLButtonElement;
+  /** The pin tool's chevron and its menu (Atlas's `PinToolGroup`): the cell switch, Snap or Link to hex. */
+  private readonly pinMenuButton: HTMLButtonElement;
+  private readonly pinPanel: HTMLElement;
+  private readonly pinCellRow: HTMLElement;
+  private readonly pinCellLabel: HTMLElement;
+  private readonly pinCellToggle: HTMLElement;
   private readonly fogButton: HTMLButtonElement;
   private readonly fogBars: FogToolBars | null;
   private fogFace = '';
@@ -458,6 +472,7 @@ export class BoardToolbar {
     if (!this.groundPanel.contains(target) && !this.groundButton.contains(target) && !this.paintedPicker?.element.contains(target)) this.closeGround();
     if (!this.laserPanel.contains(target) && !this.laserMenuButton.contains(target)) this.closeLaser();
     if (!this.measurePanel.contains(target) && !this.measureMenuButton.contains(target)) this.closeMeasure();
+    if (!this.pinPanel.contains(target) && !this.pinMenuButton.contains(target)) this.closePinMenu();
     if (!this.paintPanel.contains(target) && !this.paintMenuButton.contains(target)) this.closePaint();
     if (this.openPopoverName !== null) {
       const pop = this.barPopovers[this.openPopoverName];
@@ -662,6 +677,37 @@ export class BoardToolbar {
       const shortcut = this.actions.pin?.hotkey();
       return { label: at('toolbar.notePin'), ...(shortcut ? { shortcut } : {}) };
     });
+    // Its chevron opens Atlas's pin options: the switch a finger has for Shift (a pin goes to its cell).
+    const pinMenu = el('div', 'atlas-dropdown-menu', this.pinGroup);
+    this.pinMenuButton = this.registerButton('pin-options', el('button', 'btn btn--ghost btn--icon atlas-dropdown-trigger btn--toolbar', pinMenu));
+    this.pinMenuButton.type = 'button';
+    setSvg(this.pinMenuButton, CHEVRON_SVG);
+    this.pinMenuButton.setAttribute('aria-label', at('toolbar.pinOptions'));
+    this.pinMenuButton.setAttribute('aria-expanded', 'false');
+    this.viewTooltip.attach(this.pinMenuButton, () => ({ label: at('toolbar.pinOptions') }));
+    this.pinPanel = el('div', 'atlas-dropdown-content atlas-dropdown-content--top atlas-dropdown-content--left atlas-vtt-plugin atlas-tabletop-pin-options', pinMenu);
+    this.pinPanel.hidden = true;
+    const pinSection = el('div', 'atlas-dropdown-section', this.pinPanel);
+    const cellRow = switchRow(el, pinSection, 'atlas-tabletop-pin-cell', at('toolbar.snap'), () => {
+      const cell = this.actions.pin?.cell?.();
+      if (!cell || cell.unavailable) return;
+      this.actions.pin?.setCell?.(!cell.on);
+      this.syncPinMenu();
+    });
+    this.pinCellRow = cellRow.row;
+    this.pinCellLabel = cellRow.row.querySelector<HTMLElement>('.atlas-dropdown-toggle-row__label')!;
+    this.pinCellToggle = cellRow.toggle;
+    this.pinCellToggle.dataset.pinSwitch = 'pinCell';
+    // Where the map has no grid the row stays, disabled, and says why (Atlas's `disabledReason`).
+    this.viewTooltip.attach(this.pinCellToggle, () => {
+      const cell = this.actions.pin?.cell?.();
+      return cell === null ? { label: t('fog.needsNewerAtlas') } : cell?.unavailable ? { label: at('toolbar.snapNeedsGrid') } : null;
+    });
+    this.pinPanel.addEventListener('keydown', (event) => {
+      event.stopPropagation();
+      if (event.key === 'Escape') { event.preventDefault(); this.closePinMenu(); }
+    });
+    this.pinMenuButton.addEventListener('click', () => (this.pinPanel.hidden ? this.openPinMenu() : this.closePinMenu()));
     this.pinGroup.style.display = this.actions.pin ? '' : 'none';
     // Atlas's Measure tool group (`MeasureToolGroup.tsx`): face shows the active mode, chevron opens drag distance & rules.
     this.measureGroup = el('div', 'atlas-tool-group', bar);
@@ -1424,6 +1470,8 @@ export class BoardToolbar {
     const pinning = this.actions.pin?.on() === true;
     this.pinButton.classList.toggle('is-active', pinning);
     this.pinButton.setAttribute('aria-pressed', String(pinning));
+    if (cinematic) this.closePinMenu();
+    if (!this.pinPanel.hidden) this.syncPinMenu();
     show(this.lightingGroup, editing);
     show(this.paintGroup, editing);
     show(this.shapeGroup, editing);
@@ -1478,7 +1526,7 @@ export class BoardToolbar {
   }
 
   get isOpen(): boolean {
-    return !this.groundPanel.hidden || !this.laserPanel.hidden || !this.lightingPanel.hidden || !this.moreMenu.hidden || this.endPanels().some((panel) => panel.isOpen());
+    return !this.groundPanel.hidden || !this.laserPanel.hidden || !this.lightingPanel.hidden || !this.pinPanel.hidden || !this.moreMenu.hidden || this.endPanels().some((panel) => panel.isOpen());
   }
 
   /** The end slot's buttons there now: Dice, and Dice log if mounted standalone. */
@@ -1693,6 +1741,9 @@ export class BoardToolbar {
         break;
       case 'measure-options':
         this.openMeasure();
+        break;
+      case 'pin-options':
+        this.openPinMenu();
         break;
       case 'water':
         this.closeGround();
@@ -2481,6 +2532,40 @@ export class BoardToolbar {
     this.dropOutsideIfClosed();
   }
 
+  /** Opens the pin tool's options above its chevron, as they are now. */
+  openPinMenu(): void {
+    this.closeGround();
+    this.closeLaser();
+    this.closeLighting();
+    this.closePaint();
+    this.closeMeasure();
+    this.closeDice();
+    this.closeMore();
+    this.syncPinMenu();
+    this.pinPanel.hidden = false;
+    this.pinMenuButton.classList.add('atlas-is-active');
+    this.pinMenuButton.setAttribute('aria-expanded', 'true');
+    this.row.ownerDocument.addEventListener('pointerdown', this.onOutside, true);
+  }
+
+  closePinMenu(): void {
+    if (this.pinPanel.hidden) return;
+    this.pinPanel.hidden = true;
+    this.pinMenuButton.classList.remove('atlas-is-active');
+    this.pinMenuButton.setAttribute('aria-expanded', 'false');
+    this.dropOutsideIfClosed();
+  }
+
+  /** The cell switch as Atlas's `PinToolGroup` words it: Link to hex on a hex grid, else Snap (disabled without a grid). */
+  private syncPinMenu(): void {
+    const cell: PinCellSwitch | null = this.actions.pin?.cell?.() ?? null;
+    const disabled = cell === null || cell.unavailable;
+    this.pinCellLabel.textContent = cell?.hex ? at('toolbar.linkToHex') : at('toolbar.snap');
+    this.pinCellRow.classList.toggle('atlas-dropdown-toggle-row--disabled', disabled);
+    if (disabled) this.pinCellToggle.setAttribute('aria-disabled', 'true'); else this.pinCellToggle.removeAttribute('aria-disabled');
+    paintSwitch(el, this.pinCellToggle, cell !== null && cell.on && !disabled);
+  }
+
   closeLaser(): void {
     if (this.laserPanel.hidden) return;
     this.laserPanel.hidden = true;
@@ -2515,7 +2600,7 @@ export class BoardToolbar {
   }
 
   private dropOutsideIfClosed(): void {
-    if (this.groundPanel.hidden && this.laserPanel.hidden && this.measurePanel.hidden && this.paintPanel.hidden && this.openPopoverName === null && this.fogBars?.popoverOpen !== true && !this.measureLookOpen && this.moreMenu.hidden) {
+    if (this.groundPanel.hidden && this.laserPanel.hidden && this.measurePanel.hidden && this.pinPanel.hidden && this.paintPanel.hidden && this.openPopoverName === null && this.fogBars?.popoverOpen !== true && !this.measureLookOpen && this.moreMenu.hidden) {
       this.row.ownerDocument.removeEventListener('pointerdown', this.onOutside, true);
     }
   }

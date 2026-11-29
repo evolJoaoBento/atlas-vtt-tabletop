@@ -42,7 +42,8 @@ import type { BoardMap, BoardToken } from './mapModel';
 import { ResourceControls, openValueEditor, type ControlSpec, type EditorAnchor, type ScreenRect, type ValueEditor } from './resourceControls';
 import { isDefeated, resourceUpdate, withCurrent, type ResourceValue } from './resources';
 import { IconPiece, InkPiece, PIN_LIFT, PinPiece, PropPiece, TextPiece, TokenPiece, type PoseContext } from './pieces';
-import type { BoardPinTool, PinPreview } from './pinPlacing';
+import type { BoardPinTool, PinCell, PinPreview } from './pinPlacing';
+import { disposePinCell, pinCellMesh } from './pinCellMesh';
 import { numberCells, type CellNumbers } from './cellNumbers';
 import { stripGeometry } from './surface';
 import { addCutaway, newCutaway } from './cutaway';
@@ -832,6 +833,8 @@ export class Board {
   private pinToolOn = false;
   /** The pin the tool would place, standing under the pointer; its look, so it is drawn again only when that changes. */
   private pinPreview: { piece: PinPiece; key: string } | null = null;
+  /** The cell the pin tool would put its pin in, lit up on the ground (Atlas's `hex-link-preview`). */
+  private pinCell: THREE.Group | null = null;
   private icons: IconPiece[] = [];
   private texts: TextPiece[] = [];
   private inks: InkPiece[] = [];
@@ -1139,7 +1142,7 @@ export class Board {
         placeArTable: () => { if (this.arTable) this.placeTable(true); else this.host.warn(t('arTable.none')); },
       }),
       ...(this.fogTool && { fog: this.fogBarActions() }),
-      ...(this.audience === 'gm' && this.host.pinTool && { pin: { on: () => this.pinToolOn, toggle: () => this.setPinTool(!this.pinToolOn), hotkey: () => this.host.pinTool?.hotkey() ?? null } }),
+      ...(this.audience === 'gm' && this.host.pinTool && { pin: { on: () => this.pinToolOn, toggle: () => this.setPinTool(!this.pinToolOn), hotkey: () => this.host.pinTool?.hotkey() ?? null, cell: () => this.host.pinTool?.cellSwitch() ?? null, setCell: (on: boolean) => this.host.pinTool?.setCellSwitch(on) } }),
       waterTool: () => this.waterTool,
       ...(this.audience === 'gm' && this.host.setGround && {
         ground: () => this.groundSettings(),
@@ -4013,7 +4016,7 @@ export class Board {
       if (this.toolKey(event, key)) return;
       if (key === 'escape' && this.group.size > 0) { this.clearGroup(); return; }
       if (key === 'escape' && this.selectedId !== null) { this.select(null); return; }
-      if (key === 'escape' && this.toolbar.isOpen) { this.toolbar.closeGround(); this.toolbar.closeDice(); this.toolbar.closeLighting(); return; }
+      if (key === 'escape' && this.toolbar.isOpen) { this.toolbar.closeGround(); this.toolbar.closeDice(); this.toolbar.closeLighting(); this.toolbar.closePinMenu(); return; }
       if (key === 'home') { this.frameMap(); event.preventDefault(); return; }
       // Up and down arrows while carrying a token take it to the layer above or below (shown, not yet the one played).
       if ((key === 'arrowup' || key === 'arrowdown' || key === 'pageup' || key === 'pagedown') && this.press?.kind === 'token' && this.audience === 'gm' && this.layerViews.size > 0) {
@@ -5448,7 +5451,7 @@ export class Board {
       this.setLaser(false);
     }
     this.host.pinTool?.setOn(next);
-    if (!next) this.showPinPreview(null);
+    if (!next) { this.showPinPreview(null); this.showPinCell(null); }
     if (this.audience === 'gm') this.toolbar?.refresh();
     this.wake();
   }
@@ -5475,6 +5478,17 @@ export class Board {
     }
     this.pinPreview.piece.moveTo(preview.x, preview.y);
     if (this.lastPose) { this.pinPreview.piece.standOn(this.standAt(this.pinPreview.piece.ground)); this.pinPreview.piece.pose(this.lastPose); }
+    this.wake();
+  }
+
+  /** Lights up the cell the pin tool would put its pin in, lying on the ground under it (null: none). */
+  showPinCell(cell: PinCell | null): void {
+    if (this.pinCell) { disposePinCell(this.pinCell); this.pinCell = null; }
+    const map = this.map;
+    if (cell && map) {
+      this.pinCell = pinCellMesh(cell, (x, y) => this.standAt({ at: { x, y } }), accent(this.container), map.grid.size / 4);
+      this.scene.add(this.pinCell);
+    }
     this.wake();
   }
 

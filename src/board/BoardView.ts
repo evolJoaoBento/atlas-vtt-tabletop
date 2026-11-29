@@ -2200,6 +2200,7 @@ export class BoardView extends ItemView {
       gmView: () => this.board?.sessionView !== true,
       board: () => this.board,
       hotkey: () => { const key = new AtlasBridge(this.app).hotkey('pin'); return key ? formatHotkey(key) : null; },
+      level: () => this.map?.level ?? null,
     });
     return this.pinTool;
   }

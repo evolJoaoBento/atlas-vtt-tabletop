@@ -7,8 +7,9 @@
  * (`pinPlacing.ts`). Atlas's pin menu (open, edit, preview, who may read it, its name, a copy, delete) is Atlas's too.
  *
  * The tool reads its map's store. It is handed a view of the store of the Atlas view that holds the map in which the
- * tool in use is the board's (the 2D map keeps its own) and the GM view is the board's (session view shows the
- * players' look), so taking up the tool here does not change Atlas's map, and the reverse.
+ * tool in use is the board's (the 2D map keeps its own), the GM view is the board's (session view shows the
+ * players' look) and the level shown is the board's, so taking up the tool here does not change Atlas's map, and the
+ * reverse, and a pin placed on the board is on the level the board shows.
  */
 import type { App } from 'obsidian';
 import type { StoreApi } from 'zustand';
@@ -17,17 +18,27 @@ import { EventEmitter } from '../atlasPort/app/utils/typedEmitter';
 import { pinActions } from '../atlasPort/app/selection/pinActionList';
 import { isPinLabelKind, nextPinLabel } from '../atlasPort/app/tools/pinLabels';
 import { levelObjects } from '../atlasPort/app/levels/levelObjects';
+import { hasLevels, resolveLevel, viewedLevelId, type LevelView } from '../atlasPort/app/levels/sceneLevels';
+import { hexVertices, type Point } from '../atlasPort/app/grid/hexGeometry';
+import { hexLayoutOfGrid } from '../atlasPort/app/grid/hexLinks';
+import { squareCellCentre, squareGridOf } from '../atlasPort/app/grid/squareLattice';
+import { toolSwitch } from '../atlasPort/app/types/toolSwitches';
+import { runHistoryTransaction } from '../atlasPort/app/stores/history';
 import type { MenuEntry } from './atlasMenu';
-import type { BoardPinTool, PinToolBoard } from './pinPlacing';
+import type { BoardPinTool, PinCell, PinCellSwitch, PinToolBoard } from './pinPlacing';
 
 /** One of Atlas's menu rows (its `ContextMenuEntry`), as the pin menu's actions carry them. */
 type ContextMenuEntry = Record<string, unknown>;
 
 /** The part of Atlas's map state the tool and the pin menu read and write; Atlas's own `ViewAtlasState`. */
-type AtlasMapState = Record<string, unknown> & {
+type AtlasMapState = Record<string, unknown> & LevelView & {
   activeTool?: string;
   isGMView?: boolean;
+  grid?: { enabled?: boolean; type: string; size: number; offsetX?: number; offsetY?: number } | null;
   objects?: { pins?: Record<string, PinRecord> };
+  toolSwitches?: Record<string, boolean>;
+  setToolSwitch?(id: string, on: boolean): void;
+  addNotePin?(x: number, y: number, notePath: string, icon?: string, options?: Record<string, unknown>): string;
   patchObject?(kind: 'pins', id: string, patch: Record<string, unknown>): void;
 };
 interface PinRecord { id: string; x: number; y: number; notePath?: string; icon?: string; hex?: boolean }
@@ -42,7 +53,12 @@ export interface AtlasPinToolDeps {
   board(): PinToolBoard | null;
   /** Atlas's key for the tool, as the shortcut help writes it. */
   hotkey(): string | null;
+  /** The level the board shows (null: the scene has none), which may not be the one Atlas's view shows. */
+  level(): string | null;
 }
+
+/** Atlas's highlight stroke, as a share of a cell (`HexLinkRenderer`). */
+const CELL_STROKE = 0.04;
 
 const EMPTY: AtlasMapState = {};
 
@@ -59,8 +75,17 @@ export class AtlasPinTool implements BoardPinTool {
 
   constructor(private readonly deps: AtlasPinToolDeps) {
     const state = (): AtlasMapState => {
-      const real = deps.store()?.getState() ?? EMPTY;
-      return { ...real, activeTool: this.on ? 'note-pin' : 'move', isGMView: deps.gmView() };
+      const store = deps.store();
+      const real = store?.getState() ?? EMPTY;
+      const level = deps.level();
+      const shown = level !== null && hasLevels(real.levels) ? { viewedLevel: level } : {};
+      return {
+        ...real,
+        ...shown,
+        activeTool: this.on ? 'note-pin' : 'move',
+        isGMView: deps.gmView(),
+        ...(store && real.addNotePin && { addNotePin: this.addOnBoardLevel(store) }),
+      };
     };
     this.view = {
       getState: state,
@@ -78,15 +103,60 @@ export class AtlasPinTool implements BoardPinTool {
     this.bus.on('pin-preview-update-icon', (preview: { icon: string }) => { this.icon = preview.icon; this.showAgain(); });
     this.bus.on('pin-preview-show', (preview: { icon: string }) => { this.icon = preview.icon; });
     this.bus.on('pin-preview-hide', () => { this.shown = null; deps.board()?.showPinPreview(null); });
+    this.bus.on('hex-link-preview', (center: Point) => { deps.board()?.showPinCell(this.cellAt(center)); });
+    this.bus.on('hex-link-preview-hide', () => { deps.board()?.showPinCell(null); });
     window.addEventListener('get-viewport-position', this.place, true);
     this.tool = new NotePinTool(this.bus, deps.app, this.view as never);
   }
 
   private shown: { x: number; y: number } | null = null;
 
+  /**
+   * Atlas's `addNotePin` files the pin on the level Atlas's view shows; where the board shows another, the pin goes on
+   * the board's, in the same step of Atlas's undo.
+   */
+  private addOnBoardLevel(store: StoreApi<AtlasMapState>): NonNullable<AtlasMapState['addNotePin']> {
+    return (x, y, notePath, icon, options) => {
+      const real = store.getState();
+      const add = real.addNotePin!;
+      const level = this.deps.level();
+      const wanted = level !== null && hasLevels(real.levels) ? resolveLevel(real.levels, level) : null;
+      if (wanted === null || wanted === viewedLevelId(real)) return add(x, y, notePath, icon, options);
+      return runHistoryTransaction(store, () => {
+        const id = add(x, y, notePath, icon, options);
+        store.getState().patchObject?.('pins', id, { level: wanted });
+        return id;
+      });
+    };
+  }
+
+  /** The cell Atlas lights up around `center` (a hex's or a square's middle), inset by its stroke; null on a map without a grid. */
+  private cellAt(center: Point): PinCell | null {
+    if (!this.deps.gmView()) return null;
+    const grid = this.view.getState().grid;
+    const hex = hexLayoutOfGrid(grid as never);
+    if (hex) {
+      const stroke = hex.size * CELL_STROKE;
+      const inset = 1 - stroke / hex.size;
+      return { stroke, points: hexVertices(hex, center).map((v) => ({ x: center.x + (v.x - center.x) * inset, y: center.y + (v.y - center.y) * inset })) };
+    }
+    const square = squareGridOf(grid as never);
+    if (!square) return null;
+    const middle = squareCellCentre(square, center);
+    const stroke = square.size * CELL_STROKE;
+    const half = (square.size - stroke) / 2;
+    return {
+      stroke,
+      points: [
+        { x: middle.x - half, y: middle.y - half }, { x: middle.x + half, y: middle.y - half },
+        { x: middle.x + half, y: middle.y + half }, { x: middle.x - half, y: middle.y + half },
+      ],
+    };
+  }
+
   private show(x: number, y: number): void {
     this.shown = { x, y };
-    const state = this.deps.store()?.getState();
+    const state = this.deps.store() ? this.view.getState() : null;
     const pins = state?.objects ? (levelObjects(state as never) as { pins?: Record<string, unknown> }).pins ?? {} : {};
     const label = isPinLabelKind(this.icon) ? nextPinLabel(pins as never, this.icon) : null;
     this.deps.board()?.showPinPreview({ x, y, icon: this.icon, label });
@@ -152,6 +222,18 @@ export class AtlasPinTool implements BoardPinTool {
 
 
   hotkey(): string | null { return this.deps.hotkey(); }
+
+  cellSwitch(): PinCellSwitch | null {
+    if (!this.deps.store()) return null;
+    const state = this.view.getState();
+    const hex = hexLayoutOfGrid(state.grid as never) !== null;
+    const unavailable = !hex && squareGridOf(state.grid as never) === null;
+    return { hex, on: toolSwitch(state, 'pinCell'), unavailable };
+  }
+
+  setCellSwitch(on: boolean): void {
+    this.deps.store()?.getState().setToolSwitch?.('pinCell', on);
+  }
 
   /** Atlas's pin menu for the pin, as the board's menu rows: open, edit, preview, who may read it, its name, a copy, delete. */
   menu(id: string, at: { x: number; y: number }): MenuEntry[] {

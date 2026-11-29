@@ -10322,6 +10322,88 @@ feature('pin tool', async ({ page, shot }) => {
   await wait(500);
   const centred = await tool(() => window.boardTest.pinRecord.adds.at(-1));
   check('pin tool: Shift puts the pin in the middle of its square', centred && centred.x === 875 && centred.y === 595, JSON.stringify(centred));
+  // The cell Shift puts the pin in is lit up on the ground under it, as Atlas's map lights it (`hex-link-preview`).
+  const litCell = () => tool(() => {
+    const cell = window.boardTest.board.pinCell;
+    if (!cell) return null;
+    const box = new window.boardTest.Box3().setFromObject(cell);
+    return { meshes: cell.children.length, minX: box.min.x, maxX: box.max.x, minZ: box.min.z, maxZ: box.max.z, y: box.min.y };
+  });
+  await page.mouse.move(square.x, square.y);
+  await page.keyboard.down('Shift');
+  await page.mouse.move(square.x + 2, square.y + 1);
+  await wait(200);
+  const lit = await litCell();
+  await page.keyboard.up('Shift');
+  await page.mouse.move(square.x + 3, square.y + 2);
+  await wait(200);
+  const unlit = await litCell();
+  // The square 840..910 × 560..630, inset by Atlas's stroke (0.04 of a cell) and widened by half of it again.
+  check('pin tool: while Shift is held the square the pin goes to is lit up, and only then', lit && lit.meshes === 2 && Math.abs(lit.minX - 840) < 2 && Math.abs(lit.maxX - 910) < 2 && Math.abs(lit.minZ - 560) < 2 && Math.abs(lit.maxZ - 630) < 2 && lit.y >= 0 && unlit === null, JSON.stringify([lit, unlit]));
+  // The chevron beside the tool opens Atlas's pin options: the cell switch a finger has for Shift.
+  const pinChevron = page.locator('.atlas-tabletop-pin-group .atlas-dropdown-trigger');
+  const pinPanel = page.locator('.atlas-tabletop-pin-options');
+  const cellToggle = pinPanel.locator('[data-pin-switch="pinCell"]');
+  await pinChevron.click();
+  await wait(150);
+  const menuRow = await tool(() => { const row = document.querySelector('.atlas-tabletop-pin-options .atlas-dropdown-toggle-row'); return row ? { label: row.textContent.trim(), disabled: row.classList.contains('atlas-dropdown-toggle-row--disabled') } : null; });
+  check('pin tool: its chevron opens Atlas\'s pin options with the Snap switch, off', await pinPanel.isVisible() && menuRow?.label === 'Snap' && !menuRow.disabled && (await cellToggle.getAttribute('aria-checked')) === 'false', JSON.stringify(menuRow));
+  await cellToggle.click();
+  await wait(150);
+  const switched = await tool(() => window.boardTest.pinStore.getState().toolSwitches.pinCell);
+  await page.mouse.move(square.x + 1, square.y + 1);
+  await wait(200);
+  const litBySwitch = await litCell();
+  await page.keyboard.down('Shift');
+  await page.mouse.move(square.x + 2, square.y + 2);
+  await wait(200);
+  const unlitByShift = await litCell();
+  await page.keyboard.up('Shift');
+  check('pin tool: the switch is Atlas\'s (pinCell): on, a pin goes to its cell without Shift, and Shift turns it around', switched === true && (await cellToggle.getAttribute('aria-checked')) === 'true' && litBySwitch !== null && unlitByShift === null, JSON.stringify([switched, litBySwitch, unlitByShift]));
+  await cellToggle.click();
+  await wait(100);
+  const offAgain = await tool(() => window.boardTest.pinStore.getState().toolSwitches.pinCell);
+  // On a hex grid it links the hex; on a map without a grid it stays, disabled.
+  await tool(() => { const { pinStore } = window.boardTest; pinStore.setState({ grid: { ...pinStore.getState().grid, type: 'hex-vertical' } }); });
+  await pinChevron.click(); await wait(100); await pinChevron.click(); await wait(100);
+  const hexLabel = await tool(() => document.querySelector('.atlas-tabletop-pin-options .atlas-dropdown-toggle-row')?.textContent.trim());
+  await tool(() => { const { pinStore } = window.boardTest; pinStore.setState({ grid: { ...pinStore.getState().grid, type: 'square', enabled: false } }); });
+  await pinChevron.click(); await wait(100); await pinChevron.click(); await wait(100);
+  const noGrid = await tool(() => { const row = document.querySelector('.atlas-tabletop-pin-options .atlas-dropdown-toggle-row'); return { label: row.textContent.trim(), disabled: row.classList.contains('atlas-dropdown-toggle-row--disabled'), toggle: row.querySelector('[data-pin-switch]').getAttribute('aria-disabled') }; });
+  await cellToggle.click({ force: true });
+  await wait(100);
+  const stillOff = await tool(() => window.boardTest.pinStore.getState().toolSwitches.pinCell);
+  await tool(() => { const { pinStore } = window.boardTest; pinStore.setState({ grid: { ...pinStore.getState().grid, enabled: true } }); });
+  check('pin tool: on a hex grid the switch is Link to hex; without a grid it is disabled and does not turn', offAgain === false && hexLabel === 'Link to hex' && noGrid.label === 'Snap' && noGrid.disabled && noGrid.toggle === 'true' && stillOff === false, JSON.stringify([offAgain, hexLabel, noGrid, stillOff]));
+  await page.keyboard.press('Escape');
+  await wait(100);
+  check('pin tool: Escape closes its options and keeps the tool', !(await pinPanel.isVisible()) && await tool(() => window.boardTest.board.pinToolActive));
+  // A scene with levels: a pin placed on the board is on the level the board shows, where Atlas's view shows another.
+  await tool(() => { const { pinStore, pinLevel } = window.boardTest; pinStore.setState({ levels: [{ id: 'ground' }, { id: 'upper' }], viewedLevel: 'ground' }); pinLevel.board = 'upper'; });
+  const patchesBefore = await tool(() => window.boardTest.pinRecord.patches.length);
+  const upper = await at(950, 680);
+  await page.mouse.move(upper.x, upper.y);
+  await page.mouse.down(); await page.mouse.up();
+  await wait(400);
+  await picker.locator('input').fill('Tavern');
+  await wait(300);
+  await page.keyboard.press('Enter');
+  await wait(500);
+  const levelled = await tool((from) => { const { pinRecord, pinStore } = window.boardTest; const id = Object.keys(pinStore.getState().objects.pins).at(-1); return { patches: pinRecord.patches.slice(from), level: pinStore.getState().objects.pins[id].level, id }; }, patchesBefore);
+  // Where both show the same level, Atlas's own action places it, untouched.
+  await tool(() => { window.boardTest.pinLevel.board = 'ground'; });
+  const same = await at(1010, 680);
+  await page.mouse.move(same.x, same.y);
+  await page.mouse.down(); await page.mouse.up();
+  await wait(400);
+  await picker.locator('input').fill('Tavern');
+  await wait(300);
+  await page.keyboard.press('Enter');
+  await wait(500);
+  const samePatches = await tool((from) => window.boardTest.pinRecord.patches.length - from, patchesBefore);
+  await tool(() => { const { pinStore, pinLevel } = window.boardTest; pinStore.setState({ levels: [], viewedLevel: undefined }); pinLevel.board = null; });
+  const levelWrites = await tool(() => window.boardTest.pinRecord.patches.splice(0));
+  check('pin tool: on a scene with levels the pin is on the level the board shows', levelled.level === 'upper' && levelled.patches.length === 1 && levelled.patches[0].id === levelled.id && samePatches === 1 && levelWrites.length === 1, JSON.stringify([levelled, samePatches]));
   // P, pressed on the board, puts the tool down and takes it up again (Atlas's pin key).
   await tool(() => window.boardTest.board.canvas.focus());
   await page.keyboard.press('p');
