@@ -17,6 +17,7 @@ import type { ResourceDefinition } from './resources';
 import { NO_MOVEMENT_RULES, tokenHeight } from '../../packages/atlas-shared/src/index';
 import { ownSpeed } from './tokenHeight';
 import { NO_FLIP, type BoardLight, type BoardWall, type DoorFlip } from './walls';
+import { readDrawExtra, type DrawExtra } from './drawSurface';
 import { waterFromWire, type WaterSource } from './liquids';
 
 /** Connect's id of the darkness it adds to the fog (`darknessFog.ts`). */
@@ -50,7 +51,14 @@ export interface PlayerSceneLike {
     x: number; y: number; text: string; fontSize: number; fontFamily: string; color: string; backgroundColor: string | null; padding: number;
     borderRadius: number; opacity: number; align: 'left' | 'center' | 'right'; bold: boolean; italic: boolean; rotation: number; scale: number;
   }>;
-  drawings: Record<string, { type: string; order: number; points: Point[]; color: string; width: number; opacity: number; icon: string | null; fill?: 'solid' | 'soft'; holes?: Point[][]; rotation?: number; stack?: number; layer?: 'map' }>;
+  drawings: Record<string, {
+    type: string; order: number; points: Point[]; color: string; width: number; opacity: number; icon: string | null; fill?: 'solid' | 'soft'; holes?: Point[][];
+    rotation?: number; stack?: number; layer?: 'map';
+    /** Atlas 0.19's dashes and arrowheads. */
+    dash?: 'dashed' | 'dotted'; ends?: 'end' | 'both';
+    /** Painted on an upright face on the GM's board: each point's height and the face's normal (`drawSurface.ts`). */
+    wall?: { heights: number[]; normal: Point };
+  }>;
   initiative: { round: number; active: boolean; entries: Array<{ id: string; tokenId: string; initiative: number; isActive: boolean; sitsOut?: true }>; sides?: { first: string; active?: string } } | null;
   measurement: { snapToGrid: boolean; snapGrid?: { type: 'square' | 'hex-horizontal' | 'hex-vertical'; size: number; offsetX: number; offsetY: number } | null };
   pins?: Array<{ id: string; x: number; y: number; label: string | null; title: string | null; icon?: string; name?: string }>;
@@ -262,10 +270,13 @@ export function boardFromScene(scene: PlayerSceneLike, given: BoardExtras | null
       id, points: drawing.points.map((point) => ({ ...point })), color: drawing.color, width: drawing.width, opacity: drawing.opacity,
       closed: drawing.fill !== undefined, fill: drawing.fill ?? null, holes: (drawing.holes ?? []).map((ring) => ring.map((point) => ({ ...point }))), hidden: false,
       rank: rankOf.get(id) ?? 0, layer: drawing.layer === 'map' ? 'map' as const : 'above' as const,
+      ...(drawing.dash && { dash: drawing.dash }),
+      ...(drawing.ends && { ends: drawing.ends }),
+      ...(wallOf(drawing) && { wall: wallOf(drawing) }),
     }));
   const icons: BoardIcon[] = drawings
     .filter(([, drawing]) => drawing.type === 'icon' && drawing.icon !== null && drawing.points[0])
-    .map(([id, drawing]) => ({ id, icon: drawing.icon!, x: drawing.points[0].x, y: drawing.points[0].y, color: drawing.color, size: drawing.width, opacity: drawing.opacity, rotation: drawing.rotation ?? 0, hidden: false, rank: rankOf.get(id) ?? 0 }));
+    .map(([id, drawing]) => ({ id, icon: drawing.icon!, x: drawing.points[0].x, y: drawing.points[0].y, color: drawing.color, size: drawing.width, opacity: drawing.opacity, rotation: drawing.rotation ?? 0, hidden: false, rank: rankOf.get(id) ?? 0, ...(wallOf(drawing) && { wall: wallOf(drawing) }) }));
   const texts: BoardText[] = Object.entries(scene.texts).map(([id, text], rank) => ({
     id, x: text.x, y: text.y, text: text.text, fontSize: text.fontSize, fontFamily: text.fontFamily, color: text.color,
     backgroundColor: text.backgroundColor, padding: text.padding, borderRadius: text.borderRadius, opacity: text.opacity,
@@ -360,4 +371,9 @@ function areaFromWire(area: readonly number[] | undefined): { area?: Array<{ x: 
   const out: Array<{ x: number; y: number }> = [];
   for (let k = 0; k < area.length; k += 2) out.push({ x: area[k]!, y: area[k + 1]! });
   return { area: out };
+}
+
+/** A drawing's face on the board as Connect sends it: as `readDrawExtra` reads a record's, its heights one for each point. */
+function wallOf(drawing: { points: Point[]; wall?: { heights: number[]; normal: Point } }): DrawExtra | null {
+  return drawing.wall ? readDrawExtra({ points: drawing.points, tabletop: drawing.wall }) : null;
 }

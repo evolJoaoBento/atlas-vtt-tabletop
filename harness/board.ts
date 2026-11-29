@@ -33,6 +33,10 @@ import type { BoardSession } from '../src/connectContract';
 import { insideFog } from '../src/board/playerView';
 import { AtlasMenu } from '../src/board/atlasMenu';
 import { AtlasPinTool } from '../src/board/pinTool';
+import { BoardDrawTool } from '../src/board/drawTool';
+import { BoardDrawBars } from '../src/board/drawToolBar';
+import { createAnnotationsActions } from '../src/atlasPort/app/stores/annotationsSlice';
+import { DEFAULT_DRAW_TOOL } from '../src/atlasPort/app/annotations/annotationTypes';
 import { createStore } from 'zustand/vanilla';
 import { tokenMenuEntries } from '../src/board/tokenMenu';
 import { conditionChange, conditionStep, resetChange } from '../src/board/tokenEdits';
@@ -697,7 +701,7 @@ async function main(): Promise<void> {
     deleteMeasure: (id) => { measureEdit.log.push(`delete ${id}`); editKept((list) => list.filter((entry) => entry.id !== id), 'measure removed'); },
     measureHotkeys: () => ({ measure: 'M', measureKeep: 'K', gmView: 'Shift + D', diceTray: 'R', diceLog: 'Enter' }),
     // Atlas's map shortcuts as the shell routes them (src/board/boardAtlasTools.ts): the GM view key, which is Shift + D here.
-    atlasKey: (event) => { const action = boardHotkeyAction(event, (id) => DEFAULT_MAP_HOTKEYS[id] ?? null); return action === 'gmView' ? board.toggleGmView() : action === 'peek' ? board.peek(true, event.key.toLowerCase()) : action === 'measure' ? board.measureKey(event) : action === 'delete' ? board.deleteSelection() : action === 'pin' ? board.togglePinTool() : false; },
+    atlasKey: (event) => { const action = boardHotkeyAction(event, (id) => DEFAULT_MAP_HOTKEYS[id] ?? null); return action === 'gmView' ? board.toggleGmView() : action === 'peek' ? board.peek(true, event.key.toLowerCase()) : action === 'measure' ? board.measureKey(event) : action === 'delete' ? board.deleteSelection() : action === 'pin' ? board.togglePinTool() : action === 'draw' ? board.toggleDrawTool() : action === 'erase' ? board.drawEraser() : action === 'brushSmaller' ? board.stepDrawSize(-1) : action === 'brushLarger' ? board.stepDrawSize(1) : false; },
     gmView: () => gmViewSwitch.on,
     coarsePointer: () => pointer.coarse,
     setGmView: (on) => { if (gmViewSwitch.on === null) return false; gmViewSwitch.on = on; gmViewSwitch.sets.push(on); board.gmViewChanged(); return true; },
@@ -804,10 +808,28 @@ async function main(): Promise<void> {
   const showPins = (pins: Record<string, { id: string; x: number; y: number; notePath: string; icon?: string; label?: string; hex?: boolean }>): void => {
     void board.load({ ...board.map, pins: Object.values(pins).map((pin) => ({ id: pin.id, x: pin.x, y: pin.y, notePath: pin.notePath, icon: pin.icon ?? 'pin', label: pin.label ?? null, hex: pin.hex === true })) });
   };
+  // The drawings the store holds, shown on the board as the Atlas view's map file would give them (`readMap`).
+  const showDrawings = (objects: { drawings?: object; texts?: object }): void => {
+    const read = readMap('map.atlasmap', JSON.stringify({ state: { objects: { tokens: {}, pins: {}, drawings: objects.drawings ?? {}, texts: objects.texts ?? {} } } }));
+    void board.load({ ...board.map, inks: read.inks, icons: read.icons, texts: read.texts });
+  };
+  const drawRecord = { adds: 0, replaces: 0, writes: 0 };
   const pinStore = createStore<Record<string, unknown>>()((set, get) => ({
+    // Atlas's own drawing actions (its annotations slice), over a draft as Atlas's immer store hands it.
+    ...createAnnotationsActions((fn) => {
+      const state = get() as { objects: object; selectedIds?: string[]; levels?: unknown; viewedLevel?: unknown };
+      const draft = { objects: structuredClone(state.objects), selectedIds: [...(state.selectedIds ?? [])], levels: state.levels, viewedLevel: state.viewedLevel };
+      fn(draft as never);
+      drawRecord.writes += 1;
+      set({ objects: draft.objects, selectedIds: draft.selectedIds });
+    }, () => get() as never),
+    drawTool: { ...DEFAULT_DRAW_TOOL },
+    setDrawTool: (changes: Record<string, unknown>) => set({ drawTool: { ...(get().drawTool as object), ...changes } }),
+    selectedIds: [],
+    setSelection: (ids: string[]) => set({ selectedIds: ids }),
     mapPath: 'map.atlasmap', mapLoaded: true, isGMView: true, activeTool: 'move', levels: [], toolSwitches: {},
     grid: { enabled: true, visible: true, type: 'square', size: 70, offsetX: 0, offsetY: 0 },
-    objects: { pins: Object.fromEntries(map.pins.map((pin) => [pin.id, { id: pin.id, kind: 'pin', x: pin.x, y: pin.y, notePath: pin.notePath, icon: pin.icon, ...(pin.label && { label: pin.label }) }])) },
+    objects: { drawings: {}, texts: {}, pins: Object.fromEntries(map.pins.map((pin) => [pin.id, { id: pin.id, kind: 'pin', x: pin.x, y: pin.y, notePath: pin.notePath, icon: pin.icon, ...(pin.label && { label: pin.label }) }])) },
     addNotePin: (x: number, y: number, notePath: string, icon?: string, options: { hex?: boolean } = {}) => {
       const id = `pin-${Object.keys((get().objects as { pins: object }).pins).length + 1}`;
       pinRecord.adds.push({ x, y, notePath, icon, ...options });
@@ -825,8 +847,10 @@ async function main(): Promise<void> {
     },
     removeObjects: (ids: string[]) => {
       pinRecord.removed.push(...ids);
-      const pins = Object.fromEntries(Object.entries((get().objects as { pins: Record<string, never> }).pins).filter(([id]) => !ids.includes(id)));
-      set({ objects: { ...(get().objects as object), pins } });
+      const objects = get().objects as { pins: Record<string, never>; drawings: Record<string, never>; texts: Record<string, never> };
+      const without = (record: Record<string, never>): Record<string, never> => Object.fromEntries(Object.entries(record).filter(([id]) => !ids.includes(id)));
+      const pins = without(objects.pins);
+      set({ objects: { ...objects, pins, drawings: without(objects.drawings ?? {}), texts: without(objects.texts ?? {}) } });
       showPins(pins);
     },
     duplicateMapObjects: () => {},
@@ -846,6 +870,23 @@ async function main(): Promise<void> {
     level: () => pinLevel.board,
   });
   host.pinTool = pinTool;
+  // Atlas's Draw tool (copied, `drawTool.ts`) over the same store: Atlas's drawing actions write the drawings, and the
+  // board's map shows them.
+  const drawTool = new BoardDrawTool({
+    store: () => pinStore as never,
+    gmView: () => pinBoard?.sessionView !== true,
+    board: () => pinBoard,
+    level: () => pinLevel.board,
+    changed: () => pinBoard?.refreshToolbar(),
+  });
+  host.drawTool = drawTool;
+  host.drawBars = (slot) => { new BoardDrawBars(slot, pinApp as never, drawTool); };
+  host.drawHotkey = () => 'B';
+  pinStore.subscribe((state, previous) => {
+    const now = state.objects as { drawings?: object; texts?: object };
+    const before = previous.objects as { drawings?: object; texts?: object };
+    if (now.drawings !== before.drawings || now.texts !== before.texts) showDrawings(now);
+  });
   host.pinMenu = (id, event) => {
     menu?.close();
     menu = new AtlasMenu(document, () => pinTool.menu(id, { x: event.clientX, y: event.clientY }), { x: event.clientX, y: event.clientY }, (element, name) => { element.dataset.icon = name; }, () => { menu = null; });
@@ -1351,7 +1392,7 @@ async function main(): Promise<void> {
     await editor.open(folder);
     return editor;
   };
-  Object.assign(window, { boardTest: { initiativeRules: rules.initiative, trackerSettings, bannerSwitch, announce, gmViewSwitch, pointer, hotkeyHelp, backgrounds, backgroundFiles, backgroundsReady, backgroundKit: { DEFAULT_BACKGROUND, emptyLayers, TERRAINS, backgroundFrame }, openBackgroundEditor, closeBackgroundEditor, backgroundEditor: null, studio: cutsceneHarness, api: { cutscene: channel },Board, FreeCamera, fog: { offers: fogOffers, state: fogState, record: () => fogRecord, reset: () => setFog({}) }, host, sounds, SoundEngine, CustomSounds, CATALOG, loadSound, DEFAULT_SOUND_SETTINGS, controlled, mountSoundControl, webSound, materialDrag, setHeroBase: (base: 'none' | 'round' | 'square') => { heroBase = base; board.refresh(); }, readMap, renderBoardCard, images, boardDice, savedState, savedTour, savedSettings, savedListeners, atlasBus, atlasListeners, otherAtlas, useAtlasView, atlasRolls, diceWarnings, setHosting: (on: boolean) => { hosting = on; board.refreshToolbar(); }, setSpellNotes, setLiquids, liquids: () => liquids, spellReaches: (spell: Spell, x: number, h: number, y: number) => { const shown = (board as unknown as { map: BoardMap; mapSize: { width: number; height: number } | null }); return spellReaches(spell, new THREE.Vector3(x, h, y), shown.map.walls, { size: shown.mapSize, cell: shown.map.grid.size }); }, keptMeasures: () => keptMeasures, measureEdit, setKeptMeasures: (list: BoardMeasure[]) => { keptMeasures = list; syncKeptMeasures(); }, clearKeptMeasures: () => { keptMeasures = []; syncKeptMeasures(); }, measureTool: () => measureTool, pinTool, pinStore, pinRecord, pinNotes, pinLevel, handoutUrl: images['green.png'], board, history, map, record, snapping, panel, rules, doorProps, doorFlips, wallHeights, windowSpans, wallWidthsKept, modes, props, shapes, groundState, stored, project, hero, QUALITY, Raycaster: THREE.Raycaster, Vector3: THREE.Vector3, Box3: THREE.Box3, Matrix4: THREE.Matrix4, Quaternion: THREE.Quaternion, insideFog, dice, loot, lootSaves, lootFiles, assets, noAtlasAssets, assetErrors, hostBar, mapName, HOST_BAR_LABELS, spawned, openedMaps, palette, paletteCalls, paletteAtlas: { calls: paletteAtlasCalls, state: () => paletteAtlasState, settings: paletteSettingsState }, chooseAction, ready: true } });
+  Object.assign(window, { boardTest: { initiativeRules: rules.initiative, trackerSettings, bannerSwitch, announce, gmViewSwitch, pointer, hotkeyHelp, backgrounds, backgroundFiles, backgroundsReady, backgroundKit: { DEFAULT_BACKGROUND, emptyLayers, TERRAINS, backgroundFrame }, openBackgroundEditor, closeBackgroundEditor, backgroundEditor: null, studio: cutsceneHarness, api: { cutscene: channel },Board, FreeCamera, fog: { offers: fogOffers, state: fogState, record: () => fogRecord, reset: () => setFog({}) }, host, sounds, SoundEngine, CustomSounds, CATALOG, loadSound, DEFAULT_SOUND_SETTINGS, controlled, mountSoundControl, webSound, materialDrag, setHeroBase: (base: 'none' | 'round' | 'square') => { heroBase = base; board.refresh(); }, readMap, renderBoardCard, images, boardDice, savedState, savedTour, savedSettings, savedListeners, atlasBus, atlasListeners, otherAtlas, useAtlasView, atlasRolls, diceWarnings, setHosting: (on: boolean) => { hosting = on; board.refreshToolbar(); }, setSpellNotes, setLiquids, liquids: () => liquids, spellReaches: (spell: Spell, x: number, h: number, y: number) => { const shown = (board as unknown as { map: BoardMap; mapSize: { width: number; height: number } | null }); return spellReaches(spell, new THREE.Vector3(x, h, y), shown.map.walls, { size: shown.mapSize, cell: shown.map.grid.size }); }, keptMeasures: () => keptMeasures, measureEdit, setKeptMeasures: (list: BoardMeasure[]) => { keptMeasures = list; syncKeptMeasures(); }, clearKeptMeasures: () => { keptMeasures = []; syncKeptMeasures(); }, measureTool: () => measureTool, pinTool, pinStore, pinRecord, pinNotes, pinLevel, drawTool, drawRecord, handoutUrl: images['green.png'], board, history, map, record, snapping, panel, rules, doorProps, doorFlips, wallHeights, windowSpans, wallWidthsKept, modes, props, shapes, groundState, stored, project, hero, QUALITY, Raycaster: THREE.Raycaster, Vector3: THREE.Vector3, Box3: THREE.Box3, Matrix4: THREE.Matrix4, Quaternion: THREE.Quaternion, insideFog, dice, loot, lootSaves, lootFiles, assets, noAtlasAssets, assetErrors, hostBar, mapName, HOST_BAR_LABELS, spawned, openedMaps, palette, paletteCalls, paletteAtlas: { calls: paletteAtlasCalls, state: () => paletteAtlasState, settings: paletteSettingsState }, chooseAction, ready: true } });
 }
 
 main().catch((error: unknown) => { (window as unknown as { boardError: string }).boardError = String(error); console.error(error); });

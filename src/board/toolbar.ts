@@ -1555,7 +1555,7 @@ export class BoardToolbar {
     // The group's face is always the tool in use, as Atlas's is while one of its tools is.
     setSvg(this.laserButton, laser ? LASER_SVG : HAND_SVG);
     // One tool in use at a time, as on Atlas's toolbar: the group is lit unless the Measure tool is.
-    this.laserButton.classList.toggle('is-active', this.actions.measureOn?.() !== true && !this.actions.waterTool?.() && !this.actions.painting?.() && this.actions.fog?.state().on !== true);
+    this.laserButton.classList.toggle('is-active', this.actions.measureOn?.() !== true && !this.actions.waterTool?.() && !this.actions.painting?.() && this.actions.fog?.state().on !== true && this.actions.pin?.on() !== true && this.actions.draw?.on() !== true);
     this.laserButton.setAttribute('aria-label', laser ? 'Laser Pointer' : 'Move/Select');
     this.setTip(this.laserButton, { label: laser ? 'Laser Pointer' : 'Move/Select', shortcut: MOVE_KEY });
     for (const [entry, chosen] of [[this.moveItem, !laser], [this.laserItem, laser]] as const) {

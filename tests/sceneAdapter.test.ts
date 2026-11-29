@@ -147,3 +147,16 @@ test("a player's board draws Atlas 0.16's fills with their holes, a line of no w
   assert.deepEqual(map.inks.map((ink) => [ink.id, ink.closed, ink.fill, ink.holes.length, ink.width]), [['box', true, 'solid', 1, 0], ['soft', true, 'soft', 0, 4]]);
   assert.deepEqual(map.icons.map((icon) => [icon.id, icon.icon, icon.rotation]), [['mark', 'pin', 90]]);
 });
+
+test("a player's board stands a drawing the GM painted on a wall in it, and draws dashes and arrowheads", () => {
+  const up = [{ x: 10, y: 50 }, { x: 10, y: 50 }];
+  const { map } = boardFromScene(scene({ drawings: {
+    spray: { type: 'pen', order: 1, points: up, color: '#ff0000', width: 4, opacity: 1, icon: null, dash: 'dashed', ends: 'end', wall: { heights: [5, 40], normal: { x: 0, y: 1 } } },
+    odd: { type: 'pen', order: 2, points: up, color: '#ff0000', width: 4, opacity: 1, icon: null, wall: { heights: [5], normal: { x: 0, y: 1 } } },
+    sign: { type: 'icon', order: 3, points: [{ x: 5, y: 50 }], color: '#ffffff', width: 70, opacity: 1, icon: 'skull', wall: { heights: [30], normal: { x: 0, y: 1 } } },
+  } }), null);
+  const spray = map.inks.find((ink) => ink.id === 'spray')!;
+  assert.deepEqual([spray.dash, spray.ends, spray.wall], ['dashed', 'end', { heights: [5, 40], normal: { x: 0, y: 1 } }]);
+  assert.equal(map.inks.find((ink) => ink.id === 'odd')!.wall, undefined, 'heights that do not fit its points: on the ground');
+  assert.deepEqual(map.icons[0]!.wall, { heights: [30], normal: { x: 0, y: 1 } });
+});

@@ -307,6 +307,8 @@ export const NEWER_ENTRIES = [
   'annotations/strokeLook.ts',
   'pixi/annotations/drawToolState.ts',
   'annotations/annotationStack.ts',
+  // Atlas's own drawing actions (the store's annotations slice), which the harness's stand-in store runs.
+  'stores/annotationsSlice.ts',
   // Atlas 0.19: dice sets that offer advantage only where they have a rule for it (a Plain d20 for a collection without a system).
   'gameSystems/builtInDiceSets.ts',
   'gameSystems/diceSetResolution.ts',

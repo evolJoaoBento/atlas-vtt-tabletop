@@ -269,6 +269,8 @@ export class BoardDrawTool {
     const at = this.pointer(clientX, clientY, screen, keys, surface);
     if (!at) { this.surface = null; return true; }
     if (sweeps(mode)) this.beginSweep();
+    // A pen stroke may go on over several surfaces, a drawing each: all of it is one undo step, as Atlas's stroke is.
+    if (mode === 'pen') this.beginStroke();
     this.apply(this.gesture.begin(mode, at));
     return true;
   }
@@ -301,7 +303,7 @@ export class BoardDrawTool {
 
   /** The button came up. */
   up(clientX: number, clientY: number, screen: Point, keys: DrawKeys): void {
-    if (!this.gesture.active || !this.surface) { this.endSweep(); return; }
+    if (!this.gesture.active || !this.surface) { this.endSweep(); this.endStroke(); return; }
     const at = this.pointer(clientX, clientY, screen, keys, this.surface);
     if (at) this.apply(this.gesture.release(at));
     else this.apply(this.gesture.stop());
@@ -329,6 +331,7 @@ export class BoardDrawTool {
   stop(): void {
     if (this.gesture.active) this.apply(this.gesture.stop());
     this.endSweep();
+    this.endStroke();
     this.cells = null;
     this.surface = null;
     this.deps.board()?.showDrawing([]);
@@ -378,12 +381,14 @@ export class BoardDrawTool {
       case 'cancel':
         board?.showDrawing([]);
         this.endSweep();
+        this.endStroke();
         this.surface = null;
         return;
       case 'finish':
         if (this.cells) this.finishCells();
         else if (result.made && this.surface) this.write(result.made, this.surface, false);
         this.endSweep();
+        this.endStroke();
         this.surface = null;
         this.penIds = [];
         board?.showDrawing([]);
@@ -484,6 +489,23 @@ export class BoardDrawTool {
   }
 
   // ── The eraser and the Cells mode ──────────────────────────────────────────
+
+  /** A pen stroke's undo step is open while it goes on. */
+  private stroking = false;
+
+  private beginStroke(): void {
+    const store = this.deps.store();
+    if (!store || this.stroking) return;
+    this.stroking = true;
+    beginHistoryTransaction(store as never);
+  }
+
+  private endStroke(): void {
+    if (!this.stroking) return;
+    this.stroking = false;
+    const store = this.deps.store();
+    if (store) endHistoryTransaction(store as never);
+  }
 
   private beginSweep(): void {
     const store = this.deps.store();
