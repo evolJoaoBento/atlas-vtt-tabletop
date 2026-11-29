@@ -19,6 +19,7 @@ import { FogPreview } from './fogPreview';
 import { CellsGesture, LassoGesture, PolygonGesture, RectangleGesture, RoomGesture, shapePolygons } from './fogShapes';
 import { FogSnapping } from './fogSnapping';
 import type { FogWall } from './fogWalls';
+import { evenFrame, isFrame, type PixelFrame } from './pixelFrame';
 
 export type { FogShape, FogToolId } from '../atlasPort/fogToolChoices';
 export type { FogGesture, FogKeys, FogMarks, FogOperationInput, FogPoint, FogPreviewSpec, FogShapeInput } from './fogGesture';
@@ -83,9 +84,11 @@ export interface FogToolDeps {
   boardPoint(clientX: number, clientY: number): FogPoint | null;
   /** How many map pixels one screen pixel is at `at` (the camera's distance and field of view). */
   unitsPerPixel(at: FogPoint): number;
+  /** How a screen pixel lies on the ground at `at` (its map step right and down); null where the board cannot tell (off screen). */
+  pixelFrame?(at: FogPoint): PixelFrame | null;
   /** A key of the fog the board draws now (it changes when the fog does): a committed stroke's preview stays until it does. */
   fogKey(): string;
-  /** The map's size in map pixels once known. */
+  /** The board's size in map pixels once drawn (a stand-in size where the map's own is not known); null before. */
   mapSize(): { width: number; height: number } | null;
   /** Hands the finished shapes to the host (the tool has set `isErasing`). */
   commit(operations: FogOperationInput[]): void;
@@ -148,7 +151,7 @@ export class FogTool {
     const snapping = new FogSnapping({
       grid: () => { const grid = deps.grid(); return grid && grid.snap && grid.size > 0 ? grid : null; },
       walls: () => deps.walls(),
-      reach: (at, px) => px * deps.unitsPerPixel(at),
+      frame: (at) => this.frameAt(at),
       guide: (mark) => { this.marks.setGuide(mark, this.pixel()); deps.wake(); },
     });
     this.env = {
@@ -157,7 +160,7 @@ export class FogTool {
       walls: () => deps.walls(),
       mapRect: () => deps.mapRect(),
       cellSize: () => deps.grid()?.size ?? 0,
-      reach: (at, px) => px * deps.unitsPerPixel(at),
+      frame: (at) => this.frameAt(at),
       notice: (text) => deps.notice(text),
     };
   }
@@ -456,12 +459,18 @@ export class FogTool {
     this.preview.clear();
   }
 
-  /** Map units per screen pixel where the pointer is (else at the middle of the map). */
-  private pixel(): number {
+  /** How a screen pixel lies on the ground where the pointer is (else at the middle of the map): the marks are drawn through it. */
+  private pixel(): PixelFrame {
     const size = this.deps.mapSize();
-    const at = this.pointerAt ?? (size ? { x: size.width / 2, y: size.height / 2 } : { x: 0, y: 0 });
+    return this.frameAt(this.pointerAt ?? (size ? { x: size.width / 2, y: size.height / 2 } : { x: 0, y: 0 }));
+  }
+
+  /** How a screen pixel lies on the ground at `at`: the board's, else a pixel of the camera's scale every way. */
+  private frameAt(at: FogPoint): PixelFrame {
+    const frame = this.deps.pixelFrame?.(at);
+    if (isFrame(frame)) return frame;
     const px = this.deps.unitsPerPixel(at);
-    return px > 0 && Number.isFinite(px) ? px : 1;
+    return evenFrame(px > 0 && Number.isFinite(px) ? px : 1);
   }
 
   /** Shows the lines of the shape under way, or of the one a resting pointer is over. */

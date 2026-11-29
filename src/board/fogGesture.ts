@@ -4,6 +4,7 @@
  */
 import type { FogWall } from './fogWalls';
 import type { FogSnapping } from './fogSnapping';
+import type { PixelFrame } from './pixelFrame';
 
 export interface FogPoint {
   x: number;
@@ -56,8 +57,8 @@ export interface FogEnv {
   mapRect(): { x: number; y: number; width: number; height: number } | null;
   /** The grid cell's width in map pixels. */
   cellSize(): number;
-  /** Map pixels that are `px` screen pixels at `at`. */
-  reach(at: FogPoint, px: number): number;
+  /** How a screen pixel lies on the ground at `at`: reaches are measured on screen through it. */
+  frame(at: FogPoint): PixelFrame;
   notice(text: string): void;
 }
 

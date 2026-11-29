@@ -9955,6 +9955,18 @@ feature('fog brush', async ({ page, shot }) => {
   await wait(600);
   check('fog brush: a write Atlas refused leaves no preview and no fog', await page.evaluate(() => Object.keys(window.boardTest.fog.record()).length === 2 && window.boardTest.board.scene.getObjectByName('fog-preview')?.visible !== true));
   await page.evaluate(() => { window.boardTest.fog.state.fail = false; });
+  // A map whose image size is not known (an image that could not be read, or none) is drawn at a stand-in size: the brush
+  // still paints there, as Atlas's needs no map size.
+  await page.evaluate(async () => { const { board } = window.boardTest; await board.load({ ...board.map, background: 'unreadable.png' }); board.camera.snap(); board.toolbarActions().fog.start(); board.wake(true); });
+  await wait(400);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 60, y + 5, { steps: 4 });
+  await page.mouse.up();
+  await wait(600);
+  const unsized = await page.evaluate(() => ({ known: window.boardTest.board.mapSizeKnown, size: window.boardTest.board.mapSize, ops: Object.values(window.boardTest.fog.record()).map((op) => op.type) }));
+  check('fog brush: on a map of unknown size a drag still paints', !unsized.known && unsized.size?.width === 2000 && unsized.ops.length === 3 && unsized.ops[2] === 'brush', JSON.stringify(unsized));
+  await page.evaluate(async () => { const { board } = window.boardTest; await board.load({ ...board.map, background: 'bg.png' }); });
 });
 
 feature('fog shapes', async ({ page, shot }) => {
@@ -10202,6 +10214,22 @@ feature('fog shapes', async ({ page, shot }) => {
   await tool(() => { const { board } = window.boardTest; board.map.walls = []; board.refreshToolbar(); });
   const disabled = await page.evaluate(() => document.querySelector('.atlas-tabletop-fog-bars [data-fog-shape="room"]')?.getAttribute('aria-disabled'));
   check('fog shapes: Room is disabled without walls', disabled === 'true', String(disabled));
+  // On a low camera a pixel down the screen covers more of the map than one across: the polygon still closes on its first
+  // corner within 10 screen pixels below it, as beside it.
+  // The tokens stand up tall at that pitch and would take the press: they are put away for it.
+  await tool(async () => { const { board, fog } = window.boardTest; fog.reset(); window.fogTokens = board.map.tokens; await board.load({ ...board.map, tokens: [] }); board.map.grid.snap = false; window.fogPose = JSON.parse(JSON.stringify(board.camera.goal)); board.camera.goal.pitch = 0.45; board.camera.snap(); board.wake(true); });
+  await wait(300);
+  await select('polygon');
+  const lowCorners = [[bx - 150, by - 100], [bx + 150, by - 100], [bx + 150, by + 100]];
+  for (const [x, y] of lowCorners) await click(x, y);
+  const first = await at(...lowCorners[0]);
+  const deep = await tool(([x, y]) => { const { board } = window.boardTest; const a = board.boardPoint(x, y); const b = board.boardPoint(x, y + 1); const c = board.boardPoint(x + 1, y); return { pitch: board.camera.pose.pitch, deep: Math.hypot(b.x - a.x, b.y - a.y), across: Math.hypot(c.x - a.x, c.y - a.y) }; }, [first.x, first.y]);
+  await page.mouse.move(first.x, first.y + 7);
+  await page.mouse.down(); await page.mouse.up();
+  await wait(300);
+  const low = await ops();
+  check('fog shapes: on a low camera a click 7 screen pixels below the first corner closes the polygon', deep.deep > deep.across * 1.5 && low.length === 1 && low[0].points.length === 3 && !(await tool(() => window.boardTest.board.fogTool.drawing)), JSON.stringify([deep, low.length, low[0]?.points?.length]));
+  await tool(async () => { const { board } = window.boardTest; Object.assign(board.camera.goal, window.fogPose); board.camera.snap(); await board.load({ ...board.map, tokens: window.fogTokens }); board.wake(true); });
   await tool(() => { window.boardTest.board.toolbarActions().fog.setShape('brush'); window.boardTest.fog.reset(); });
 });
 

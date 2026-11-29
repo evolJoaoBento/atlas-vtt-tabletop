@@ -74,6 +74,7 @@ import { fogWalls } from './fogWalls';
 import { fogMenuAt, fogMenuEntries } from './fogMenu';
 import type { MenuEntry } from './atlasMenu';
 import { FogTool, type FogBarActions, type FogHost, type FogOperationInput, type FogSwitchId } from './fogTool';
+import type { PixelFrame } from './pixelFrame';
 import { at as atlasText } from '../atlasPort/atlasText';
 import { LaserBeam } from './laserBeam';
 import { LaserTrail, beamWidth, smoothBeam, type LaserSettings } from './laser';
@@ -1051,7 +1052,10 @@ export class Board {
         canvas: () => this.container.ownerDocument.createElement('canvas'),
         boardPoint: (x, y) => this.boardPoint(x, y),
         unitsPerPixel: (at) => this.unitsPerPixel(at),
-        mapSize: () => (this.mapSizeKnown ? this.mapSize : null),
+        pixelFrame: (at) => this.pixelFrame(at),
+        // The board as drawn, a stand-in size too (an image that could not be read, or none): Atlas paints fog with no map size.
+        // Only the rooms and the whole-map actions need the map's own (`fogMapRect`).
+        mapSize: () => this.mapSize,
         commit: (operations) => this.commitFog(operations),
         fogKey: () => (this.map?.fog ?? []).map((operation) => operation.id).join(','),
         changed: () => this.toolbar?.refresh(),
@@ -3032,6 +3036,26 @@ export class Board {
   private unitsPerPixel(at: { x: number; y: number }): number {
     const distance = this.view.position.distanceTo(new THREE.Vector3(at.x, 0, at.y));
     return (2 * distance * Math.tan(THREE.MathUtils.degToRad(this.view.fov) / 2)) / Math.max(1, this.canvas.clientHeight);
+  }
+
+  /**
+   * How a screen pixel lies on the ground at `at`: the map step for a pixel right and a pixel down there (on a low camera a
+   * pixel down covers more of the map than one across). Null off screen, behind the camera or at the horizon.
+   */
+  private pixelFrame(at: { x: number; y: number }): PixelFrame | null {
+    this.applyView();
+    const on = new THREE.Vector3(at.x, 0, at.y).project(this.view);
+    if (!(on.z > -1 && on.z < 1)) return null;
+    const rect = this.canvas.getBoundingClientRect();
+    const x = rect.left + ((on.x + 1) / 2) * rect.width;
+    const y = rect.top + ((1 - on.y) / 2) * rect.height;
+    // Over a few pixels, so the step is not lost to rounding: near enough the step of one at this place.
+    const step = 4;
+    const here = this.boardPoint(x, y);
+    const right = this.boardPoint(x + step, y);
+    const down = this.boardPoint(x, y + step);
+    if (!here || !right || !down) return null;
+    return { right: { x: (right.x - here.x) / step, y: (right.y - here.y) / step }, down: { x: (down.x - here.x) / step, y: (down.y - here.y) / step } };
   }
 
   /** The map as the board draws it, in map pixels, for the fog actions on the whole map (null while its size is not known). */
