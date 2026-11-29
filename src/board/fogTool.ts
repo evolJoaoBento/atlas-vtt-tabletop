@@ -85,7 +85,7 @@ export interface FogToolDeps {
   unitsPerPixel(at: FogPoint): number;
   /** A key of the fog the board draws now (it changes when the fog does): a committed stroke's preview stays until it does. */
   fogKey(): string;
-  /** The map's size in map pixels once known. */
+  /** The board's size in map pixels once drawn (a stand-in size where the map's own is not known); null before. */
   mapSize(): { width: number; height: number } | null;
   /** Hands the finished shapes to the host (the tool has set `isErasing`). */
   commit(operations: FogOperationInput[]): void;

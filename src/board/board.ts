@@ -1051,7 +1051,9 @@ export class Board {
         canvas: () => this.container.ownerDocument.createElement('canvas'),
         boardPoint: (x, y) => this.boardPoint(x, y),
         unitsPerPixel: (at) => this.unitsPerPixel(at),
-        mapSize: () => (this.mapSizeKnown ? this.mapSize : null),
+        // The board as drawn, a stand-in size too (an image that could not be read, or none): Atlas paints fog with no map size.
+        // Only the rooms and the whole-map actions need the map's own (`fogMapRect`).
+        mapSize: () => this.mapSize,
         commit: (operations) => this.commitFog(operations),
         fogKey: () => (this.map?.fog ?? []).map((operation) => operation.id).join(','),
         changed: () => this.toolbar?.refresh(),

@@ -9955,6 +9955,18 @@ feature('fog brush', async ({ page, shot }) => {
   await wait(600);
   check('fog brush: a write Atlas refused leaves no preview and no fog', await page.evaluate(() => Object.keys(window.boardTest.fog.record()).length === 2 && window.boardTest.board.scene.getObjectByName('fog-preview')?.visible !== true));
   await page.evaluate(() => { window.boardTest.fog.state.fail = false; });
+  // A map whose image size is not known (an image that could not be read, or none) is drawn at a stand-in size: the brush
+  // still paints there, as Atlas's needs no map size.
+  await page.evaluate(async () => { const { board } = window.boardTest; await board.load({ ...board.map, background: 'unreadable.png' }); board.camera.snap(); board.toolbarActions().fog.start(); board.wake(true); });
+  await wait(400);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 60, y + 5, { steps: 4 });
+  await page.mouse.up();
+  await wait(600);
+  const unsized = await page.evaluate(() => ({ known: window.boardTest.board.mapSizeKnown, size: window.boardTest.board.mapSize, ops: Object.values(window.boardTest.fog.record()).map((op) => op.type) }));
+  check('fog brush: on a map of unknown size a drag still paints', !unsized.known && unsized.size?.width === 2000 && unsized.ops.length === 3 && unsized.ops[2] === 'brush', JSON.stringify(unsized));
+  await page.evaluate(async () => { const { board } = window.boardTest; await board.load({ ...board.map, background: 'bg.png' }); });
 });
 
 feature('fog shapes', async ({ page, shot }) => {
