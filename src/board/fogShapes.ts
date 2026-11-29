@@ -10,6 +10,7 @@ import { PolygonDraft } from '../atlasPort/app/fog/fogPolygon';
 import { roomAt, type RoomCorners } from '../atlasPort/app/fog/fogRooms';
 import { strokePolygons } from '../atlasPort/app/lighting/exploredEdits';
 import { ShapeStroke, type StrokeShape } from '../atlasPort/app/tools/shapeStroke';
+import { pixelsBetween } from './pixelFrame';
 import { at as atlasText } from '../atlasPort/atlasText';
 import type { FogEnv, FogGesture, FogKeys, FogMarks, FogPoint, FogPreviewSpec, FogShapeInput } from './fogGesture';
 
@@ -208,7 +209,7 @@ export class PolygonGesture implements FogGesture {
     const corners = this.draft.corners;
     if (corners.length < 3) return false;
     const first = corners[0]!;
-    return Math.hypot(at.x - first.x, at.y - first.y) <= this.env.reach(at, 10);
+    return pixelsBetween(this.env.frame(at), at, first) <= 10;
   }
 
   private doubleClick(screen: FogPoint): boolean {

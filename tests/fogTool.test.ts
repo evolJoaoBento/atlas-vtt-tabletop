@@ -17,7 +17,7 @@ function fakeCanvas(): HTMLCanvasElement {
   return { width: 0, height: 0, getContext: () => context } as unknown as HTMLCanvasElement;
 }
 
-function tool(options: { walls?: FogWall[]; grid?: { type: string; size: number; offsetX: number; offsetY: number; snap: boolean } | null; switches?: { fogSnap: boolean; fogConstrain: boolean } } = {}) {
+function tool(options: { walls?: FogWall[]; grid?: { type: string; size: number; offsetX: number; offsetY: number; snap: boolean } | null; switches?: { fogSnap: boolean; fogConstrain: boolean }; low?: boolean } = {}) {
   const parent = new THREE.Group();
   const commits: FogOperationInput[][] = [];
   let fogKey = 'a';
@@ -28,9 +28,11 @@ function tool(options: { walls?: FogWall[]; grid?: { type: string; size: number;
   const deps: FogToolDeps = {
     parent,
     canvas: fakeCanvas,
-    // The ground is the screen: one map pixel a screen pixel.
-    boardPoint: (x, y) => ({ x, y }),
+    // The ground is the screen: one map pixel a screen pixel. A low camera (`low`) sees the ground squashed in depth: a
+    // screen pixel down is two map pixels, one across is one.
+    boardPoint: (x, y) => ({ x, y: options.low ? y * 2 : y }),
     unitsPerPixel: () => 1,
+    ...(options.low && { pixelFrame: () => ({ right: { x: 1, y: 0 }, down: { x: 0, y: 2 } }) }),
     fogKey: () => fogKey,
     mapSize: () => ({ width: 1000, height: 800 }),
     commit: (operations) => { commits.push(operations); },
@@ -496,4 +498,81 @@ test("a polygon's corners stay under a second finger or a cancelled pointer; the
   press(fog, 10, 10);
   fog.dropPress();
   assert.equal(fog.drawing, false);
+});
+
+test('on a low camera a corner snaps within 10 screen pixels deep as across, not 10 map pixels', () => {
+  const wall: FogWall = { id: 'w', kind: 'wall', type: 'solid', p1: { x: 500, y: 400 }, p2: { x: 700, y: 400 }, closed: true };
+  const { fog } = tool({ walls: [wall], low: true });
+  fog.setOn(true);
+  fog.setShape('rectangle');
+  // The wall's end is at screen 500, 200. Eight pixels below it (16 map pixels) it is still within reach; twelve are not.
+  fog.move(500, 208, keys, false);
+  assert.deepEqual(fog.markView.guide?.point, { x: 500, y: 400 });
+  fog.move(500, 212, keys, false);
+  assert.equal(fog.markView.guide?.point.y === 400 && fog.markView.guide?.point.x === 500, false);
+  // Across, as before: eight pixels snap, twelve do not.
+  fog.move(492, 200, keys, false);
+  assert.deepEqual(fog.markView.guide?.point, { x: 500, y: 400 });
+  fog.move(488, 200, keys, false);
+  assert.equal(fog.markView.guide?.point.x === 500, false);
+  // Along the wall, eight pixels above it: the point on the wall, exactly on its line.
+  fog.move(600, 196, keys, false);
+  assert.deepEqual(fog.markView.guide?.point, { x: 600, y: 400 });
+});
+
+test('on a low camera a grid point and a held edge snap by screen pixels too', () => {
+  const grid = { type: 'square', size: 100, offsetX: 0, offsetY: 0, snap: true };
+  const wall: FogWall = { id: 'w', kind: 'wall', type: 'solid', p1: { x: 0, y: 420 }, p2: { x: 1000, y: 420 }, closed: true };
+  const { fog, commits } = tool({ grid, walls: [wall], low: true });
+  fog.setOn(true);
+  fog.setShape('polygon');
+  // The grid's point 300, 400 is at screen 300, 200: 8 pixels below it, it is within reach and comes before the wall 2 pixels
+  // away (Atlas's order). Far from any, a point lands on the grid's nearest (its Snap).
+  press(fog, 300, 208); fog.up(300, 208, keys, false);
+  press(fog, 500, 230); fog.up(500, 230, keys, false);
+  const held = { shift: true, ctrl: false };
+  // Shift holds the edge level on the map (an eighth of a turn there, not on screen).
+  press(fog, 500, 330, held); fog.up(500, 330, held, false);
+  fog.key('Enter', false);
+  assert.deepEqual((commits[0]![0] as { points: unknown[] }).points, [{ x: 300, y: 400 }, { x: 500, y: 500 }, { x: 500, y: 700 }]);
+});
+
+test('on a low camera a polygon closes on its first corner within 10 screen pixels deep', () => {
+  const { fog, commits } = tool({ low: true });
+  fog.setOn(true);
+  fog.setShape('polygon');
+  for (const [x, y] of [[100, 50], [300, 50], [300, 150]] as const) { press(fog, x, y); fog.up(x, y, keys, false); }
+  // Eight pixels below the first corner (16 map pixels): it closes.
+  press(fog, 100, 58); fog.up(100, 58, keys, false);
+  assert.equal(commits.length, 1);
+  assert.equal(fog.drawing, false);
+  // Twelve do not: a fourth corner.
+  for (const [x, y] of [[100, 50], [300, 50], [300, 150]] as const) { press(fog, x, y); fog.up(x, y, keys, false); }
+  press(fog, 100, 62); fog.up(100, 62, keys, false);
+  assert.equal(commits.length, 1);
+  assert.equal(fog.drawing, true);
+});
+
+test('on a low camera the marks are as wide on screen deep as across', () => {
+  const { fog, parent } = tool({ low: true });
+  fog.setOn(true);
+  fog.setShape('polygon');
+  // A level edge (across the screen) and an upright one (deep).
+  for (const [x, y] of [[100, 50], [300, 50], [300, 150]] as const) { press(fog, x, y); fog.up(x, y, keys, false); }
+  fog.move(300, 150, keys, false);
+  fog.frame();
+  const line = parent.children.find((child) => child.name === 'fog-mark-line') as THREE.Mesh;
+  const at = line.geometry.getAttribute('position');
+  const level: number[] = [];
+  const upright: number[] = [];
+  for (let i = 0; i < at.count; i += 1) {
+    const x = at.getX(i);
+    const z = at.getZ(i);
+    // The level edge runs along map y 100 (the first corner's ring left out), the upright one along x 300 (from y 100 to 300).
+    if (Math.abs(z - 100) < 3 && x > 110) level.push(z);
+    if (Math.abs(x - 300) < 3 && z > 110) upright.push(x);
+  }
+  // The line is 2 screen pixels wide: 4 map pixels deep, 2 across.
+  assert.ok(Math.abs(Math.max(...level) - Math.min(...level) - 4) < 1e-6, String([Math.min(...level), Math.max(...level)]));
+  assert.ok(Math.abs(Math.max(...upright) - Math.min(...upright) - 2) < 1e-6, String([Math.min(...upright), Math.max(...upright)]));
 });

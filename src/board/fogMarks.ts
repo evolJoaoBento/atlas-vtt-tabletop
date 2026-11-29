@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import type { FogMarks, FogPoint } from './fogGesture';
 import type { FogGuideMark } from './fogSnapping';
+import { framesDiffer, isFrame, toGround, toPixels, type PixelFrame } from './pixelFrame';
 
 /** Screen pixels, as Atlas's `FOG_MARK`, `CORNER`, `FogSnapGuide`. */
 export const MARK_LINE = { width: 2, casing: 4, alpha: 0.6, casingAlpha: 0.4, faintAlpha: 0.3 } as const;
@@ -24,7 +25,7 @@ export interface StrokedPath {
   width: number;
 }
 
-/** Triangles (x, z pairs on the ground, three corners each, flat array) of `paths` stroked `width` map units wide, with round joins on short paths. */
+/** Triangles (x, y pairs, three corners each, flat array) of `paths` stroked `width` units wide, with round joins on short paths. */
 export function strokeTriangles(paths: readonly StrokedPath[]): number[] {
   const out: number[] = [];
   const quad = (ax: number, ay: number, bx: number, by: number, half: number): void => {
@@ -106,8 +107,8 @@ export class FogMarksView {
   private marks: FogMarks | null = null;
   private guideMark: FogGuideMark | null = null;
   private color: number = PAINT;
-  /** Map units per screen pixel the layers were last built for. */
-  private built = 0;
+  /** How a screen pixel lay on the ground when the layers were last built. */
+  private built: PixelFrame | null = null;
 
   constructor(private readonly parent: THREE.Object3D, private readonly accent: () => THREE.ColorRepresentation) {
     this.casing = new Layer(parent, 'fog-mark-casing', 20);
@@ -128,22 +129,22 @@ export class FogMarksView {
   get current(): FogMarks | null { return this.marks; }
   get lineColor(): number { return (this.line.mesh.material as THREE.MeshBasicMaterial).color.getHex(); }
 
-  /** Sets what the marks show (null: nothing) and the colour of the tool's lines. */
-  setMarks(marks: FogMarks | null, erasing: boolean, px: number): void {
+  /** Sets what the marks show (null: nothing) and the colour of the tool's lines; `frame`: how a screen pixel lies on the ground. */
+  setMarks(marks: FogMarks | null, erasing: boolean, frame: PixelFrame): void {
     this.marks = marks;
     this.color = erasing ? ERASE : PAINT;
-    this.rebuild(px);
+    this.rebuild(frame);
   }
 
-  setGuide(mark: FogGuideMark | null, px: number): void {
+  setGuide(mark: FogGuideMark | null, frame: PixelFrame): void {
     this.guideMark = mark;
-    this.rebuild(px);
+    this.rebuild(frame);
   }
 
   /** The camera moved: the lines keep their width on screen. */
-  frame(px: number): void {
-    if (!(px > 0) || (this.marks === null && this.guideMark === null)) return;
-    if (Math.abs(px - this.built) / Math.max(px, this.built || px) > 0.005) this.rebuild(px);
+  frame(frame: PixelFrame): void {
+    if (!isFrame(frame) || (this.marks === null && this.guideMark === null)) return;
+    if (!this.built || framesDiffer(frame, this.built, 0.005)) this.rebuild(frame);
   }
 
   clear(): void {
@@ -156,39 +157,53 @@ export class FogMarksView {
     for (const layer of [this.casing, this.line, this.faint, this.dotCasing, this.dots, this.guideHalo, this.guideLine]) layer.dispose(this.parent);
   }
 
-  private rebuild(px: number): void {
-    if (!(px > 0) || !Number.isFinite(px)) return;
-    this.built = px;
-    this.buildMarks(px);
-    this.buildGuide(px);
+  /**
+   * Draws the marks where a unit is a screen pixel (the map's places through `frame`), then lays the triangles on the
+   * ground: a line is as wide on screen deep as across, a dot round on screen, on a low camera too.
+   */
+  private rebuild(frame: PixelFrame): void {
+    if (!isFrame(frame)) return;
+    this.built = frame;
+    const inPixels = (point: FogPoint): FogPoint => toPixels(frame, point);
+    const onGround = (triangles: number[]): number[] => {
+      const out = new Array<number>(triangles.length);
+      for (let i = 0; i < triangles.length; i += 2) {
+        const at = toGround(frame, { x: triangles[i]!, y: triangles[i + 1]! });
+        out[i] = at.x;
+        out[i + 1] = at.y;
+      }
+      return out;
+    };
+    this.buildMarks(inPixels, onGround);
+    this.buildGuide(inPixels, onGround);
   }
 
-  private buildMarks(px: number): void {
+  private buildMarks(inPixels: (point: FogPoint) => FogPoint, onGround: (triangles: number[]) => number[]): void {
     const marks = this.marks;
     if (!marks) { for (const layer of [this.casing, this.line, this.faint, this.dotCasing, this.dots]) layer.set([], 0, 0); return; }
     const color: THREE.ColorRepresentation = marks.accent ? this.accent() : this.color;
-    const paths = marks.paths.map((path) => ({ ...path }));
+    const paths = marks.paths.map((path) => ({ ...path, points: path.points.map(inPixels) }));
     // The first corner of a polygon is ringed (the corner a click closes it on).
-    const ring = marks.ring ? [circlePath(marks.ring, MARK_CORNER.first * px)] : [];
+    const ring = marks.ring ? [circlePath(inPixels(marks.ring), MARK_CORNER.first)] : [];
     const stroked = (width: number): StrokedPath[] => [...paths.map((path) => ({ points: path.points, closed: path.closed, width })), ...ring.map((points) => ({ points, closed: true, width }))];
-    this.casing.set(strokeTriangles(stroked(MARK_LINE.casing * px)), 0x000000, MARK_LINE.casingAlpha);
+    this.casing.set(onGround(strokeTriangles(stroked(MARK_LINE.casing))), 0x000000, MARK_LINE.casingAlpha);
     const alpha = marks.paths.find((path) => path.alpha !== undefined)?.alpha ?? MARK_LINE.alpha;
-    this.line.set(strokeTriangles(stroked(MARK_LINE.width * px)), color, alpha);
-    this.faint.set(marks.faint ? strokeTriangles(marks.faint.map((pair) => ({ points: pair, closed: false, width: MARK_LINE.width * px }))) : [], color, MARK_LINE.faintAlpha);
+    this.line.set(onGround(strokeTriangles(stroked(MARK_LINE.width))), color, alpha);
+    this.faint.set(marks.faint ? onGround(strokeTriangles(marks.faint.map((pair) => ({ points: pair.map(inPixels), closed: false, width: MARK_LINE.width })))) : [], color, MARK_LINE.faintAlpha);
     const dotCasing: number[] = [];
     const dots: number[] = [];
-    for (const point of marks.dots ?? []) { disc(dotCasing, point, (MARK_CORNER.radius + 1) * px); disc(dots, point, MARK_CORNER.radius * px); }
-    this.dotCasing.set(dotCasing, 0x000000, MARK_LINE.casingAlpha);
-    this.dots.set(dots, color, 1);
+    for (const point of marks.dots ?? []) { const at = inPixels(point); disc(dotCasing, at, MARK_CORNER.radius + 1); disc(dots, at, MARK_CORNER.radius); }
+    this.dotCasing.set(onGround(dotCasing), 0x000000, MARK_LINE.casingAlpha);
+    this.dots.set(onGround(dots), color, 1);
   }
 
-  private buildGuide(px: number): void {
+  private buildGuide(inPixels: (point: FogPoint) => FogPoint, onGround: (triangles: number[]) => number[]): void {
     const mark = this.guideMark;
     if (!mark) { this.guideHalo.set([], 0, 0); this.guideLine.set([], 0, 0); return; }
-    const ring = circlePath(mark.point, GUIDE.ring * px);
-    const line = mark.from && mark.to ? [mark.from, mark.to] : null;
-    const paths = (ringWidth: number, lineWidth: number): StrokedPath[] => [{ points: ring, closed: true, width: ringWidth * px }, ...(line ? [{ points: line, closed: false, width: lineWidth * px }] : [])];
-    this.guideHalo.set(strokeTriangles(paths(GUIDE.ringHalo, GUIDE.lineHalo)), 0x000000, GUIDE.haloAlpha);
-    this.guideLine.set(strokeTriangles(paths(GUIDE.ringWidth, GUIDE.lineWidth)), this.accent(), 1);
+    const ring = circlePath(inPixels(mark.point), GUIDE.ring);
+    const line = mark.from && mark.to ? [inPixels(mark.from), inPixels(mark.to)] : null;
+    const paths = (ringWidth: number, lineWidth: number): StrokedPath[] => [{ points: ring, closed: true, width: ringWidth }, ...(line ? [{ points: line, closed: false, width: lineWidth }] : [])];
+    this.guideHalo.set(onGround(strokeTriangles(paths(GUIDE.ringHalo, GUIDE.lineHalo))), 0x000000, GUIDE.haloAlpha);
+    this.guideLine.set(onGround(strokeTriangles(paths(GUIDE.ringWidth, GUIDE.lineWidth))), this.accent(), 1);
   }
 }
