@@ -3,7 +3,7 @@
  *
  * The board's camera keeps W/A/S/D/Q/E (the user's call, 2026-11-20), so an Atlas binding that is one of those letters
  * works with Shift added on the board (`boardBinding`): Shift+A opens the asset manager. Every other binding is Atlas's
- * as the GM set it. Atlas's tools that live only on its 2D map (draw, erase, text, pin, walls, sound) have no
+ * as the GM set it. Atlas's tools that live only on its 2D map (draw, erase, text, walls, sound) have no
  * action here (docs/BACKLOG.md).
  */
 import { matchesHotkey, type MapHotkeyId } from '../atlasPort/app/keyboard/mapHotkeys';
@@ -22,7 +22,7 @@ export function boardBinding(binding: string | null): string | null {
 /** What an Atlas shortcut does on the board. */
 export type BoardHotkeyAction =
   | 'help' | 'measure' | 'diceTray' | 'diceLog' | 'sceneSwitcher' | 'dashboard' | 'nextMood' | 'silence'
-  | 'fitMap' | 'fitToken' | 'levelUp' | 'levelDown' | 'selectAll' | 'delete' | 'copy' | 'cut' | 'paste' | 'duplicate' | 'fog' | 'brushSmaller' | 'brushLarger' | 'gmView' | 'peek';
+  | 'fitMap' | 'fitToken' | 'levelUp' | 'levelDown' | 'selectAll' | 'delete' | 'copy' | 'cut' | 'paste' | 'duplicate' | 'fog' | 'pin' | 'brushSmaller' | 'brushLarger' | 'gmView' | 'peek';
 
 /**
  * Atlas's shortcuts that do something on the board: these here, Atlas's tools the board opens (`atlasTools.ts`), undo and
@@ -35,6 +35,8 @@ const ON_BOARD: ReadonlySet<MapHotkeyId> = new Set<MapHotkeyId>([
   'fitMap', 'fitToken', 'levelUp', 'levelDown', 'selectAll', 'delete', 'deleteAlt', 'copy', 'cut', 'paste', 'duplicate',
   // The fog tool (Edit mode): its key, and the keys that size its brush while it is on.
   'fog', 'drawSmaller', 'drawLarger',
+  // Atlas's Note Pin tool.
+  'pin',
   // The GM view switch (Atlas's D, Shift+D here): the board's players' look.
   'gmView',
   // The lighting peek (Atlas's H): held, the board shows the players' look; a button of the bar's end for a finger.
@@ -104,6 +106,7 @@ const ACTION_KEYS: ReadonlyArray<readonly [BoardHotkeyAction, MapHotkeyId]> = [
   ['paste', 'paste'],
   ['duplicate', 'duplicate'],
   ['fog', 'fog'],
+  ['pin', 'pin'],
   ['brushSmaller', 'drawSmaller'],
   ['brushLarger', 'drawLarger'],
   ['gmView', 'gmView'],

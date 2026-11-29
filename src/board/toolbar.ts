@@ -113,6 +113,8 @@ export interface ToolbarActions {
   placeArTable?(): void;
   /** The GM's fog tool (Atlas 0.18's: its button and two bars), in Edit mode; absent where the board has no fog tool. */
   fog?: FogBarActions;
+  /** Atlas's Note Pin tool (P), on the GM's board in Obsidian: whether it is on, turning it on or off, its key. */
+  pin?: { on(): boolean; toggle(): void; hotkey(): string | null };
   /** The GM's water brush: painting or erasing (null: off), its radius in grid cells, and how all of the map's water moves. */
   waterTool?(): 'paint' | 'erase' | 'fill' | null;
   setWaterTool?(mode: 'paint' | 'erase' | 'fill' | null): void;
@@ -264,6 +266,8 @@ const SHAPES_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" s
 const LASER_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6c0 2-2 2-2 4v10a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2V10c0-2-2-2-2-4V2h12z"/><line x1="6" x2="18" y1="6" y2="6"/><line x1="12" x2="12" y1="12" y2="12"/></svg>';
 /** Lucide's `hand` (ISC): Atlas's Move/Select. */
 const HAND_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2"/><path d="M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg>';
+/** Lucide's `map-pin` (ISC): Atlas's Note Pin tool, as its toolbar draws it. */
+const MAP_PIN_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0"/><circle cx="12" cy="10" r="3"/></svg>';
 /** Lucide's `lightbulb`, `sunset`, `sun` and `moon` icons (ISC): the lighting choices. */
 const LIGHTING_ICONS: Readonly<Record<LightingChoice, string>> = {
   classic: lucide2('<path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/>'),
@@ -361,6 +365,8 @@ export class BoardToolbar {
   private readonly waterGroup: HTMLElement;
   /** The fog tool's button (beside Move, as Atlas places it) and its two bars. */
   private readonly fogGroup: HTMLElement;
+  private readonly pinGroup: HTMLElement;
+  private readonly pinButton: HTMLButtonElement;
   private readonly fogButton: HTMLButtonElement;
   private readonly fogBars: FogToolBars | null;
   private fogFace = '';
@@ -642,6 +648,21 @@ export class BoardToolbar {
     });
     this.fogBars = this.actions.fog ? new FogToolBars(this.row, el, this.viewTooltip, this.actions.fog, () => this.refresh(), (open) => { if (open) this.row.ownerDocument.addEventListener('pointerdown', this.onOutside, true); else this.dropOutsideIfClosed(); }) : null;
     this.fogGroup.style.display = this.actions.fog ? '' : 'none';
+    // Atlas's Note Pin tool (P): one button after Fog, in Atlas's order. While it is on, a click on the ground places a pin.
+    this.pinGroup = el('div', 'atlas-tool-group atlas-tabletop-pin-group', bar);
+    this.pinButton = this.registerButton('pin', toolIn(this.pinGroup, MAP_PIN_SVG, () => {
+      const pin = this.actions.pin;
+      if (!pin) return;
+      if (pin.on()) pin.toggle();
+      else this.goTo('pin');
+      this.refresh();
+    }));
+    this.pinButton.setAttribute('aria-label', at('toolbar.notePin'));
+    this.viewTooltip.attach(this.pinButton.parentElement!, () => {
+      const shortcut = this.actions.pin?.hotkey();
+      return { label: at('toolbar.notePin'), ...(shortcut ? { shortcut } : {}) };
+    });
+    this.pinGroup.style.display = this.actions.pin ? '' : 'none';
     // Atlas's Measure tool group (`MeasureToolGroup.tsx`): face shows the active mode, chevron opens drag distance & rules.
     this.measureGroup = el('div', 'atlas-tool-group', bar);
     this.measureButton = this.registerButton('measure', toolIn(this.measureGroup, atlasMeasureIcon('ruler'), () => {
@@ -1363,7 +1384,7 @@ export class BoardToolbar {
       return { label: at(on ? 'toolbar.gmView' : 'toolbar.sessionView', { key: this.actions.gmViewShortcut?.() ?? '' }) };
     });
     // Left to right as they stand; they leave from the right.
-    this.fitOrder.push(laserGroup, this.fogGroup, this.measureGroup, this.waterGroup, this.paintGroup, this.lightingGroup, this.groundGroup, this.endSlot);
+    this.fitOrder.push(laserGroup, this.fogGroup, this.pinGroup, this.measureGroup, this.waterGroup, this.paintGroup, this.lightingGroup, this.groundGroup, this.endSlot);
     this.fitWatch = new (doc.defaultView ?? window).ResizeObserver(() => this.fit());
     this.fitWatch.observe(container);
     // Presses on the bar and the panel are not the board's: no camera drag, no deselecting.
@@ -1397,6 +1418,12 @@ export class BoardToolbar {
     show(this.atlasGroup, playing);
     show(this.waterGroup, editing);
     show(this.fogGroup, editing);
+    // The pin tool is the GM's in Play and Edit mode, as Atlas's is in every view; a cutscene puts it down.
+    show(this.pinGroup, editing || playing);
+    if (cinematic && this.actions.pin?.on() === true) this.actions.pin.toggle();
+    const pinning = this.actions.pin?.on() === true;
+    this.pinButton.classList.toggle('is-active', pinning);
+    this.pinButton.setAttribute('aria-pressed', String(pinning));
     show(this.lightingGroup, editing);
     show(this.paintGroup, editing);
     show(this.shapeGroup, editing);
@@ -1675,6 +1702,15 @@ export class BoardToolbar {
         this.closeMeasure();
         this.closeMore();
         if (!this.actions.waterTool?.()) this.actions.setWaterTool?.(this.lastWaterMode);
+        break;
+      case 'pin':
+        this.closeGround();
+        this.closeLaser();
+        this.closeLighting();
+        this.closePaint();
+        this.closeMeasure();
+        this.closeMore();
+        if (this.actions.pin && !this.actions.pin.on()) this.actions.pin.toggle();
         break;
       case 'fog':
         this.closeGround();

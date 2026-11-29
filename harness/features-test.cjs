@@ -8983,7 +8983,7 @@ feature('shortcut help on the board', async ({ page, shot }) => {
   const find = (text) => seen.rows.find(([label]) => label.toLowerCase().includes(text));
   check("shortcut help: Atlas's help window opens on the board, with its title", seen.title.length > 0 && seen.rows.length > 10, JSON.stringify(seen.title));
   check("shortcut help: the asset manager is listed with the board's key (Shift + A)", (find('asset')?.[1] ?? '') === 'Shift + A', JSON.stringify(find('asset')));
-  check("shortcut help: Atlas's 2D map tools are not listed (the fog tool and its brush keys are the board's now)", !seen.atlasRows.some((label) => /draw|erase|text tool|pin|wall|sound page/.test(label.replace('smaller drawing or fog brush', '').replace('larger drawing or fog brush', ''))), JSON.stringify(seen.atlasRows));
+  check("shortcut help: Atlas's 2D map tools are not listed (the fog tool, its brush keys and the note pin are the board's now)", !seen.atlasRows.some((label) => /draw|erase|text tool|wall|sound page/.test(label.replace('smaller drawing or fog brush', '').replace('larger drawing or fog brush', ''))) && seen.atlasRows.includes('note pin'), JSON.stringify(seen.atlasRows));
   check("shortcut help: Copy, Cut, Paste and Duplicate are listed with Atlas's keys", [['copy selection', 'Ctrl/Cmd + C'], ['cut selection', 'Ctrl/Cmd + X'], ['paste at cursor', 'Ctrl/Cmd + V'], ['duplicate selection', 'Ctrl/Cmd + D']].every(([label, keys]) => (find(label)?.[1] ?? '').replace(/⌘|Ctrl|Cmd/g, 'M').length > 0), JSON.stringify([find('copy selection'), find('cut selection'), find('paste at cursor'), find('duplicate selection')]));
   check("shortcut help: the lighting peek key is listed, with Atlas's words and its H", (find('hold to see what the players see')?.[1] ?? '') === 'H', JSON.stringify(find('hold to see')));
   check("shortcut help: the fog tool key and the brush size keys are listed", seen.atlasRows.includes('fog tools') && seen.atlasRows.includes('smaller drawing or fog brush') && seen.atlasRows.includes('larger drawing or fog brush') && (find('fog tools')?.[1] ?? '') === 'F', JSON.stringify(find('fog tools')));
@@ -10231,6 +10231,114 @@ feature('fog shapes', async ({ page, shot }) => {
   check('fog shapes: on a low camera a click 7 screen pixels below the first corner closes the polygon', deep.deep > deep.across * 1.5 && low.length === 1 && low[0].points.length === 3 && !(await tool(() => window.boardTest.board.fogTool.drawing)), JSON.stringify([deep, low.length, low[0]?.points?.length]));
   await tool(async () => { const { board } = window.boardTest; Object.assign(board.camera.goal, window.fogPose); board.camera.snap(); await board.load({ ...board.map, tokens: window.fogTokens }); board.wake(true); });
   await tool(() => { window.boardTest.board.toolbarActions().fog.setShape('brush'); window.boardTest.fog.reset(); });
+});
+
+// ── Atlas's Note Pin tool (P): its picker places a pin standing on the ground; pins drag, open and have Atlas's menu ──────
+feature('pin tool', async ({ page, shot }) => {
+  const tool = (call, arg) => page.evaluate(call, arg);
+  const at = (x, y, h = 0) => tool(([x, y, h]) => window.boardTest.project(x, y, h), [x, y, h]);
+  // Atlas's picker opens 12 px to the side of its pin with more room, level with it where the window lets it.
+  const beside = (box, pin) => !!box && (Math.abs(box.x - (pin.x + 12)) < 3 || Math.abs(box.x + box.width - (pin.x - 12)) < 3) && pin.y >= box.y && pin.y <= box.y + box.height;
+  await tool(() => { const { board, modes } = window.boardTest; modes.on = true; modes.mode = 'play'; board.refreshToolbar(); board.camera.goal.yaw = 0; board.camera.goal.pitch = 0.9; board.camera.goal.target.x = 700; board.camera.goal.target.z = 500; board.camera.goal.distance = 1600; board.camera.snap(); board.wake(true); });
+  await wait(400);
+  const button = page.locator('.atlas-tabletop-pin-group button[aria-label="Note Pin Tool"]');
+  check('pin tool: the toolbar has Atlas\'s Note Pin Tool after Fog, in Play mode too', await button.isVisible());
+  await button.click();
+  await wait(150);
+  check('pin tool: its button takes the tool up', await tool(() => window.boardTest.board.pinToolActive) && (await button.getAttribute('aria-pressed')) === 'true');
+  // The preview follows the pointer, standing on the floor here.
+  const spot = { x: 600, y: 450 };
+  const p = await at(spot.x, spot.y);
+  await page.mouse.move(p.x, p.y);
+  await wait(200);
+  const preview = await tool(() => { const kept = window.boardTest.board.pinPreview; return kept ? { at: kept.piece.ground.at, y: kept.piece.object3d.position.y, cell: window.boardTest.board.map.grid.size } : null; });
+  check('pin tool: the preview pin stands under the pointer', preview && Math.abs(preview.at.x - spot.x) < 3 && Math.abs(preview.at.y - spot.y) < 3 && Math.abs(preview.y - preview.cell * 0.6) < 1, JSON.stringify(preview));
+  // A click opens Atlas's picker beside the pin; Escape closes it and places nothing.
+  await page.mouse.down(); await page.mouse.up();
+  await wait(400);
+  const picker = page.locator('#atlas-note-pin-dropdown');
+  const box = await picker.boundingBox();
+  check('pin tool: a click opens Atlas\'s picker beside the pin (icons, the note search)', await picker.isVisible() && beside(box, p) && (await picker.locator('input').count()) > 0, JSON.stringify([box, p]));
+  await shot('pin-picker');
+  await page.keyboard.press('Escape');
+  await wait(400);
+  check('pin tool: Escape closes the picker and places no pin', !(await picker.isVisible().catch(() => false)) && (await tool(() => window.boardTest.pinRecord.adds.length)) === 0 && await tool(() => window.boardTest.board.pinToolActive));
+  // Picking a note places the pin there, written with Atlas's own action, and the board shows it.
+  await page.mouse.move(p.x, p.y);
+  await page.mouse.down(); await page.mouse.up();
+  await wait(400);
+  await picker.locator('input').fill('Tavern');
+  await wait(300);
+  await page.keyboard.press('Enter');
+  await wait(500);
+  const placed = await tool(() => ({ adds: window.boardTest.pinRecord.adds, shown: window.boardTest.board.map.pins.length, tool: window.boardTest.board.pinToolActive }));
+  check('pin tool: picking a note places the pin where it was clicked (Atlas\'s addNotePin), and the tool stays on', placed.adds.length === 1 && placed.adds[0].notePath === 'Notes/Tavern.md' && Math.abs(placed.adds[0].x - spot.x) < 3 && Math.abs(placed.adds[0].y - spot.y) < 3 && placed.shown === 3 && placed.tool, JSON.stringify(placed));
+  await shot('pin-placed');
+  // On a raised shape the pin is placed where the pointer meets its top, and stands on it.
+  const hill = await tool(async () => {
+    const { board, shapes } = window.boardTest;
+    shapes.length = 0;
+    shapes.push({ id: 'pin-hill', outline: [{ x: 600, y: 150, h: 1 }, { x: 800, y: 150, h: 1 }, { x: 800, y: 350, h: 1 }, { x: 600, y: 350, h: 1 }], inner: [{ x: 700, y: 250, h: 2 }], sides: true });
+    board.refresh();
+    await new Promise((r) => setTimeout(r, 600));
+    return board.map.grid.size;
+  });
+  const top = await at(700, 250, hill * 2);
+  await page.mouse.move(top.x, top.y);
+  await wait(250);
+  const onHill = await tool(() => { const kept = window.boardTest.board.pinPreview; return kept ? { at: kept.piece.ground.at, y: kept.piece.object3d.position.y } : null; });
+  check('pin tool: over a raised shape the preview is where the pointer meets its top, standing on it', onHill && Math.hypot(onHill.at.x - 700, onHill.at.y - 250) < 8 && Math.abs(onHill.y - hill * 2 - hill * 0.6) < 3, JSON.stringify(onHill));
+  await page.mouse.down(); await page.mouse.up();
+  await wait(400);
+  await picker.locator('input').fill('Area');
+  await wait(300);
+  await page.keyboard.press('Enter');
+  await wait(600);
+  const hillPin = await tool(() => { const { board, pinRecord } = window.boardTest; const add = pinRecord.adds[1]; const piece = board.pins.find((pin) => pin.pin.notePath === 'Notes/Area.md' && Math.hypot(pin.pin.x - add.x, pin.pin.y - add.y) < 1); return { add, y: piece?.object3d.position.y }; });
+  check('pin tool: the pin keeps only its place on the map, and stands on the shape\'s top', hillPin.add && Math.hypot(hillPin.add.x - 700, hillPin.add.y - 250) < 8 && !('z' in hillPin.add) && Math.abs(hillPin.y - hill * 2 - hill * 0.6) < 3, JSON.stringify(hillPin));
+  await shot('pin-on-hill');
+  // Escape puts the tool down; another tool does too.
+  await page.mouse.move(p.x, p.y);
+  await page.keyboard.press('Escape');
+  await wait(200);
+  check('pin tool: Escape puts the tool down and the preview goes', !(await tool(() => window.boardTest.board.pinToolActive)) && (await tool(() => window.boardTest.board.pinPreview)) === null);
+  await tool(() => { const { board } = window.boardTest; board.setPinTool(true); board.toolbarActions().fog.start(); });
+  check('pin tool: taking up the fog tool puts it down', !(await tool(() => window.boardTest.board.pinToolActive)));
+  await tool(() => { const { board, modes } = window.boardTest; board.toolbarActions().fog.stop(); modes.mode = 'play'; board.refreshToolbar(); });
+  // A pin is dragged over the ground with any tool (one write), and a click on it opens its note as Atlas opens it.
+  const first = await at(1050, 300, hill * 0.6);
+  await page.mouse.move(first.x, first.y);
+  await page.mouse.down();
+  await page.mouse.move(first.x + 30, first.y + 10, { steps: 3 });
+  await page.mouse.move(first.x + 60, first.y + 20, { steps: 3 });
+  await page.mouse.up();
+  await wait(400);
+  const dragged = await tool(() => ({ patches: window.boardTest.pinRecord.patches, opened: window.boardTest.pinRecord.opened.length }));
+  check('pin tool: a pin dragged is moved with one write of Atlas\'s, and opens nothing', dragged.patches.length === 1 && dragged.patches[0].id === 'p1' && dragged.patches[0].x > 1050 && dragged.opened === 0, JSON.stringify(dragged));
+  const moved = await tool(() => { const pin = window.boardTest.pinStore.getState().objects.pins.p1; return { x: pin.x, y: pin.y }; });
+  const again = await at(moved.x, moved.y, hill * 0.6);
+  await page.mouse.move(again.x, again.y);
+  await page.mouse.down(); await page.mouse.up();
+  await wait(400);
+  check('pin tool: a click on a pin opens its note (Atlas\'s openPinNote)', JSON.stringify(await tool(() => window.boardTest.pinRecord.opened)) === '["Notes/Tavern.md"]', JSON.stringify(await tool(() => window.boardTest.pinRecord.opened)));
+  // Atlas's pin menu: open, edit, preview, its name, a copy, delete.
+  await page.mouse.click(again.x, again.y, { button: 'right' });
+  await wait(300);
+  const rows = await page.locator('.atlas-ctx-menu [role="menuitem"], .atlas-ctx-menu .atlas-ctx-item, .atlas-ctx-menu button').allTextContents();
+  check('pin tool: a pin\'s menu is Atlas\'s (Open Note, Edit Pin, Delete…)', ['Open Note', 'Edit Pin', 'Delete'].every((label) => rows.some((row) => row.includes(label))), JSON.stringify(rows));
+  await shot('pin-menu');
+  await page.locator('.atlas-ctx-menu').getByText('Edit Pin', { exact: false }).first().click();
+  await wait(400);
+  const editBox = await picker.boundingBox();
+  check('pin tool: Edit Pin opens Atlas\'s picker beside that pin', await picker.isVisible() && beside(editBox, again), JSON.stringify([editBox, again]));
+  await page.keyboard.press('Escape');
+  await wait(400);
+  await page.mouse.click(again.x, again.y, { button: 'right' });
+  await wait(300);
+  await page.locator('.atlas-ctx-menu').getByText('Delete', { exact: true }).first().click();
+  await wait(500);
+  check('pin tool: Delete removes the pin with Atlas\'s action', JSON.stringify(await tool(() => window.boardTest.pinRecord.removed)) === '["p1"]' && !(await tool(() => window.boardTest.board.map.pins.some((pin) => pin.id === 'p1'))));
+  await tool(() => { const { board, shapes } = window.boardTest; shapes.length = 0; board.refresh(); });
 });
 
 // ── The fog tool's right-click menu: Reveal / Delete on fog, Hide / Delete on revealed ground ───────────────────────────

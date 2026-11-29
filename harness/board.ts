@@ -32,6 +32,8 @@ import { CutsceneChannel } from '../src/cutscene/cutsceneRun';
 import type { BoardSession } from '../src/connectContract';
 import { insideFog } from '../src/board/playerView';
 import { AtlasMenu } from '../src/board/atlasMenu';
+import { AtlasPinTool } from '../src/board/pinTool';
+import { createStore } from 'zustand/vanilla';
 import { tokenMenuEntries } from '../src/board/tokenMenu';
 import { conditionChange, conditionStep, resetChange } from '../src/board/tokenEdits';
 import { defeatedResources } from '../src/board/resources';
@@ -783,8 +785,70 @@ async function main(): Promise<void> {
     sounds: () => (sounds.gone ? null : ((sounds.other ?? sounds) as unknown as SoundEngine)),
     playerAction: (action) => { record.toolActions.push(JSON.parse(JSON.stringify(action))); },
   };
+  // Atlas's Note Pin tool (copied, `pinTool.ts`) over a stand-in for the Atlas view's store of this map: Atlas's pin
+  // actions write the pins, and the board's map shows them, as the Atlas view's map does. Two notes in the vault to pick.
+  const pinNotes = ['Notes/Tavern.md', 'Notes/Area.md'].map((path) => new TFile(path));
+  const pinRecord = { opened: [] as string[], adds: [] as unknown[], patches: [] as unknown[], removed: [] as string[] };
+  const pinApp = {
+    plugins: { plugins: { 'atlas-vtt': { manifest: { version: '0.21.3' }, settingsService: { getHotkeys: () => ({}), getSetting: () => ({}), isExperimentalOn: () => false } } }, manifests: {} },
+    fileManager: { getNewFileParent: () => ({ path: 'Notes' }) },
+    loadLocalStorage: () => null, saveLocalStorage: () => {},
+    vault: {
+      create: async (path: string) => { const file = new TFile(path); pinNotes.push(file); return file; },
+      on: () => ({}), offref: () => {}, getAllLoadedFiles: () => pinNotes, getMarkdownFiles: () => pinNotes, getFiles: () => pinNotes,
+      getAbstractFileByPath: (path: string) => pinNotes.find((file) => file.path === path) ?? null, getFileByPath: (path: string) => pinNotes.find((file) => file.path === path) ?? null,
+    },
+    metadataCache: { on: () => ({}), offref: () => {}, getFileCache: () => ({}), getFirstLinkpathDest: (link: string) => pinNotes.find((file) => file.path === link || file.basename === link) ?? null },
+    workspace: { on: () => ({}), offref: () => {}, getLeavesOfType: () => [], openLinkText: async (link: string) => { pinRecord.opened.push(link); } },
+  };
+  const showPins = (pins: Record<string, { id: string; x: number; y: number; notePath: string; icon?: string; label?: string; hex?: boolean }>): void => {
+    void board.load({ ...board.map, pins: Object.values(pins).map((pin) => ({ id: pin.id, x: pin.x, y: pin.y, notePath: pin.notePath, icon: pin.icon ?? 'pin', label: pin.label ?? null, hex: pin.hex === true })) });
+  };
+  const pinStore = createStore<Record<string, unknown>>()((set, get) => ({
+    mapPath: 'map.atlasmap', mapLoaded: true, isGMView: true, activeTool: 'move', levels: [], toolSwitches: {},
+    grid: { type: 'square', size: 70, offsetX: 0, offsetY: 0 },
+    objects: { pins: Object.fromEntries(map.pins.map((pin) => [pin.id, { id: pin.id, kind: 'pin', x: pin.x, y: pin.y, notePath: pin.notePath, icon: pin.icon, ...(pin.label && { label: pin.label }) }])) },
+    addNotePin: (x: number, y: number, notePath: string, icon?: string, options: { hex?: boolean } = {}) => {
+      const id = `pin-${Object.keys((get().objects as { pins: object }).pins).length + 1}`;
+      pinRecord.adds.push({ x, y, notePath, icon, ...options });
+      const pins = { ...(get().objects as { pins: Record<string, never> }).pins, [id]: { id, kind: 'pin', x, y, notePath, icon, ...(options.hex && { hex: true }) } };
+      set({ objects: { ...(get().objects as object), pins } });
+      showPins(pins);
+      return id;
+    },
+    patchObject: (kind: string, id: string, patch: Record<string, unknown>) => {
+      pinRecord.patches.push({ kind, id, ...patch });
+      const all = (get().objects as { pins: Record<string, Record<string, unknown>> }).pins;
+      const pins = { ...all, [id]: { ...all[id], ...patch } };
+      set({ objects: { ...(get().objects as object), pins } });
+      showPins(pins as never);
+    },
+    removeObjects: (ids: string[]) => {
+      pinRecord.removed.push(...ids);
+      const pins = Object.fromEntries(Object.entries((get().objects as { pins: Record<string, never> }).pins).filter(([id]) => !ids.includes(id)));
+      set({ objects: { ...(get().objects as object), pins } });
+      showPins(pins);
+    },
+    duplicateMapObjects: () => {},
+    setViewedLevel: () => {},
+  }));
+  // The board is made after the tool (the board reads its host's tool as it starts).
+  let pinBoard: Board | null = null;
+  const pinTool = new AtlasPinTool({
+    app: pinApp as never,
+    store: () => pinStore as never,
+    gmView: () => pinBoard?.sessionView !== true,
+    board: () => pinBoard,
+    hotkey: () => 'P',
+  });
+  host.pinTool = pinTool;
+  host.pinMenu = (id, event) => {
+    menu?.close();
+    menu = new AtlasMenu(document, () => pinTool.menu(id, { x: event.clientX, y: event.clientY }), { x: event.clientX, y: event.clientY }, (element, name) => { element.dataset.icon = name; }, () => { menu = null; });
+  };
   const container = document.getElementById('board')!;
   const board = new Board(container, host, QUALITY.medium);
+  pinBoard = board;
   history.onChange(() => board.refreshToolbar());
   // Atlas's scene tabs over the board, from the Atlas view holding its map.
   const sceneTabs = new SceneTabBar(container, {
@@ -1283,7 +1347,7 @@ async function main(): Promise<void> {
     await editor.open(folder);
     return editor;
   };
-  Object.assign(window, { boardTest: { initiativeRules: rules.initiative, trackerSettings, bannerSwitch, announce, gmViewSwitch, pointer, hotkeyHelp, backgrounds, backgroundFiles, backgroundsReady, backgroundKit: { DEFAULT_BACKGROUND, emptyLayers, TERRAINS, backgroundFrame }, openBackgroundEditor, closeBackgroundEditor, backgroundEditor: null, studio: cutsceneHarness, api: { cutscene: channel },Board, FreeCamera, fog: { offers: fogOffers, state: fogState, record: () => fogRecord, reset: () => setFog({}) }, host, sounds, SoundEngine, CustomSounds, CATALOG, loadSound, DEFAULT_SOUND_SETTINGS, controlled, mountSoundControl, webSound, materialDrag, setHeroBase: (base: 'none' | 'round' | 'square') => { heroBase = base; board.refresh(); }, readMap, renderBoardCard, images, boardDice, savedState, savedTour, savedSettings, savedListeners, atlasBus, atlasListeners, otherAtlas, useAtlasView, atlasRolls, diceWarnings, setHosting: (on: boolean) => { hosting = on; board.refreshToolbar(); }, setSpellNotes, setLiquids, liquids: () => liquids, spellReaches: (spell: Spell, x: number, h: number, y: number) => { const shown = (board as unknown as { map: BoardMap; mapSize: { width: number; height: number } | null }); return spellReaches(spell, new THREE.Vector3(x, h, y), shown.map.walls, { size: shown.mapSize, cell: shown.map.grid.size }); }, keptMeasures: () => keptMeasures, measureEdit, setKeptMeasures: (list: BoardMeasure[]) => { keptMeasures = list; syncKeptMeasures(); }, clearKeptMeasures: () => { keptMeasures = []; syncKeptMeasures(); }, measureTool: () => measureTool, handoutUrl: images['green.png'], board, history, map, record, snapping, panel, rules, doorProps, doorFlips, wallHeights, windowSpans, wallWidthsKept, modes, props, shapes, groundState, stored, project, hero, QUALITY, Raycaster: THREE.Raycaster, Vector3: THREE.Vector3, Box3: THREE.Box3, Matrix4: THREE.Matrix4, Quaternion: THREE.Quaternion, insideFog, dice, loot, lootSaves, lootFiles, assets, noAtlasAssets, assetErrors, hostBar, mapName, HOST_BAR_LABELS, spawned, openedMaps, palette, paletteCalls, paletteAtlas: { calls: paletteAtlasCalls, state: () => paletteAtlasState, settings: paletteSettingsState }, chooseAction, ready: true } });
+  Object.assign(window, { boardTest: { initiativeRules: rules.initiative, trackerSettings, bannerSwitch, announce, gmViewSwitch, pointer, hotkeyHelp, backgrounds, backgroundFiles, backgroundsReady, backgroundKit: { DEFAULT_BACKGROUND, emptyLayers, TERRAINS, backgroundFrame }, openBackgroundEditor, closeBackgroundEditor, backgroundEditor: null, studio: cutsceneHarness, api: { cutscene: channel },Board, FreeCamera, fog: { offers: fogOffers, state: fogState, record: () => fogRecord, reset: () => setFog({}) }, host, sounds, SoundEngine, CustomSounds, CATALOG, loadSound, DEFAULT_SOUND_SETTINGS, controlled, mountSoundControl, webSound, materialDrag, setHeroBase: (base: 'none' | 'round' | 'square') => { heroBase = base; board.refresh(); }, readMap, renderBoardCard, images, boardDice, savedState, savedTour, savedSettings, savedListeners, atlasBus, atlasListeners, otherAtlas, useAtlasView, atlasRolls, diceWarnings, setHosting: (on: boolean) => { hosting = on; board.refreshToolbar(); }, setSpellNotes, setLiquids, liquids: () => liquids, spellReaches: (spell: Spell, x: number, h: number, y: number) => { const shown = (board as unknown as { map: BoardMap; mapSize: { width: number; height: number } | null }); return spellReaches(spell, new THREE.Vector3(x, h, y), shown.map.walls, { size: shown.mapSize, cell: shown.map.grid.size }); }, keptMeasures: () => keptMeasures, measureEdit, setKeptMeasures: (list: BoardMeasure[]) => { keptMeasures = list; syncKeptMeasures(); }, clearKeptMeasures: () => { keptMeasures = []; syncKeptMeasures(); }, measureTool: () => measureTool, pinTool, pinStore, pinRecord, pinNotes, handoutUrl: images['green.png'], board, history, map, record, snapping, panel, rules, doorProps, doorFlips, wallHeights, windowSpans, wallWidthsKept, modes, props, shapes, groundState, stored, project, hero, QUALITY, Raycaster: THREE.Raycaster, Vector3: THREE.Vector3, Box3: THREE.Box3, Matrix4: THREE.Matrix4, Quaternion: THREE.Quaternion, insideFog, dice, loot, lootSaves, lootFiles, assets, noAtlasAssets, assetErrors, hostBar, mapName, HOST_BAR_LABELS, spawned, openedMaps, palette, paletteCalls, paletteAtlas: { calls: paletteAtlasCalls, state: () => paletteAtlasState, settings: paletteSettingsState }, chooseAction, ready: true } });
 }
 
 main().catch((error: unknown) => { (window as unknown as { boardError: string }).boardError = String(error); console.error(error); });

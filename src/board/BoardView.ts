@@ -51,6 +51,7 @@ import { defeatedResources, isDefeated, tokenFromFile } from './resources';
 import { AtlasMenu, type MenuEntry } from './atlasMenu';
 import { tokenMenuEntries } from './tokenMenu';
 import { pinMenuEntries } from './pinMenu';
+import { AtlasPinTool } from './pinTool';
 import { presentToEntry } from './sessionMenus';
 import { SpellAskModal } from '../spellAskModal';
 import { conditionChange, conditionStep, resetChange, type ConditionFields } from './tokenEdits';
@@ -291,6 +292,8 @@ export class BoardView extends ItemView {
   private playerWindow: PlayerView | null = null;
   /** The token menu while it is open: it follows the map as it changes. */
   private menu: AtlasMenu | null = null;
+  /** Atlas's Note Pin tool (P) on this board (`pinTool.ts`). */
+  private pinTool: AtlasPinTool | null = null;
   /**
    * Instantaneous spells going off on this board (the GM's own, and players' sent by Connect): among the map's spells
    * for a moment, kept nowhere. A timer takes a player's off; the board takes the GM's own off after its cast.
@@ -548,6 +551,8 @@ export class BoardView extends ItemView {
     this.watched = null;
     this.sightWatch?.dispose();
     this.sightWatch = null;
+    this.pinTool?.dispose();
+    this.pinTool = null;
     this.releaseHost?.();
     this.releaseHost = null;
     this.initiative?.dispose();
@@ -1929,6 +1934,8 @@ export class BoardView extends ItemView {
       },
       wallMenu: (id, event) => this.wallMenu(id, event),
       pinMenu: (id, event) => this.pinMenu(id, event),
+      // Atlas's Note Pin tool (P): its picker places a pin; a pin's note opens and a dragged pin moves as Atlas's do.
+      pinTool: this.pinToolOf(),
       // The board is as light as Atlas's scene (daylight while Atlas's lighting is off), tinted as Atlas tints it; the
       // slider and the picker set Atlas's own scene lighting.
       ambient: () => (this.map?.lighting.enabled ? this.map.lighting.ambient : 1),
@@ -2185,11 +2192,29 @@ export class BoardView extends ItemView {
   }
 
   /** A wall's or door's menu: a door opens, shuts, locks; any wall can lose its paint; a door can be a prop instead. */
-  /** A pin's right-click menu: whether players may read its note, as Atlas's pin menu has it. */
+  /** Atlas's Note Pin tool on this board, made once. */
+  private pinToolOf(): AtlasPinTool {
+    this.pinTool ??= new AtlasPinTool({
+      app: this.app,
+      store: () => (this.path ? this.services.writer.holder(this.path)?.atlasStore ?? null : null) as never,
+      gmView: () => this.board?.sessionView !== true,
+      board: () => this.board,
+      hotkey: () => { const key = new AtlasBridge(this.app).hotkey('pin'); return key ? formatHotkey(key) : null; },
+    });
+    return this.pinTool;
+  }
+
+  /** A pin's right-click menu: Atlas's (open, edit, preview, Show to players, its name, a copy, delete), else who may read its note. */
   private pinMenu(id: string, event: MouseEvent): void {
     const path = this.path;
     const map = this.map;
     if (!path || !map) return;
+    const atlas = this.pinTool?.menu(id, { x: event.clientX, y: event.clientY }) ?? [];
+    if (atlas.length > 0) {
+      this.menu?.close();
+      this.menu = new AtlasMenu(this.contentEl.ownerDocument, () => this.pinTool?.menu(id, { x: event.clientX, y: event.clientY }) ?? [], { x: event.clientX, y: event.clientY }, (element, name) => setIcon(element, name), () => { this.menu = null; });
+      return;
+    }
     const entries = (): MenuEntry[] => {
       const pin = this.map?.pins.find((each) => each.id === id);
       return pin ? pinMenuEntries(pin, (readable) => {

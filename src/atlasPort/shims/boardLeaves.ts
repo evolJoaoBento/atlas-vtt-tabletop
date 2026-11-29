@@ -22,3 +22,11 @@ export async function loadAtlasView(_app: App): Promise<any> {
 export function atlasViewOfStore(_app: App, _store: unknown): any {
   return null;
 }
+
+/**
+ * Atlas's `openMapInView`: a scene a pin of the board links, opened in Atlas's own view (Obsidian hands an `.atlasmap` to
+ * it, as a scene tab of the one Atlas view there is).
+ */
+export async function openMapInView(app: App, mapFile: { path: string }): Promise<void> {
+  await app.workspace.openLinkText(mapFile.path, '', false);
+}
