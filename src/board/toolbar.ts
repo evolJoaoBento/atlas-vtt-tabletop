@@ -703,10 +703,6 @@ export class BoardToolbar {
       const cell = this.actions.pin?.cell?.();
       return cell === null ? { label: t('fog.needsNewerAtlas') } : cell?.unavailable ? { label: at('toolbar.snapNeedsGrid') } : null;
     });
-    this.pinPanel.addEventListener('keydown', (event) => {
-      event.stopPropagation();
-      if (event.key === 'Escape') { event.preventDefault(); this.closePinMenu(); }
-    });
     this.pinMenuButton.addEventListener('click', () => (this.pinPanel.hidden ? this.openPinMenu() : this.closePinMenu()));
     this.pinGroup.style.display = this.actions.pin ? '' : 'none';
     // Atlas's Measure tool group (`MeasureToolGroup.tsx`): face shows the active mode, chevron opens drag distance & rules.
@@ -2546,10 +2542,20 @@ export class BoardToolbar {
     this.pinMenuButton.classList.add('atlas-is-active');
     this.pinMenuButton.setAttribute('aria-expanded', 'true');
     this.row.ownerDocument.addEventListener('pointerdown', this.onOutside, true);
+    this.row.ownerDocument.addEventListener('keydown', this.onPinMenuKey, true);
   }
+
+  /** Escape closes the pin options wherever the focus is (the chevron keeps it once pressed), and only them. */
+  private readonly onPinMenuKey = (event: KeyboardEvent): void => {
+    if (event.key !== 'Escape' || this.pinPanel.hidden) return;
+    event.preventDefault();
+    event.stopPropagation();
+    this.closePinMenu();
+  };
 
   closePinMenu(): void {
     if (this.pinPanel.hidden) return;
+    this.row.ownerDocument.removeEventListener('keydown', this.onPinMenuKey, true);
     this.pinPanel.hidden = true;
     this.pinMenuButton.classList.remove('atlas-is-active');
     this.pinMenuButton.setAttribute('aria-expanded', 'false');

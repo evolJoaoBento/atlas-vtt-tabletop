@@ -10375,6 +10375,9 @@ feature('pin tool', async ({ page, shot }) => {
   const stillOff = await tool(() => window.boardTest.pinStore.getState().toolSwitches.pinCell);
   await tool(() => { const { pinStore } = window.boardTest; pinStore.setState({ grid: { ...pinStore.getState().grid, enabled: true } }); });
   check('pin tool: on a hex grid the switch is Link to hex; without a grid it is disabled and does not turn', offAgain === false && hexLabel === 'Link to hex' && noGrid.label === 'Snap' && noGrid.disabled && noGrid.toggle === 'true' && stillOff === false, JSON.stringify([offAgain, hexLabel, noGrid, stillOff]));
+  // Escape with the focus on the chevron (as a press on it leaves it), not in the menu.
+  await pinChevron.click(); await wait(100); await pinChevron.click(); await wait(100);
+  await pinChevron.focus();
   await page.keyboard.press('Escape');
   await wait(100);
   check('pin tool: Escape closes its options and keeps the tool', !(await pinPanel.isVisible()) && await tool(() => window.boardTest.board.pinToolActive));
