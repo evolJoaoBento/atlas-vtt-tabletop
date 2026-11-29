@@ -23,10 +23,13 @@ export interface BoardPinTool {
   pointer(at: { x: number; y: number } | null, shift: boolean): void;
   /** A click on the map with the tool on: Atlas's picker asks which note, and the pin is placed there. */
   click(at: { x: number; y: number }, shift: boolean): void;
-  /** Opens what the pin links, as Atlas opens it (a note at its heading, a scene, an encounter folder's roll). */
-  open(id: string): void;
-  /** Moves a pin (a drag let go): one step of Atlas's undo. */
-  move(id: string, x: number, y: number): void;
+  /**
+   * Opens what the pin links, as Atlas opens it (a note at its heading, a scene, an encounter folder's roll); false where no
+   * Atlas view holds the map (the board opens the note itself then).
+   */
+  open(id: string): boolean;
+  /** Moves a pin (a drag let go): one step of Atlas's undo; false where it could not be written (the pin goes back). */
+  move(id: string, x: number, y: number): boolean;
   /** Atlas's key for the tool, as the shortcut help writes it; null without one. */
   hotkey(): string | null;
 }

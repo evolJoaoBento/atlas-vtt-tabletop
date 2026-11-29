@@ -697,7 +697,7 @@ async function main(): Promise<void> {
     deleteMeasure: (id) => { measureEdit.log.push(`delete ${id}`); editKept((list) => list.filter((entry) => entry.id !== id), 'measure removed'); },
     measureHotkeys: () => ({ measure: 'M', measureKeep: 'K', gmView: 'Shift + D', diceTray: 'R', diceLog: 'Enter' }),
     // Atlas's map shortcuts as the shell routes them (src/board/boardAtlasTools.ts): the GM view key, which is Shift + D here.
-    atlasKey: (event) => { const action = boardHotkeyAction(event, (id) => DEFAULT_MAP_HOTKEYS[id] ?? null); return action === 'gmView' ? board.toggleGmView() : action === 'peek' ? board.peek(true, event.key.toLowerCase()) : action === 'measure' ? board.measureKey(event) : action === 'delete' ? board.deleteSelection() : false; },
+    atlasKey: (event) => { const action = boardHotkeyAction(event, (id) => DEFAULT_MAP_HOTKEYS[id] ?? null); return action === 'gmView' ? board.toggleGmView() : action === 'peek' ? board.peek(true, event.key.toLowerCase()) : action === 'measure' ? board.measureKey(event) : action === 'delete' ? board.deleteSelection() : action === 'pin' ? board.togglePinTool() : false; },
     gmView: () => gmViewSwitch.on,
     coarsePointer: () => pointer.coarse,
     setGmView: (on) => { if (gmViewSwitch.on === null) return false; gmViewSwitch.on = on; gmViewSwitch.sets.push(on); board.gmViewChanged(); return true; },
@@ -806,7 +806,7 @@ async function main(): Promise<void> {
   };
   const pinStore = createStore<Record<string, unknown>>()((set, get) => ({
     mapPath: 'map.atlasmap', mapLoaded: true, isGMView: true, activeTool: 'move', levels: [], toolSwitches: {},
-    grid: { type: 'square', size: 70, offsetX: 0, offsetY: 0 },
+    grid: { enabled: true, visible: true, type: 'square', size: 70, offsetX: 0, offsetY: 0 },
     objects: { pins: Object.fromEntries(map.pins.map((pin) => [pin.id, { id: pin.id, kind: 'pin', x: pin.x, y: pin.y, notePath: pin.notePath, icon: pin.icon, ...(pin.label && { label: pin.label }) }])) },
     addNotePin: (x: number, y: number, notePath: string, icon?: string, options: { hex?: boolean } = {}) => {
       const id = `pin-${Object.keys((get().objects as { pins: object }).pins).length + 1}`;

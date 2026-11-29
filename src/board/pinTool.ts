@@ -125,7 +125,8 @@ export class AtlasPinTool implements BoardPinTool {
   }
 
   pointer(at: { x: number; y: number } | null, shift: boolean): void {
-    if (!this.on || !at) return;
+    // Atlas's map state is read for the cell switch and the grid: none while no Atlas view holds the map.
+    if (!this.on || !at || !this.deps.store()) return;
     this.bus.emit('viewport-pointer-move', { worldX: at.x, worldY: at.y, shiftKey: shift });
   }
 
@@ -135,16 +136,20 @@ export class AtlasPinTool implements BoardPinTool {
     this.asked(() => this.bus.emit('canvas-click', { x: screen.x, y: screen.y, worldX: at.x, worldY: at.y, shiftKey: shift }));
   }
 
-  open(id: string): void {
+  open(id: string): boolean {
     const pin = this.pin(id);
-    if (pin) this.tool.openLinkedNote(pin as never);
+    if (!pin) return false;
+    this.tool.openLinkedNote(pin as never);
+    return true;
   }
 
-  move(id: string, x: number, y: number): void {
+  move(id: string, x: number, y: number): boolean {
     const state = this.deps.store()?.getState();
-    if (!state?.patchObject || !this.pin(id)) return;
+    if (!state?.patchObject || !this.pin(id)) return false;
     state.patchObject('pins', id, { x, y });
+    return true;
   }
+
 
   hotkey(): string | null { return this.deps.hotkey(); }
 

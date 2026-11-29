@@ -10297,6 +10297,39 @@ feature('pin tool', async ({ page, shot }) => {
   const hillPin = await tool(() => { const { board, pinRecord } = window.boardTest; const add = pinRecord.adds[1]; const piece = board.pins.find((pin) => pin.pin.notePath === 'Notes/Area.md' && Math.hypot(pin.pin.x - add.x, pin.pin.y - add.y) < 1); return { add, y: piece?.object3d.position.y }; });
   check('pin tool: the pin keeps only its place on the map, and stands on the shape\'s top', hillPin.add && Math.hypot(hillPin.add.x - 700, hillPin.add.y - 250) < 8 && !('z' in hillPin.add) && Math.abs(hillPin.y - hill * 2 - hill * 0.6) < 3, JSON.stringify(hillPin));
   await shot('pin-on-hill');
+  // Real keys: a name typed into the picker (p, f, m, v and spaces among it) is the picker's, no shortcut of the board's.
+  const empty = await at(850, 650);
+  await page.mouse.move(empty.x, empty.y);
+  await page.mouse.down(); await page.mouse.up();
+  await wait(400);
+  await page.keyboard.type('pf m v');
+  await wait(200);
+  const typed = await tool(() => { const { board } = window.boardTest; return { tool: board.pinToolActive, fog: board.toolbarActions().fog.state().on, measure: board.tools.tool, text: document.querySelector('#atlas-note-pin-dropdown input')?.value }; });
+  check('pin tool: keys typed into the picker are its own (no shortcut runs, the tool stays on)', await picker.isVisible() && typed.tool && !typed.fog && typed.measure === 'move' && typed.text === 'pf m v', JSON.stringify(typed));
+  await page.keyboard.press('Escape');
+  await wait(400);
+  check('pin tool: Escape in the picker closes only the picker', !(await picker.isVisible().catch(() => false)) && await tool(() => window.boardTest.board.pinToolActive));
+  // Shift: the pin goes in the middle of the square clicked (Atlas's cell switch, turned on while Shift is held).
+  const square = await at(882, 612);
+  await page.mouse.move(square.x, square.y);
+  await page.keyboard.down('Shift');
+  await page.mouse.down(); await page.mouse.up();
+  await page.keyboard.up('Shift');
+  await wait(400);
+  await picker.locator('input').fill('Tavern');
+  await wait(300);
+  await page.keyboard.press('Enter');
+  await wait(500);
+  const centred = await tool(() => window.boardTest.pinRecord.adds.at(-1));
+  check('pin tool: Shift puts the pin in the middle of its square', centred && centred.x === 875 && centred.y === 595, JSON.stringify(centred));
+  // P, pressed on the board, puts the tool down and takes it up again (Atlas's pin key).
+  await tool(() => window.boardTest.board.canvas.focus());
+  await page.keyboard.press('p');
+  await wait(150);
+  const offByKey = await tool(() => window.boardTest.board.pinToolActive);
+  await page.keyboard.press('p');
+  await wait(150);
+  check('pin tool: P puts it down and takes it up again', !offByKey && await tool(() => window.boardTest.board.pinToolActive));
   // Escape puts the tool down; another tool does too.
   await page.mouse.move(p.x, p.y);
   await page.keyboard.press('Escape');
@@ -10338,6 +10371,17 @@ feature('pin tool', async ({ page, shot }) => {
   await page.locator('.atlas-ctx-menu').getByText('Delete', { exact: true }).first().click();
   await wait(500);
   check('pin tool: Delete removes the pin with Atlas\'s action', JSON.stringify(await tool(() => window.boardTest.pinRecord.removed)) === '["p1"]' && !(await tool(() => window.boardTest.board.map.pins.some((pin) => pin.id === 'p1'))));
+  // A pin linked to a hex is not dragged (Atlas drags none): the drag turns the camera, nothing is written.
+  await tool(() => { const { pinStore } = window.boardTest; pinStore.getState().patchObject('pins', 'p2', { hex: true }); });
+  await wait(300);
+  const writes = await tool(() => window.boardTest.pinRecord.patches.length);
+  const hexPin = await at(1100, 700, hill * 0.6);
+  await page.mouse.move(hexPin.x, hexPin.y);
+  await page.mouse.down();
+  await page.mouse.move(hexPin.x + 60, hexPin.y + 20, { steps: 5 });
+  await page.mouse.up();
+  await wait(300);
+  check('pin tool: a pin linked to a hex is not dragged', (await tool(() => window.boardTest.pinRecord.patches.length)) === writes, JSON.stringify(await tool((from) => window.boardTest.pinRecord.patches.slice(from), writes)));
   await tool(() => { const { board, shapes } = window.boardTest; shapes.length = 0; board.refresh(); });
 });
 

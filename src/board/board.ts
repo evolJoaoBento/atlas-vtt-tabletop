@@ -1273,6 +1273,8 @@ export class Board {
 
   /** Shows a map: the first load frames it, later loads (the file changed) keep the camera where it is. */
   async load(map: BoardMap, shiftY = 0, carry: Placement = NO_PLACEMENT): Promise<void> {
+    // Another scene: the pin tool is put down, and Atlas's picker with it (a pin asked for here would land on the other map).
+    if (this.map && map.path !== this.map.path) this.setPinTool(false);
     this.showCell(null);
     const first = this.map === null;
     const sameImage = this.map?.background === map.background;
@@ -4317,7 +4319,7 @@ export class Board {
       const id = this.pinAt(x, y);
       const piece = id ? this.pins.find((each) => each.pin.id === id) : null;
       const at = this.standPoint(x, y);
-      if (id && piece && at) {
+      if (id && piece && at && !piece.pin.hex) {
         const from = { x: piece.pin.x, y: piece.pin.y };
         this.press = { kind: 'pin', id, x, y, moved: false, grab: { dx: from.x - at.x, dy: from.y - at.y }, from };
         return;
@@ -5419,16 +5421,16 @@ export class Board {
   private dropPin(press: Extract<Press, { kind: 'pin' }>, x: number, y: number): void {
     const piece = this.pins.find((each) => each.pin.id === press.id);
     if (!press.moved) {
-      this.host.pinTool?.open(press.id);
+      if (this.host.pinTool?.open(press.id) !== true && piece?.pin.notePath) this.host.openNote(piece.pin.notePath);
       return;
     }
     const at = this.standPoint(x, y);
     if (!piece) return;
     if (!at) { piece.moveTo(press.from.x, press.from.y); this.wake(true); return; }
     const to = { x: at.x + press.grab.dx, y: at.y + press.grab.dy };
+    if (this.host.pinTool?.move(press.id, to.x, to.y) !== true) { piece.moveTo(press.from.x, press.from.y); this.wake(true); return; }
     piece.pin.x = to.x;
     piece.pin.y = to.y;
-    this.host.pinTool?.move(press.id, to.x, to.y);
     this.wake(true);
   }
 
