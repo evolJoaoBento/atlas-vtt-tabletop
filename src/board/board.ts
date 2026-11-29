@@ -41,7 +41,8 @@ import { TokenLabels, type HoverTarget } from './labels';
 import type { BoardMap, BoardToken } from './mapModel';
 import { ResourceControls, openValueEditor, type ControlSpec, type EditorAnchor, type ScreenRect, type ValueEditor } from './resourceControls';
 import { isDefeated, resourceUpdate, withCurrent, type ResourceValue } from './resources';
-import { IconPiece, InkPiece, PinPiece, PropPiece, TextPiece, TokenPiece, type PoseContext } from './pieces';
+import { IconPiece, InkPiece, PIN_LIFT, PinPiece, PropPiece, TextPiece, TokenPiece, type PoseContext } from './pieces';
+import type { BoardPinTool, PinPreview } from './pinPlacing';
 import { numberCells, type CellNumbers } from './cellNumbers';
 import { stripGeometry } from './surface';
 import { addCutaway, newCutaway } from './cutaway';
@@ -439,6 +440,8 @@ export interface BoardHost {
   wallMenu(id: string, event: MouseEvent): void;
   /** A pin's right-click menu (the GM's board: Readable by players). Without it a right-click on a pin does nothing of its own. */
   pinMenu?(id: string, event: MouseEvent): void;
+  /** Atlas's Note Pin tool (the GM's board in Obsidian, `pinTool.ts`): its picker places a pin; a pin's note opens and a dragged pin moves as Atlas's do. */
+  pinTool?: BoardPinTool;
   /** The fog menu (Reveal, Hide, Delete) opened at a right-click, in Atlas's menu style; `onClose` once it has closed, however. */
   fogMenu?(entries: MenuEntry[], event: MouseEvent, onClose: () => void): void;
   /** The board's ambient light (0–1), and keeping a new level. */
@@ -639,6 +642,8 @@ type Press =
   | {
     kind: 'camera'; button: number; x: number; y: number; lastX: number; lastY: number; moved: boolean;
     token: string | null; prop: string | null; pin: string | null; door: string | null; light: string | null;
+    /** The pin tool is on and the press fell on the ground: a click places a pin there (a drag still turns the camera). */
+    placePin?: true;
     /** The spot of the board a pan holds under the pointer. */
     grab: { x: number; y: number } | null;
   }
@@ -670,6 +675,8 @@ type Press =
   | { kind: 'water'; last: { x: number; y: number } }
   /** The fog tool's drag under way (`fogTool.ts` keeps it). */
   | { kind: 'fog' }
+  /** A press on a pin of the GM's board: a drag moves it over the ground (Atlas: with any tool), a click opens its note. */
+  | { kind: 'pin'; id: string; x: number; y: number; moved: boolean; grab: { dx: number; dy: number }; from: { x: number; y: number } }
   /** A press on a kept measurement's handle: a click opens its popover, a drag moves, resizes or turns it. */
   | { kind: 'measureHandle'; ref: HandleRef; x: number; y: number; moved: boolean; grabbed: { x: number; y: number } | null; from: { x: number; y: number } | null };
 
@@ -821,6 +828,10 @@ export class Board {
   private hasImage = false;
   private readonly tokens = new Map<string, TokenEntry>();
   private pins: PinPiece[] = [];
+  /** Atlas's Note Pin tool is on (P): a click on the ground places a pin. */
+  private pinToolOn = false;
+  /** The pin the tool would place, standing under the pointer; its look, so it is drawn again only when that changes. */
+  private pinPreview: { piece: PinPiece; key: string } | null = null;
   private icons: IconPiece[] = [];
   private texts: TextPiece[] = [];
   private inks: InkPiece[] = [];
@@ -1085,7 +1096,7 @@ export class Board {
       ...(this.host.setWallEdges && { setWallEdges: (edges: WallEdges) => this.host.setWallEdges?.(edges) }),
       playerViewOpen: () => this.host.playerViewOpen(),
       laserOn: () => this.laserOn,
-      selectTool: (tool) => { this.fogTool?.setOn(false); this.waterTool = null; this.shapeEditor?.setActive(false); this.showBrush(); this.stopPainting(); this.putMeasureAway(); this.setLaser(tool === 'laser'); this.toolbar.refresh(); },
+      selectTool: (tool) => { this.fogTool?.setOn(false); this.setPinTool(false); this.waterTool = null; this.shapeEditor?.setActive(false); this.showBrush(); this.stopPainting(); this.putMeasureAway(); this.setLaser(tool === 'laser'); this.toolbar.refresh(); },
       ...(this.audience === 'gm' && {
         mode: () => this.host.boardMode?.() ?? null,
         setMode: (mode: 'play' | 'edit' | 'cinematic') => this.setMode(mode),
@@ -1128,6 +1139,7 @@ export class Board {
         placeArTable: () => { if (this.arTable) this.placeTable(true); else this.host.warn(t('arTable.none')); },
       }),
       ...(this.fogTool && { fog: this.fogBarActions() }),
+      ...(this.audience === 'gm' && this.host.pinTool && { pin: { on: () => this.pinToolOn, toggle: () => this.setPinTool(!this.pinToolOn), hotkey: () => this.host.pinTool?.hotkey() ?? null } }),
       waterTool: () => this.waterTool,
       ...(this.audience === 'gm' && this.host.setGround && {
         ground: () => this.groundSettings(),
@@ -1141,7 +1153,7 @@ export class Board {
       }),
       setWaterTool: (mode) => {
         this.shiftErase = false;
-        if (mode) { this.stopPainting(); this.shapeEditor?.setActive(false); this.fogTool?.setOn(false); }
+        if (mode) { this.stopPainting(); this.shapeEditor?.setActive(false); this.fogTool?.setOn(false); this.setPinTool(false); }
         this.waterTool = mode;
         if (mode && this.tools.tool !== 'move') { this.tools.select('move'); this.toolsChanged(); }
         this.showBrush();
@@ -1166,7 +1178,7 @@ export class Board {
       measureShape: () => this.heldRuler?.shape ?? this.tools.shape,
       selectMeasure: (shape) => {
         if (shape !== null) {
-          this.fogTool?.setOn(false);
+          this.fogTool?.setOn(false); this.setPinTool(false);
           this.waterTool = null;
           this.stopPainting();
           if (this.laserOn) this.setLaser(false);
@@ -1261,6 +1273,8 @@ export class Board {
 
   /** Shows a map: the first load frames it, later loads (the file changed) keep the camera where it is. */
   async load(map: BoardMap, shiftY = 0, carry: Placement = NO_PLACEMENT): Promise<void> {
+    // Another scene: the pin tool is put down, and Atlas's picker with it (a pin asked for here would land on the other map).
+    if (this.map && map.path !== this.map.path) this.setPinTool(false);
     this.showCell(null);
     const first = this.map === null;
     const sameImage = this.map?.background === map.background;
@@ -1838,7 +1852,7 @@ export class Board {
     if (on) {
       if (this.host.boardMode?.() !== 'edit') this.setMode('edit');
       if (this.waterTool) { this.waterTool = null; this.showBrush(); }
-      this.fogTool?.setOn(false);
+      this.fogTool?.setOn(false); this.setPinTool(false);
       this.stopPainting();
       if (this.laserOn) this.setLaser(false);
       if (this.tools.tool !== 'move') { this.tools.select('move'); this.toolsChanged(); }
@@ -2055,7 +2069,7 @@ export class Board {
     // What was rebuilt is sized on screen now: an unsized sprite fills the view for a press made before the next frame.
     const pose = this.lastPose;
     if (pose) {
-      for (const pin of this.pins) pin.pose(pose);
+      for (const pin of this.pins) { pin.standOn(this.standAt(pin.ground)); pin.pose(pose); }
       for (const entry of this.tokens.values()) {
         entry.labels.place(entry.piece.figureHeight(), ringDiameter(map.grid, entry.token.size) / 2, entry.piece.top);
         entry.labels.pose(pose);
@@ -2859,7 +2873,9 @@ export class Board {
         changed = true;
       }
     }
-    for (const pin of this.pins) pin.pose(context);
+    // A pin stands on the ground under it: a raised shape's top (its own corners' heights) or a solid prop, else the floor.
+    for (const pin of this.pins) { pin.standOn(this.standAt(pin.ground)); pin.pose(context); }
+    if (this.pinPreview) { this.pinPreview.piece.standOn(this.standAt(this.pinPreview.piece.ground)); this.pinPreview.piece.pose(context); }
     this.ruler?.traverse((node) => {
       if (!(node as THREE.Sprite).isSprite) return;
       const aspect = (node.userData.aspect as number | undefined) ?? 1;
@@ -3068,6 +3084,7 @@ export class Board {
   private startFog(mode: 'fog' | 'eraser' = 'fog'): void {
     const tool = this.fogTool;
     if (!tool || this.audience !== 'gm') return;
+    this.setPinTool(false);
     if (this.host.boardMode?.() !== 'edit') this.setMode('edit');
     if (this.waterTool) { this.waterTool = null; this.showBrush(); }
     this.shapeEditor?.setActive(false);
@@ -3078,6 +3095,13 @@ export class Board {
   }
 
   /** Atlas's fog key: opens the fog tool, and with it open turns it between Fog and Eraser. False where the board has none. */
+  /** Atlas's pin key (P): takes up the Note Pin tool through the toolbar's way in, or puts it away. */
+  togglePinTool(): boolean {
+    if (this.audience !== 'gm' || !this.host.pinTool) return false;
+    if (this.pinToolOn) { this.setPinTool(false); return true; }
+    return this.toolbar.goTo('pin');
+  }
+
   toggleFogTool(): boolean {
     const tool = this.fogTool;
     if (!tool || this.audience !== 'gm') return false;
@@ -4290,6 +4314,17 @@ export class Board {
       if (this.fogTool.down(x, y, { shift: event.shiftKey, ctrl: event.ctrlKey || event.metaKey }, event.altKey)) this.press = { kind: 'fog' };
       return;
     }
+    // A pin of the GM's board (not in session view, where the GM sees what players see): a drag moves it, a click opens its note.
+    if (event.button === 0 && !this.sessionView && this.host.pinTool && !event.altKey && !(event.ctrlKey || event.metaKey)) {
+      const id = this.pinAt(x, y);
+      const piece = id ? this.pins.find((each) => each.pin.id === id) : null;
+      const at = this.standPoint(x, y);
+      if (id && piece && at && !piece.pin.hex) {
+        const from = { x: piece.pin.x, y: piece.pin.y };
+        this.press = { kind: 'pin', id, x, y, moved: false, grab: { dx: from.x - at.x, dy: from.y - at.y }, from };
+        return;
+      }
+    }
     // The Shapes tool: a click adds a corner, a corner pressed is dragged (Ctrl: raised).
     if (this.shapeEditor?.down(x, y, event.button, event.ctrlKey || event.metaKey)) return;
     // The GM's water brush: a drag paints water over the map (or takes it away).
@@ -4418,7 +4453,9 @@ export class Board {
     const light = event.button === 2 && !token && !prop && !pin ? this.lightAt(x, y) : null;
     const door = event.button === 0 && !pin ? this.doorAt(x, y) : event.button === 2 && !token && !prop && !light && !pin ? this.wallAt(x, y) : null;
     const grab = event.button === 2 ? this.boardPoint(x, y) : null;
-    this.press = { kind: 'camera', button: event.button, x, y, lastX: x, lastY: y, moved: false, token, prop, pin, door, light, grab };
+    // The pin tool's click on the ground (a token, a pin, a door or a light keep their own press, as in Atlas).
+    const placePin = event.button === 0 && this.pinToolOn && this.host.pinTool !== undefined && !pin && !door && !this.lightAt(x, y);
+    this.press = { kind: 'camera', button: event.button, x, y, lastX: x, lastY: y, moved: false, token, prop, pin, door, light, grab, ...(placePin && { placePin: true as const }) };
   }
 
   /**
@@ -4809,6 +4846,8 @@ export class Board {
       return true;
     }
     if (this.audience === 'gm' && key === 'escape' && this.waterTool) { this.waterTool = null; this.showBrush(); this.toolbar.refresh(); return true; }
+    // Escape puts Atlas's Note Pin tool down (its picker, while open, takes Escape itself).
+    if (this.audience === 'gm' && key === 'escape' && this.pinToolOn) { this.setPinTool(false); return true; }
     if (this.audience === 'gm' && key === 'escape' && this.tools.tool === 'measure') { this.tools.select('move'); this.toolsChanged(); return true; }
     if (this.audience === 'gm' && key === 'k' && this.tools.tool === 'measure' && !event.ctrlKey && !event.metaKey && !event.altKey) {
       event.preventDefault();
@@ -4855,6 +4894,7 @@ export class Board {
   /** Lets the tools change from outside (Connect's toolbar): the drawing and the toolbar follow. */
   toolsChanged(): void {
     this.tools.cancel();
+    if (this.tools.tool !== 'move') this.setPinTool(false);
     // The Measure tool put away takes a measurement that still fades with it (Atlas's `putAway`: the live measurement is cleared); a held ruler's own fade is left.
     if (this.tools.tool !== 'measure' && this.heldRuler === null) this.released = null;
     this.showToolOverlay();
@@ -4960,6 +5000,8 @@ export class Board {
     if (this.waterTool) { this.brushAt = this.boardPoint(event.clientX, event.clientY); this.showBrush(); }
     if (this.fogTool?.on) this.fogTool.move(event.clientX, event.clientY, { shift: event.shiftKey, ctrl: event.ctrlKey || event.metaKey }, event.altKey);
     if (press?.kind === 'fog') return;
+    if (this.pinToolOn && (!press || (press.kind === 'camera' && !press.moved))) this.host.pinTool?.pointer(this.standPoint(event.clientX, event.clientY), event.shiftKey);
+    if (press?.kind === 'pin') { this.dragPin(press, event.clientX, event.clientY); return; }
     if (press?.kind === 'gizmo') {
       this.dragGizmo(press, event.clientX, event.clientY, { shift: event.shiftKey, ctrl: event.ctrlKey || event.metaKey, alt: event.altKey });
       return;
@@ -5120,6 +5162,7 @@ export class Board {
     const press = this.press;
     this.press = null;
     if (press?.kind === 'fog') { this.fogTool?.up(event.clientX, event.clientY, { shift: event.shiftKey, ctrl: event.ctrlKey || event.metaKey }, event.altKey); return; }
+    if (press?.kind === 'pin') { this.dropPin(press, event.clientX, event.clientY); return; }
     // A handle let go: the table's new place is saved.
     if (press?.kind === 'gizmo') {
       if (this.tablePlacing) { const table = this.placedTable(); if (table) this.host.tablePlaced?.(table); }
@@ -5346,6 +5389,11 @@ export class Board {
       this.toggleDoor(press.door);
       return;
     }
+    if (press.button === 0 && press.placePin && this.pinToolOn) {
+      const at = this.standPoint(x, y);
+      if (at) this.host.pinTool?.click(at, event.shiftKey);
+      return;
+    }
     if (press.button === 0 && !press.pin) { this.clearGroup(); this.select(null); }
     if (press.button === 2 && press.token) this.host.tokenMenu(press.token, event);
     else if (press.button === 2 && press.prop) this.host.propMenu(press.prop, event);
@@ -5358,9 +5406,105 @@ export class Board {
     }
   }
 
+  /** A pin dragged over the ground: it follows the pointer, standing on what is under it. */
+  private dragPin(press: Extract<Press, { kind: 'pin' }>, x: number, y: number): void {
+    if (!press.moved && Math.hypot(x - press.x, y - press.y) < DRAG_PX) return;
+    press.moved = true;
+    const at = this.standPoint(x, y);
+    const piece = this.pins.find((each) => each.pin.id === press.id);
+    if (!at || !piece) return;
+    piece.moveTo(at.x + press.grab.dx, at.y + press.grab.dy);
+    this.wake(true);
+  }
+
+  /** A pin let go: a drag moves it (one step of Atlas's undo), a click opens what it links as Atlas opens it. */
+  private dropPin(press: Extract<Press, { kind: 'pin' }>, x: number, y: number): void {
+    const piece = this.pins.find((each) => each.pin.id === press.id);
+    if (!press.moved) {
+      if (this.host.pinTool?.open(press.id) !== true && piece?.pin.notePath) this.host.openNote(piece.pin.notePath);
+      return;
+    }
+    const at = this.standPoint(x, y);
+    if (!piece) return;
+    if (!at) { piece.moveTo(press.from.x, press.from.y); this.wake(true); return; }
+    const to = { x: at.x + press.grab.dx, y: at.y + press.grab.dy };
+    if (this.host.pinTool?.move(press.id, to.x, to.y) !== true) { piece.moveTo(press.from.x, press.from.y); this.wake(true); return; }
+    piece.pin.x = to.x;
+    piece.pin.y = to.y;
+    this.wake(true);
+  }
+
+  /** Atlas's Note Pin tool taken up or put away: the other tools are put away for it, its preview goes with it. */
+  setPinTool(on: boolean): void {
+    const next = on && this.audience === 'gm' && this.host.pinTool !== undefined;
+    if (next === this.pinToolOn) return;
+    this.pinToolOn = next;
+    if (next) {
+      this.fogTool?.setOn(false);
+      if (this.waterTool) { this.waterTool = null; this.showBrush(); }
+      this.shapeEditor?.setActive(false);
+      this.stopPainting();
+      if (this.tools.tool !== 'move') { this.tools.select('move'); this.toolsChanged(); }
+      this.setLaser(false);
+    }
+    this.host.pinTool?.setOn(next);
+    if (!next) this.showPinPreview(null);
+    if (this.audience === 'gm') this.toolbar?.refresh();
+    this.wake();
+  }
+
+  get pinToolActive(): boolean {
+    return this.pinToolOn;
+  }
+
+  /** The tool's preview pin, standing on the ground under it (null: none). */
+  showPinPreview(preview: PinPreview | null): void {
+    const map = this.map;
+    if (!preview || !map) {
+      if (this.pinPreview) { this.pinPreview.piece.dispose(); this.pinPreview = null; this.wake(); }
+      return;
+    }
+    const key = `${preview.icon}|${preview.label ?? ''}`;
+    if (!this.pinPreview || this.pinPreview.key !== key) {
+      this.pinPreview?.piece.dispose();
+      const piece = new PinPiece({ id: 'atlas-tabletop-pin-preview', x: preview.x, y: preview.y, notePath: null, icon: preview.icon, label: preview.label, hex: false }, map.grid);
+      piece.object3d.traverse((node) => { const material = (node as THREE.Sprite).material as THREE.SpriteMaterial | undefined; if (material) material.opacity = 0.7; });
+      piece.hitTarget.userData.pinId = undefined;
+      this.scene.add(piece.object3d);
+      this.pinPreview = { piece, key };
+    }
+    this.pinPreview.piece.moveTo(preview.x, preview.y);
+    if (this.lastPose) { this.pinPreview.piece.standOn(this.standAt(this.pinPreview.piece.ground)); this.pinPreview.piece.pose(this.lastPose); }
+    this.wake();
+  }
+
+  /** Where a pin at this place of the map is on screen, standing on its ground (client pixels); null behind the camera. */
+  pinScreenPoint(x: number, y: number): { x: number; y: number } | null {
+    this.applyView();
+    const lift = (this.map?.grid.size ?? 70) * PIN_LIFT;
+    const on = new THREE.Vector3(x, this.standAt({ at: { x, y } }) + lift, y).project(this.view);
+    if (!(on.z > -1 && on.z < 1)) return null;
+    const rect = this.canvas.getBoundingClientRect();
+    return { x: rect.left + ((on.x + 1) / 2) * rect.width, y: rect.top + ((1 - on.y) / 2) * rect.height };
+  }
+
+  /** The place of the map under the pointer as a pin stands on it: on a raised shape's top or a solid prop there, else on the floor. */
+  private standPoint(clientX: number, clientY: number): { x: number; y: number } | null {
+    const targets: THREE.Object3D[] = [...this.shapesView.pickables];
+    for (const piece of this.props.values()) if (piece.placement.solid && piece.body) targets.push(piece.body);
+    if (targets.length > 0) {
+      this.ray(clientX, clientY);
+      for (const target of targets) target.updateWorldMatrix(true, true);
+      const hit = this.raycaster.intersectObjects(targets, true)[0];
+      if (hit) return { x: hit.point.x, y: hit.point.z };
+    }
+    return this.boardPoint(clientX, clientY);
+  }
+
   private cancel(): void {
     const press = this.press;
     this.press = null;
+    if (press?.kind === 'pin') { this.pins.find((each) => each.pin.id === press.id)?.moveTo(press.from.x, press.from.y); this.wake(true); return; }
     // A second finger or a cancelled pointer: a polygon keeps the corners it has (Atlas's `dropDrag`).
     if (press?.kind === 'fog') { this.fogTool?.dropPress(); return; }
     if (press?.kind === 'measureHandle') { this.endMeasureHandle(press, false); return; }
@@ -8064,7 +8208,7 @@ export class Board {
     if (material) {
       // One tool at a time: painting puts the water brush, the Shapes tool, and the ruler away.
       if (this.waterTool) { this.waterTool = null; this.showBrush(); }
-      this.fogTool?.setOn(false);
+      this.fogTool?.setOn(false); this.setPinTool(false);
       this.shapeEditor?.setActive(false);
       if (this.tools.tool !== 'move') { this.tools.select('move'); this.toolsChanged(); }
     }
@@ -8085,7 +8229,7 @@ export class Board {
     this.host.setBoardMode?.(mode);
     if (mode !== 'edit') {
       this.stopPainting();
-      this.fogTool?.setOn(false);
+      this.fogTool?.setOn(false); this.setPinTool(false);
       if (this.waterTool) { this.waterTool = null; this.showBrush(); }
       this.hideHandles();
     }
@@ -8138,7 +8282,7 @@ export class Board {
   setLaser(on: boolean): void {
     if (on) this.putMeasureAway();
     if (on === this.laserOn) return;
-    if (on) this.fogTool?.setOn(false);
+    if (on) this.fogTool?.setOn(false); this.setPinTool(false);
     this.laserOn = on;
     if (on) this.showCell(null);
     if (!on && this.press?.kind === 'laser') this.press = null;

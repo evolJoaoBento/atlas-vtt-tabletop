@@ -18,6 +18,7 @@ export const ATLAS_TEXT_KEYS = [
   'common.delete',
   // The saved rolls' tour, named as Atlas's tray names it (src/dice/savedRollsPanel.tsx).
   'tour.savedRolls.label',
+  'toolbar.notePin',
 ] as const;
 
 /** The fog tool's texts are Atlas 0.18's, the synced snapshot lacks them: `atlasTextFog.ts` has them (generated from 0.18). */

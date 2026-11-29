@@ -16,7 +16,7 @@ export type ToolbarCommandIcon =
   | 'swords' | 'hammer' | 'clapperboard' | 'dice' | 'scroll' | 'notebook'
   | 'list-ordered' | 'settings' | 'undo' | 'redo' | 'hand' | 'flashlight'
   | 'sliders' | 'ruler' | 'shapes' | 'waves' | 'mountain' | 'paint-roller'
-  | 'cloud' | 'ground' | 'radio' | 'coin' | 'image' | 'command' | 'ellipsis' | 'plug' | 'scan' | 'paintbrush' | 'volume';
+  | 'cloud' | 'ground' | 'radio' | 'coin' | 'image' | 'command' | 'ellipsis' | 'plug' | 'scan' | 'paintbrush' | 'volume' | 'map-pin';
 
 export const TOOLBAR_BUTTON_IDS = [
   'undo',
@@ -28,6 +28,7 @@ export const TOOLBAR_BUTTON_IDS = [
   'laser',
   'move-options',
   'fog',
+  'pin',
   'measure',
   'measure-options',
   'water',
@@ -167,6 +168,13 @@ export const TOOLBAR_BUTTONS: Readonly<Record<ToolbarButtonId, ToolbarButtonSpec
     available: ({ actions }) => actions.fog !== undefined,
     toggle: true,
     active: ({ actions }) => actions.fog?.state().on === true,
+  },
+  pin: {
+    id: 'pin', label: at('toolbar.notePin'), icon: 'map-pin', modes: ['edit', 'play'],
+    keywords: ['pin', 'note', 'note pin', 'link', 'marker', 'place'],
+    available: ({ actions }) => actions.pin !== undefined,
+    toggle: true,
+    active: ({ actions }) => actions.pin?.on() === true,
   },
   measure: {
     id: 'measure', label: 'Measure', icon: 'ruler', modes: ['play'],

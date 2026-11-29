@@ -1,6 +1,6 @@
 // Atlas source: src/app/services/PlayerSceneOverlay.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
-import type { EventEmitter } from '../../shims/atlasTypes';
+import type { EventEmitter } from '../utils/typedEmitter';
 import type { StoreApi } from 'zustand';
 import { shallow } from 'zustand/vanilla/shallow';
 import type { ViewAtlasState } from '../../shims/paletteSettings';

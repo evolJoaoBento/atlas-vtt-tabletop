@@ -161,6 +161,7 @@ export class BoardAtlasTools {
       case 'paste': return board.pasteSelection();
       case 'duplicate': return board.duplicateSelection();
       case 'fog': return board.toggleFogTool();
+      case 'pin': return board.togglePinTool();
       case 'brushSmaller': return board.stepFogBrush(-1, event.repeat);
       case 'brushLarger': return board.stepFogBrush(1, event.repeat);
       case 'gmView': return board.toggleGmView();

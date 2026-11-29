@@ -73,6 +73,13 @@ for (const [name, tag] of [['createDiv', 'div'], ['createSpan', 'span'], ['creat
     return made;
   };
 }
+// `parent.createSvg('svg', { attr })`: an SVG child (Atlas 0.21's pin picker draws its glyphs so).
+(Element.prototype as unknown as Record<string, unknown>).createSvg ??= function (this: Element, tag: string, options?: never): SVGElement {
+  const made = this.ownerDocument.createElementNS(SVG_NS, tag);
+  apply(made as never, options);
+  this.appendChild(made);
+  return made as SVGElement;
+};
 elementProto.addClass ??= function (this: HTMLElement, ...names: string[]): void { this.classList.add(...names); };
 elementProto.removeClass ??= function (this: HTMLElement, ...names: string[]): void { this.classList.remove(...names); };
 elementProto.hasClass ??= function (this: HTMLElement, name: string): boolean { return this.classList.contains(name); };

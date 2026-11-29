@@ -157,6 +157,8 @@ export const ALLOWED_PACKAGES = [
   'jszip',
   // Atlas 0.21's dice renderer (dice3d), which draws the Dice Lab's pictures of each die; the board's own 3D view bundles it.
   'three',
+  // Obsidian's editor, which Atlas's pin note opening reads (services/noteHeadings.ts); Obsidian provides it (esbuild's externals).
+  '@codemirror/view',
 ];
 
 /**
@@ -279,6 +281,10 @@ export const NEWER_ENTRIES = [
   'react/components/dice/DicePresetsPanel.tsx',
   'react/components/dice/DicePresetEditor.tsx',
   'onboarding/savedRollsTour.ts',
+  // Atlas 0.21's Note Pin tool (P): its picker (icons, the note search, a note or a dungeon made for the pin), the cell switch,
+  // editing a pin; the board draws its preview and places the picker (`src/board/pinTool.ts`).
+  'tools/NotePinTool.ts',
+  'selection/pinActionList.ts',
   // Atlas 0.19: dice sets that offer advantage only where they have a rule for it (a Plain d20 for a collection without a system).
   'gameSystems/builtInDiceSets.ts',
   'gameSystems/diceSetResolution.ts',

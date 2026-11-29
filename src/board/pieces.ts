@@ -76,7 +76,7 @@ const HIDDEN_OPACITY = 0.5;
 const PIN_PX = 40;
 const TITLE_PX = 22;
 /** How far a pin floats over the board, in grid cells. */
-const PIN_LIFT = 0.6;
+export const PIN_LIFT = 0.6;
 
 const EDGE_COLOR = 0x2b2118;
 /**
@@ -526,9 +526,15 @@ export class PinPiece {
   private readonly title: THREE.Sprite | null;
   private readonly titleAspect: number;
 
-  constructor(readonly pin: BoardPin, grid: BoardGrid) {
+  /** Where it stands on the map (a hex pin at its hex's centre), and the height of the ground there as last found (`standAt`). */
+  readonly ground: { at: { x: number; y: number }; stand?: { x: number; y: number; version: number; value: number } };
+  private readonly lift: number;
+
+  constructor(readonly pin: BoardPin, private readonly grid: BoardGrid) {
     const at = pin.hex && grid.type !== 'square' ? hexCenter(grid, pin.x, pin.y) : { x: pin.x, y: pin.y };
-    this.object3d.position.set(at.x, grid.size * PIN_LIFT, at.y);
+    this.ground = { at };
+    this.lift = grid.size * PIN_LIFT;
+    this.object3d.position.set(at.x, this.lift, at.y);
     this.hitTarget = new THREE.Sprite(new THREE.SpriteMaterial({ map: pinTexture(pin), sizeAttenuation: false, transparent: true }));
     this.hitTarget.userData.pinId = pin.id;
     this.object3d.add(this.hitTarget);
@@ -543,6 +549,20 @@ export class PinPiece {
       this.title = null;
       this.titleAspect = 1;
     }
+  }
+
+  /** Moves the pin to a place of the map (dragged): its ground is found there again. */
+  moveTo(x: number, y: number): void {
+    const at = this.pin.hex && this.grid.type !== 'square' ? hexCenter(this.grid, x, y) : { x, y };
+    this.ground.at = at;
+    delete this.ground.stand;
+    this.object3d.position.x = at.x;
+    this.object3d.position.z = at.y;
+  }
+
+  /** Stands the pin on the ground under it: `height`, the top of a raised shape or a solid prop there, or 0 (the floor). */
+  standOn(height: number): void {
+    this.object3d.position.y = height + this.lift;
   }
 
   /** Keeps the pin and its title one size on screen. */

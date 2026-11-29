@@ -47,7 +47,11 @@ test("Atlas's default keys reach their board actions", () => {
 });
 
 test('the camera letters and the 2D-only tools do nothing here', () => {
-  for (const letter of ['w', 'a', 's', 'd', 'q', 'e', 'b', 't', 'p']) assert.equal(boardHotkeyAction(key({ key: letter }), defaults), null, letter);
+  for (const letter of ['w', 'a', 's', 'd', 'q', 'e', 'b', 't']) assert.equal(boardHotkeyAction(key({ key: letter }), defaults), null, letter);
+});
+
+test("Atlas's pin key takes up the board's Note Pin tool", () => {
+  assert.equal(boardHotkeyAction(key({ key: 'p' }), defaults), 'pin');
 });
 
 test("the GM's rebinding wins, and a rebinding to a camera letter takes Shift", () => {
@@ -75,8 +79,8 @@ test("the Measure key steps through the modes in the bar's order, passing over R
 });
 
 test("the shortcut help lists Atlas's shortcuts the board has, not its 2D map tools or what the board lacks", () => {
-  for (const id of ['help', 'palette', 'assets', 'measure', 'diceTray', 'fitToken', 'levelUp', 'selectAll', 'delete', 'copy', 'cut', 'paste', 'duplicate', 'initiative', 'nextTurn', 'fog', 'drawSmaller', 'drawLarger', 'lightingPeek']) assert.ok(worksOnBoard(id), id);
-  for (const id of ['draw', 'erase', 'text', 'pin', 'wall', 'audio', 'widget1', 'increase']) assert.ok(!worksOnBoard(id), id);
+  for (const id of ['help', 'palette', 'assets', 'measure', 'diceTray', 'fitToken', 'levelUp', 'selectAll', 'delete', 'copy', 'cut', 'paste', 'duplicate', 'initiative', 'nextTurn', 'fog', 'drawSmaller', 'drawLarger', 'lightingPeek', 'pin']) assert.ok(worksOnBoard(id), id);
+  for (const id of ['draw', 'erase', 'text', 'wall', 'audio', 'widget1', 'increase']) assert.ok(!worksOnBoard(id), id);
 });
 
 test("the board's own keys name the camera and the eyes", () => {

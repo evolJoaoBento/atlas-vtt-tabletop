@@ -39,3 +39,6 @@ export class WorkspaceLeaf {}
 export class FileSystemAdapter {}
 export const debounce = <T extends (...args: never[]) => unknown>(fn: T): T => fn;
 export const requestUrl = async (): Promise<never> => { throw new Error('no network in the harness'); };
+// Atlas 0.21's pin picker reads a note's headings through these.
+export const resolveSubpath = (): null => null;
+export const stripHeading = (heading: string): string => heading.replace(/[#|^\[\]]/g, ' ').replace(/\s+/g, ' ').trim();

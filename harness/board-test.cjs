@@ -560,12 +560,12 @@ server.listen(0, async () => {
       check('Escape turns the laser off', !(await page.evaluate(() => window.boardTest.board.laser)) && !b.visible && (await page.evaluate(() => window.boardTest.board.canvas.style.cursor)) === '', b);
     }
 
-    // 2. A click on a pin opens its note.
+    // 2. A click on a pin opens its note, as Atlas's Note Pin tool opens it.
     const pin = await project(1050, 300, 42);
     await page.mouse.click(pin.x, pin.y);
     await wait(200);
-    r = await record();
-    check('pin click opens its note', r.notes[0] === 'Notes/Tavern.md', r.notes);
+    const opened = await page.evaluate(() => [...window.boardTest.pinRecord.opened]);
+    check('pin click opens its note', opened[0] === 'Notes/Tavern.md', opened);
 
     // 3. A right-click (no drag) on a token opens its menu.
     const heroAt = await project(245, 245, 20);

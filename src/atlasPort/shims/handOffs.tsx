@@ -54,6 +54,15 @@ export async function showDungeonGenerator(app: App, _collectionId?: string): Pr
 }
 
 /**
+ * Atlas 0.21's dungeon made for a pin (`generateDungeonFor`): Atlas's generator stands in its own map view, which the
+ * board is not, so the pin's picker on the board makes none (it says where to) and places no pin for it.
+ */
+export async function generateDungeonFor(_store: unknown, _options: { name: string; collectionId: string }): Promise<null> {
+  new Notice("Tabletop: generate the dungeon from a pin on Atlas's map; the board's picker links notes and scenes.");
+  return null;
+}
+
+/**
  * Atlas 0.15's pressable Counters pips (statblocks/render/shared/noteCounters.tsx): a press in a statblock preview writes
  * the note through Atlas's note writer. On the board the preview stays read only; the pips are pressed in Atlas.
  */
