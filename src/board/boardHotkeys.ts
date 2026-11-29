@@ -3,8 +3,8 @@
  *
  * The board's camera keeps W/A/S/D/Q/E (the user's call, 2026-11-20), so an Atlas binding that is one of those letters
  * works with Shift added on the board (`boardBinding`): Shift+A opens the asset manager. Every other binding is Atlas's
- * as the GM set it. Atlas's tools that live only on its 2D map (draw, erase, text, walls, sound) have no
- * action here (docs/BACKLOG.md).
+ * as the GM set it. Atlas's tools that live only on its 2D map (text, walls, sound) have no action here
+ * (docs/BACKLOG.md).
  */
 import { matchesHotkey, type MapHotkeyId } from '../atlasPort/app/keyboard/mapHotkeys';
 import type { MeasureMode } from '../atlasPort/app/measure/measureTypes';
@@ -22,7 +22,7 @@ export function boardBinding(binding: string | null): string | null {
 /** What an Atlas shortcut does on the board. */
 export type BoardHotkeyAction =
   | 'help' | 'measure' | 'diceTray' | 'diceLog' | 'sceneSwitcher' | 'dashboard' | 'nextMood' | 'silence'
-  | 'fitMap' | 'fitToken' | 'levelUp' | 'levelDown' | 'selectAll' | 'delete' | 'copy' | 'cut' | 'paste' | 'duplicate' | 'fog' | 'pin' | 'brushSmaller' | 'brushLarger' | 'gmView' | 'peek';
+  | 'fitMap' | 'fitToken' | 'levelUp' | 'levelDown' | 'selectAll' | 'delete' | 'copy' | 'cut' | 'paste' | 'duplicate' | 'fog' | 'pin' | 'draw' | 'erase' | 'brushSmaller' | 'brushLarger' | 'gmView' | 'peek';
 
 /**
  * Atlas's shortcuts that do something on the board: these here, Atlas's tools the board opens (`atlasTools.ts`), undo and
@@ -37,6 +37,8 @@ const ON_BOARD: ReadonlySet<MapHotkeyId> = new Set<MapHotkeyId>([
   'fog', 'drawSmaller', 'drawLarger',
   // Atlas's Note Pin tool.
   'pin',
+  // Atlas's Draw tool and its eraser (Shift+E on the board: E turns the camera).
+  'draw', 'erase',
   // The GM view switch (Atlas's D, Shift+D here): the board's players' look.
   'gmView',
   // The lighting peek (Atlas's H): held, the board shows the players' look; a button of the bar's end for a finger.
@@ -71,6 +73,11 @@ export const BOARD_OWN_KEYS: ReadonlyArray<{ heading: string; keys: ReadonlyArra
       { does: 'Fog tool: close the polygon', keys: 'Enter', when: 'polygon shape' },
       { does: "Fog tool: take back the polygon's last corner", keys: 'Backspace / Undo key', when: 'polygon shape' },
       { does: 'Fog tool: drop the polygon', keys: 'Escape', when: 'polygon shape' },
+      { does: 'Draw tool: a line in 15° steps, a square, a circle, the pen straight (Constrain)', keys: 'Shift', when: 'held' },
+      { does: 'Draw tool: place a point freely (Snap)', keys: 'Alt', when: 'held' },
+      { does: 'Draw tool: end a line placed click by click', keys: 'Enter', when: 'Line mode' },
+      { does: "Draw tool: a line's next corner, or take its last back", keys: 'Space / Backspace', when: 'Line mode' },
+      { does: 'Draw tool: drop the shape under way', keys: 'Escape' },
       { does: 'Finish a shape', keys: 'Enter', when: 'Shapes tool' },
       { does: "Remove a shape's corner", keys: 'Delete / Backspace', when: 'Shapes tool' },
     ],
@@ -107,6 +114,8 @@ const ACTION_KEYS: ReadonlyArray<readonly [BoardHotkeyAction, MapHotkeyId]> = [
   ['duplicate', 'duplicate'],
   ['fog', 'fog'],
   ['pin', 'pin'],
+  ['draw', 'draw'],
+  ['erase', 'erase'],
   ['brushSmaller', 'drawSmaller'],
   ['brushLarger', 'drawLarger'],
   ['gmView', 'gmView'],

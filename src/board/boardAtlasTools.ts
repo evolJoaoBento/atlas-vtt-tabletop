@@ -162,8 +162,10 @@ export class BoardAtlasTools {
       case 'duplicate': return board.duplicateSelection();
       case 'fog': return board.toggleFogTool();
       case 'pin': return board.togglePinTool();
-      case 'brushSmaller': return board.stepFogBrush(-1, event.repeat);
-      case 'brushLarger': return board.stepFogBrush(1, event.repeat);
+      case 'draw': return board.toggleDrawTool();
+      case 'erase': return board.drawEraser();
+      case 'brushSmaller': return board.stepDrawSize(-1) || board.stepFogBrush(-1, event.repeat);
+      case 'brushLarger': return board.stepDrawSize(1) || board.stepFogBrush(1, event.repeat);
       case 'gmView': return board.toggleGmView();
       case 'peek': return board.peek(true, event.key.toLowerCase());
     }

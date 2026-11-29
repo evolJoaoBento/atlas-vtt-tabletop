@@ -123,6 +123,19 @@ export interface ToolbarActions {
     cell?(): PinCellSwitch | null;
     setCell?(on: boolean): void;
   };
+  /**
+   * Atlas's Draw tool (B), on the GM's board in Obsidian: whether it is in hand, taking it up or putting it down, its
+   * key, whether its mode is the eraser, and (where the running Atlas has no Draw tool to drive) why it cannot be.
+   * `mountBars` puts Atlas's own bars (`drawToolBar.tsx`) above the toolbar, in the slot the toolbar gives.
+   */
+  draw?: {
+    on(): boolean;
+    toggle(): void;
+    hotkey(): string | null;
+    erasing(): boolean;
+    unavailable(): string | null;
+    mountBars(slot: HTMLElement): void;
+  };
   /** The GM's water brush: painting or erasing (null: off), its radius in grid cells, and how all of the map's water moves. */
   waterTool?(): 'paint' | 'erase' | 'fill' | null;
   setWaterTool?(mode: 'paint' | 'erase' | 'fill' | null): void;
@@ -275,6 +288,9 @@ const LASER_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" st
 /** Lucide's `hand` (ISC): Atlas's Move/Select. */
 const HAND_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2"/><path d="M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg>';
 /** Lucide's `map-pin` (ISC): Atlas's Note Pin tool, as its toolbar draws it. */
+/** Lucide's Pencil and Eraser (Atlas's Draw tool's faces: the pen, and the eraser while it is the mode). */
+const DRAW_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></svg>';
+const ERASER_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/></svg>';
 const MAP_PIN_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0"/><circle cx="12" cy="10" r="3"/></svg>';
 /** Lucide's `lightbulb`, `sunset`, `sun` and `moon` icons (ISC): the lighting choices. */
 const LIGHTING_ICONS: Readonly<Record<LightingChoice, string>> = {
@@ -374,6 +390,9 @@ export class BoardToolbar {
   /** The fog tool's button (beside Move, as Atlas places it) and its two bars. */
   private readonly fogGroup: HTMLElement;
   private readonly pinGroup: HTMLElement;
+  /** Atlas's Draw tool (B): its button, after the pin's, and the slot above the toolbar its bars stand in. */
+  private readonly drawGroup: HTMLElement;
+  private readonly drawButton: HTMLButtonElement;
   private readonly pinButton: HTMLButtonElement;
   /** The pin tool's chevron and its menu (Atlas's `PinToolGroup`): the cell switch, Snap or Link to hex. */
   private readonly pinMenuButton: HTMLButtonElement;
@@ -705,6 +724,27 @@ export class BoardToolbar {
     });
     this.pinMenuButton.addEventListener('click', () => (this.pinPanel.hidden ? this.openPinMenu() : this.closePinMenu()));
     this.pinGroup.style.display = this.actions.pin ? '' : 'none';
+    // Atlas's Draw tool (B): one button after the pin's. Its bars (Atlas's own) stand above the toolbar while it is in hand.
+    this.drawGroup = el('div', 'atlas-tool-group atlas-tabletop-draw-group', bar);
+    this.drawButton = this.registerButton('draw', toolIn(this.drawGroup, DRAW_SVG, () => {
+      const draw = this.actions.draw;
+      if (!draw || draw.unavailable() !== null) return;
+      if (draw.on()) draw.toggle();
+      else this.goTo('draw');
+      this.refresh();
+    }));
+    this.drawButton.setAttribute('aria-label', at('hotkey.draw'));
+    this.viewTooltip.attach(this.drawButton.parentElement!, () => {
+      const draw = this.actions.draw;
+      const why = draw?.unavailable() ?? null;
+      const shortcut = draw?.hotkey();
+      return { label: draw?.erasing() ? at('draw.mode.eraser') : at('hotkey.draw'), ...(why ? { subtitle: why } : {}), ...(shortcut ? { shortcut } : {}) };
+    });
+    if (this.actions.draw) {
+      const slot = el('div', 'atlas-tabletop-draw-slot', this.row);
+      this.actions.draw.mountBars(slot);
+    }
+    this.drawGroup.style.display = this.actions.draw ? '' : 'none';
     // Atlas's Measure tool group (`MeasureToolGroup.tsx`): face shows the active mode, chevron opens drag distance & rules.
     this.measureGroup = el('div', 'atlas-tool-group', bar);
     this.measureButton = this.registerButton('measure', toolIn(this.measureGroup, atlasMeasureIcon('ruler'), () => {
@@ -1426,7 +1466,7 @@ export class BoardToolbar {
       return { label: at(on ? 'toolbar.gmView' : 'toolbar.sessionView', { key: this.actions.gmViewShortcut?.() ?? '' }) };
     });
     // Left to right as they stand; they leave from the right.
-    this.fitOrder.push(laserGroup, this.fogGroup, this.pinGroup, this.measureGroup, this.waterGroup, this.paintGroup, this.lightingGroup, this.groundGroup, this.endSlot);
+    this.fitOrder.push(laserGroup, this.fogGroup, this.pinGroup, this.drawGroup, this.measureGroup, this.waterGroup, this.paintGroup, this.lightingGroup, this.groundGroup, this.endSlot);
     this.fitWatch = new (doc.defaultView ?? window).ResizeObserver(() => this.fit());
     this.fitWatch.observe(container);
     // Presses on the bar and the panel are not the board's: no camera drag, no deselecting.
@@ -1468,6 +1508,14 @@ export class BoardToolbar {
     this.pinButton.setAttribute('aria-pressed', String(pinning));
     if (cinematic) this.closePinMenu();
     if (!this.pinPanel.hidden) this.syncPinMenu();
+    // The Draw tool is the GM's in Play and Edit mode, as Atlas's is in every view; a cutscene puts it down.
+    show(this.drawGroup, editing || playing);
+    if (cinematic && this.actions.draw?.on() === true) this.actions.draw.toggle();
+    const drawing = this.actions.draw?.on() === true;
+    this.drawButton.classList.toggle('is-active', drawing);
+    this.drawButton.setAttribute('aria-pressed', String(drawing));
+    setSvg(this.drawButton, this.actions.draw?.erasing() ? ERASER_SVG : DRAW_SVG);
+    this.drawButton.classList.toggle('atlas-tabletop-unavailable', this.actions.draw?.unavailable() != null);
     show(this.lightingGroup, editing);
     show(this.paintGroup, editing);
     show(this.shapeGroup, editing);
@@ -1749,6 +1797,15 @@ export class BoardToolbar {
         this.closeMeasure();
         this.closeMore();
         if (!this.actions.waterTool?.()) this.actions.setWaterTool?.(this.lastWaterMode);
+        break;
+      case 'draw':
+        this.closeGround();
+        this.closeLaser();
+        this.closeLighting();
+        this.closePaint();
+        this.closeMeasure();
+        this.closeMore();
+        if (this.actions.draw && !this.actions.draw.on() && this.actions.draw.unavailable() === null) this.actions.draw.toggle();
         break;
       case 'pin':
         this.closeGround();

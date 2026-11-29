@@ -15,6 +15,7 @@ import { readLiquids, type BoardLiquid } from './liquids';
 import { levelBackground, onLevel, onLevelRecord, readLevels, resolveLevel, type BoardLevel } from './levels';
 import { annotationList, tokenHeight, type AnnotationRecords } from '../../packages/atlas-shared/src/index';
 import { ownSpeed } from './tokenHeight';
+import { readDrawExtra, type DrawExtra } from './drawSurface';
 
 export type GridType = 'square' | 'hex-vertical' | 'hex-horizontal';
 
@@ -131,6 +132,8 @@ export interface BoardIcon {
   hidden: boolean;
   /** Its place in the one order of drawings, texts and stamps (Atlas 0.16): a later one lies over an earlier one. */
   rank: number;
+  /** Stamped on an upright face on the board: its height there and the face's normal. */
+  wall?: DrawExtra | null;
 }
 
 /**
@@ -154,6 +157,12 @@ export interface BoardInk {
   rank: number;
   /** On the map's own layer, under the tokens; else above them (Atlas 0.16). */
   layer: 'above' | 'map';
+  /** Its line dashed or dotted (Atlas 0.19); null for a whole line. */
+  dash?: 'dashed' | 'dotted' | null;
+  /** Arrowheads at its end or at both ends (Atlas 0.19); null for none. */
+  ends?: 'end' | 'both' | null;
+  /** Painted on an upright face on the board (a wall, a door, a raised shape's side): its points' heights and the face's normal. */
+  wall?: DrawExtra | null;
 }
 
 /** A text label on the map, as Atlas draws it: centred on its place, turned and scaled; read-only on the board. */
@@ -360,12 +369,17 @@ function readAnnotations(drawings: unknown, texts: unknown): { icons: BoardIcon[
     } else if (annotation.shape === 'stamp') {
       const at = annotation.points[0];
       if (!at || !annotation.icon) continue;
-      out.icons.push({ id: annotation.id, icon: annotation.icon, x: at.x, y: at.y, color: annotation.color, size: annotation.width, opacity: annotation.opacity, rotation: annotation.rotation, hidden: annotation.hidden, rank });
+      const wall = readDrawExtra(annotation.record);
+      out.icons.push({ id: annotation.id, icon: annotation.icon, x: at.x, y: at.y, color: annotation.color, size: annotation.width, opacity: annotation.opacity, rotation: annotation.rotation, hidden: annotation.hidden, rank, ...(wall && { wall }) });
     } else {
+      const wall = readDrawExtra(annotation.record);
       out.inks.push({
         id: annotation.id, points: annotation.points.map(({ x, y }) => ({ x, y })), color: annotation.color, width: annotation.width, opacity: annotation.opacity,
         closed: annotation.closed, fill: annotation.fill, holes: annotation.holes.map((ring) => ring.map(({ x, y }) => ({ x, y }))), hidden: annotation.hidden,
         rank, layer: annotation.layer,
+        ...(annotation.dash && { dash: annotation.dash }),
+        ...(annotation.ends && { ends: annotation.ends }),
+        ...(wall && { wall }),
       });
     }
   }

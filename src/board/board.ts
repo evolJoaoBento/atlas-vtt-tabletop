@@ -38,11 +38,13 @@ import { groupFollow, groupLanding, type GroupMember } from './groupMove';
 import { ACTIVE_COLOR, GroupMarks } from './groupMarks';
 import { GroupBar, hpChange, hpKey, turned } from './groupActions';
 import { TokenLabels, type HoverTarget } from './labels';
-import type { BoardMap, BoardToken } from './mapModel';
+import type { BoardInk, BoardMap, BoardToken } from './mapModel';
 import { ResourceControls, openValueEditor, type ControlSpec, type EditorAnchor, type ScreenRect, type ValueEditor } from './resourceControls';
 import { isDefeated, resourceUpdate, withCurrent, type ResourceValue } from './resources';
 import { IconPiece, InkPiece, PIN_LIFT, PinPiece, PropPiece, TextPiece, TokenPiece, type PoseContext } from './pieces';
 import type { BoardPinTool, PinCell, PinPreview } from './pinPlacing';
+import { facesUp, type BoardDrawTool, type DrawHit, type DrawToolBoard } from './drawTool';
+import type { Point3, WallFrame } from './drawSurface';
 import { disposePinCell, pinCellMesh } from './pinCellMesh';
 import { numberCells, type CellNumbers } from './cellNumbers';
 import { stripGeometry } from './surface';
@@ -443,6 +445,12 @@ export interface BoardHost {
   pinMenu?(id: string, event: MouseEvent): void;
   /** Atlas's Note Pin tool (the GM's board in Obsidian, `pinTool.ts`): its picker places a pin; a pin's note opens and a dragged pin moves as Atlas's do. */
   pinTool?: BoardPinTool;
+  /** Atlas's Draw tool (B) on the GM's board in Obsidian (`drawTool.ts`): pen, shapes, stamps, cells and eraser on the board's surfaces. */
+  drawTool?: BoardDrawTool;
+  /** Puts Atlas's Draw tool bars (`drawToolBar.tsx`) in the slot the toolbar gives them. */
+  drawBars?(slot: HTMLElement): void;
+  /** Atlas's keys for the Draw tool and its eraser, as the shortcut help writes them. */
+  drawHotkey?(): string | null;
   /** The fog menu (Reveal, Hide, Delete) opened at a right-click, in Atlas's menu style; `onClose` once it has closed, however. */
   fogMenu?(entries: MenuEntry[], event: MouseEvent, onClose: () => void): void;
   /** The board's ambient light (0–1), and keeping a new level. */
@@ -676,6 +684,7 @@ type Press =
   | { kind: 'water'; last: { x: number; y: number } }
   /** The fog tool's drag under way (`fogTool.ts` keeps it). */
   | { kind: 'fog' }
+  | { kind: 'draw' }
   /** A press on a pin of the GM's board: a drag moves it over the ground (Atlas: with any tool), a click opens its note. */
   | { kind: 'pin'; id: string; x: number; y: number; moved: boolean; grab: { dx: number; dy: number }; from: { x: number; y: number } }
   /** A press on a kept measurement's handle: a click opens its popover, a drag moves, resizes or turns it. */
@@ -831,6 +840,11 @@ export class Board {
   private pins: PinPiece[] = [];
   /** Atlas's Note Pin tool is on (P): a click on the ground places a pin. */
   private pinToolOn = false;
+  /** Atlas's Draw tool is in hand: a press on the board draws. */
+  private drawToolOn = false;
+  /** The drawing under way, and the eraser's ring, as the Draw tool shows them. */
+  private drawLive: InkPiece[] = [];
+  private eraserRing: THREE.Mesh | null = null;
   /** The pin the tool would place, standing under the pointer; its look, so it is drawn again only when that changes. */
   private pinPreview: { piece: PinPiece; key: string } | null = null;
   /** The cell the pin tool would put its pin in, lit up on the ground (Atlas's `hex-link-preview`). */
@@ -838,6 +852,9 @@ export class Board {
   private icons: IconPiece[] = [];
   private texts: TextPiece[] = [];
   private inks: InkPiece[] = [];
+  /** What each drawing laid on the board was laid from: it, its place in the order and the ground under it. */
+  private readonly inkKeys = new WeakMap<InkPiece, string>();
+  private inkGroundKey = '';
   /** The grid's numbered cells, and the cell under the pointer with its highlight and label. */
   private cells: CellNumbers = { at: () => null };
   hoveredCell: string | null = null;
@@ -1099,7 +1116,7 @@ export class Board {
       ...(this.host.setWallEdges && { setWallEdges: (edges: WallEdges) => this.host.setWallEdges?.(edges) }),
       playerViewOpen: () => this.host.playerViewOpen(),
       laserOn: () => this.laserOn,
-      selectTool: (tool) => { this.fogTool?.setOn(false); this.setPinTool(false); this.waterTool = null; this.shapeEditor?.setActive(false); this.showBrush(); this.stopPainting(); this.putMeasureAway(); this.setLaser(tool === 'laser'); this.toolbar.refresh(); },
+      selectTool: (tool) => { this.fogTool?.setOn(false); this.setPinTool(false); this.setDrawTool(false); this.waterTool = null; this.shapeEditor?.setActive(false); this.showBrush(); this.stopPainting(); this.putMeasureAway(); this.setLaser(tool === 'laser'); this.toolbar.refresh(); },
       ...(this.audience === 'gm' && {
         mode: () => this.host.boardMode?.() ?? null,
         setMode: (mode: 'play' | 'edit' | 'cinematic') => this.setMode(mode),
@@ -1142,6 +1159,14 @@ export class Board {
         placeArTable: () => { if (this.arTable) this.placeTable(true); else this.host.warn(t('arTable.none')); },
       }),
       ...(this.fogTool && { fog: this.fogBarActions() }),
+      ...(this.audience === 'gm' && this.host.drawTool && { draw: {
+        on: () => this.drawToolOn,
+        toggle: () => this.setDrawTool(!this.drawToolOn),
+        hotkey: () => this.host.drawHotkey?.() ?? null,
+        erasing: () => this.drawToolOn && this.host.drawTool?.mode() === 'eraser',
+        unavailable: () => (this.host.drawTool?.available() === false ? t('fog.needsNewerAtlas') : null),
+        mountBars: (slot: HTMLElement) => this.host.drawBars?.(slot),
+      } }),
       ...(this.audience === 'gm' && this.host.pinTool && { pin: { on: () => this.pinToolOn, toggle: () => this.setPinTool(!this.pinToolOn), hotkey: () => this.host.pinTool?.hotkey() ?? null, cell: () => this.host.pinTool?.cellSwitch() ?? null, setCell: (on: boolean) => this.host.pinTool?.setCellSwitch(on) } }),
       waterTool: () => this.waterTool,
       ...(this.audience === 'gm' && this.host.setGround && {
@@ -1156,7 +1181,7 @@ export class Board {
       }),
       setWaterTool: (mode) => {
         this.shiftErase = false;
-        if (mode) { this.stopPainting(); this.shapeEditor?.setActive(false); this.fogTool?.setOn(false); this.setPinTool(false); }
+        if (mode) { this.stopPainting(); this.shapeEditor?.setActive(false); this.fogTool?.setOn(false); this.setPinTool(false); this.setDrawTool(false); }
         this.waterTool = mode;
         if (mode && this.tools.tool !== 'move') { this.tools.select('move'); this.toolsChanged(); }
         this.showBrush();
@@ -1181,7 +1206,7 @@ export class Board {
       measureShape: () => this.heldRuler?.shape ?? this.tools.shape,
       selectMeasure: (shape) => {
         if (shape !== null) {
-          this.fogTool?.setOn(false); this.setPinTool(false);
+          this.fogTool?.setOn(false); this.setPinTool(false); this.setDrawTool(false);
           this.waterTool = null;
           this.stopPainting();
           if (this.laserOn) this.setLaser(false);
@@ -1277,7 +1302,9 @@ export class Board {
   /** Shows a map: the first load frames it, later loads (the file changed) keep the camera where it is. */
   async load(map: BoardMap, shiftY = 0, carry: Placement = NO_PLACEMENT): Promise<void> {
     // Another scene: the pin tool is put down, and Atlas's picker with it (a pin asked for here would land on the other map).
-    if (this.map && map.path !== this.map.path) this.setPinTool(false);
+    if (this.map && map.path !== this.map.path) { this.setPinTool(false); this.setDrawTool(false); }
+    // The Draw tool's bars read the level shown, which may be another now.
+    this.host.drawTool?.refresh();
     this.showCell(null);
     const first = this.map === null;
     const sameImage = this.map?.background === map.background;
@@ -1832,6 +1859,43 @@ export class Board {
     return ground ? readGround(ground) : DEFAULT_GROUND;
   }
 
+  /**
+   * Lays the map's drawings on the board, each kept while it, its place in the order and the ground under it are
+   * unchanged: a drawing on the ground lies on the raised shapes under it (`ink3d.ts`).
+   */
+  private layInks(map: BoardMap): void {
+    const ground = this.inkGround();
+    this.inkGroundKey = ground.key;
+    const inkKey = (ink: BoardMap['inks'][number], order: number): string => `${order}|${ground.key}|${JSON.stringify(ink)}`;
+    const keptInks = new Map(this.inks.map((piece, order) => [this.inkKeys.get(piece) ?? '', piece]));
+    this.inks = map.inks.map((ink, order) => {
+      const key = inkKey(ink, order);
+      const old = keptInks.get(key);
+      if (old) {
+        keptInks.delete(key);
+        return old;
+      }
+      const piece = new InkPiece(ink, ground);
+      this.inkKeys.set(piece, key);
+      this.scene.add(piece.object3d);
+      return piece;
+    });
+    for (const piece of keptInks.values()) piece.dispose();
+  }
+
+  /** The ground the drawings lie on: the raised shapes' surface (none: flat), cut a quarter cell fine; `key` changes with it. */
+  private inkGround(): { height: ((x: number, y: number) => number) | null; step: number; key: string } {
+    const shapes = this.drawnShapes;
+    const cell = this.map?.grid.size ?? 50;
+    if (shapes.length === 0) return { height: null, step: 0, key: '' };
+    const height = (x: number, y: number): number => {
+      let value = 0;
+      for (const shape of shapes) { const h = shapeHeightAt(shape, x, y); if (h !== null) value = Math.max(value, h * cell); }
+      return value;
+    };
+    return { height, step: cell / 4, key: `${cell}|${JSON.stringify(shapes.map((shape) => [shape.outline, shape.inner]))}` };
+  }
+
   /** Draws the raised shapes of the level shown (the one being edited as it is now), and the editor's handles with `handles`. */
   private drawShapes(handles = true): void {
     const map = this.map;
@@ -1847,6 +1911,12 @@ export class Board {
       material: (folder) => this.wallLook(folder, false),
     });
     if (handles) this.shapeEditor?.refresh();
+    // The drawings lie on the shapes: laid again where the shapes changed.
+    if ((this.inks.length > 0 || this.icons.length > 0) && this.inkGround().key !== this.inkGroundKey) {
+      this.layInks(map);
+      const height = this.inkGround().height;
+      for (const piece of this.icons) if (!piece.icon.wall) piece.object3d.position.y = (height?.(piece.icon.x, piece.icon.y) ?? 0) + 0.5;
+    }
     this.wake(true);
   }
 
@@ -1855,7 +1925,7 @@ export class Board {
     if (on) {
       if (this.host.boardMode?.() !== 'edit') this.setMode('edit');
       if (this.waterTool) { this.waterTool = null; this.showBrush(); }
-      this.fogTool?.setOn(false); this.setPinTool(false);
+      this.fogTool?.setOn(false); this.setPinTool(false); this.setDrawTool(false);
       this.stopPainting();
       if (this.laserOn) this.setLaser(false);
       if (this.tools.tool !== 'move') { this.tools.select('move'); this.toolsChanged(); }
@@ -1991,7 +2061,8 @@ export class Board {
 
     // Icons are kept across reloads when nothing about them changed: each one loads its glyph, so a rebuilt one
     // would blink out.
-    const iconKey = (icon: BoardMap['icons'][number]): string => JSON.stringify(icon);
+    const iconGround = this.inkGround();
+    const iconKey = (icon: BoardMap['icons'][number]): string => `${iconGround.key}|${JSON.stringify(icon)}`;
     const kept = new Map(this.icons.map((piece) => [iconKey(piece.icon), piece]));
     this.icons = map.icons.map((icon) => {
       const old = kept.get(iconKey(icon));
@@ -1999,26 +2070,13 @@ export class Board {
         kept.delete(iconKey(icon));
         return old;
       }
-      const piece = new IconPiece(icon, () => this.wake(true));
+      const piece = new IconPiece(icon, () => this.wake(true), iconGround.height?.(icon.x, icon.y) ?? 0);
       this.scene.add(piece.object3d);
       return piece;
     });
     for (const piece of kept.values()) piece.dispose();
 
-    // Pen strokes, kept when they and their place in the order are unchanged.
-    const inkKey = (ink: BoardMap['inks'][number], order: number): string => `${order}|${JSON.stringify(ink)}`;
-    const keptInks = new Map(this.inks.map((piece, order) => [inkKey(piece.ink, order), piece]));
-    this.inks = map.inks.map((ink, order) => {
-      const old = keptInks.get(inkKey(ink, order));
-      if (old) {
-        keptInks.delete(inkKey(ink, order));
-        return old;
-      }
-      const piece = new InkPiece(ink);
-      this.scene.add(piece.object3d);
-      return piece;
-    });
-    for (const piece of keptInks.values()) piece.dispose();
+    this.layInks(map);
 
     // Text labels, kept like the icons when nothing about them changed: each one paints its letters.
     const textKey = (text: BoardMap['texts'][number]): string => JSON.stringify(text);
@@ -3087,7 +3145,7 @@ export class Board {
   private startFog(mode: 'fog' | 'eraser' = 'fog'): void {
     const tool = this.fogTool;
     if (!tool || this.audience !== 'gm') return;
-    this.setPinTool(false);
+    this.setPinTool(false); this.setDrawTool(false);
     if (this.host.boardMode?.() !== 'edit') this.setMode('edit');
     if (this.waterTool) { this.waterTool = null; this.showBrush(); }
     this.shapeEditor?.setActive(false);
@@ -4309,6 +4367,11 @@ export class Board {
       this.playerDown(event);
       return;
     }
+    // Atlas's Draw tool: a press draws on the surface under it (the ground, a raised shape, a wall), whatever lies there.
+    if (event.button === 0 && this.drawToolOn && !this.sessionView && this.host.drawTool?.down(x, y, { x, y }, { shift: event.shiftKey, alt: event.altKey })) {
+      this.press = { kind: 'draw' };
+      return;
+    }
     // The GM's fog tool: a drag draws fog (Alt: the other thing). A press on a token is the token's.
     // A press of the tool that begins nothing (Cells without a grid) is swallowed too: nothing under it is dragged or lifted.
     // The press of a token, a pin, a door or a light's bulb is that object's from any tool (Atlas: they take the press and the fog tool draws nothing).
@@ -4849,6 +4912,9 @@ export class Board {
       return true;
     }
     if (this.audience === 'gm' && key === 'escape' && this.waterTool) { this.waterTool = null; this.showBrush(); this.toolbar.refresh(); return true; }
+    // A shape of the Draw tool under way takes Enter, Escape, Backspace and Space; Escape then puts the tool down.
+    if (this.audience === 'gm' && this.drawToolOn && this.host.drawTool?.key(event)) { event.preventDefault(); return true; }
+    if (this.audience === 'gm' && key === 'escape' && this.drawToolOn) { this.setDrawTool(false); return true; }
     // Escape puts Atlas's Note Pin tool down (its picker, while open, takes Escape itself).
     if (this.audience === 'gm' && key === 'escape' && this.pinToolOn) { this.setPinTool(false); return true; }
     if (this.audience === 'gm' && key === 'escape' && this.tools.tool === 'measure') { this.tools.select('move'); this.toolsChanged(); return true; }
@@ -4897,7 +4963,7 @@ export class Board {
   /** Lets the tools change from outside (Connect's toolbar): the drawing and the toolbar follow. */
   toolsChanged(): void {
     this.tools.cancel();
-    if (this.tools.tool !== 'move') this.setPinTool(false);
+    if (this.tools.tool !== 'move') { this.setPinTool(false); this.setDrawTool(false); }
     // The Measure tool put away takes a measurement that still fades with it (Atlas's `putAway`: the live measurement is cleared); a held ruler's own fade is left.
     if (this.tools.tool !== 'measure' && this.heldRuler === null) this.released = null;
     this.showToolOverlay();
@@ -5003,6 +5069,10 @@ export class Board {
     if (this.waterTool) { this.brushAt = this.boardPoint(event.clientX, event.clientY); this.showBrush(); }
     if (this.fogTool?.on) this.fogTool.move(event.clientX, event.clientY, { shift: event.shiftKey, ctrl: event.ctrlKey || event.metaKey }, event.altKey);
     if (press?.kind === 'fog') return;
+    if (this.drawToolOn && (!press || press.kind === 'draw' || (press.kind === 'camera' && !press.moved))) {
+      this.host.drawTool?.move(event.clientX, event.clientY, { x: event.clientX, y: event.clientY }, { shift: event.shiftKey, alt: event.altKey });
+    }
+    if (press?.kind === 'draw') return;
     if (this.pinToolOn && (!press || (press.kind === 'camera' && !press.moved))) this.host.pinTool?.pointer(this.standPoint(event.clientX, event.clientY), event.shiftKey);
     if (press?.kind === 'pin') { this.dragPin(press, event.clientX, event.clientY); return; }
     if (press?.kind === 'gizmo') {
@@ -5165,6 +5235,7 @@ export class Board {
     const press = this.press;
     this.press = null;
     if (press?.kind === 'fog') { this.fogTool?.up(event.clientX, event.clientY, { shift: event.shiftKey, ctrl: event.ctrlKey || event.metaKey }, event.altKey); return; }
+    if (press?.kind === 'draw') { this.host.drawTool?.up(event.clientX, event.clientY, { x: event.clientX, y: event.clientY }, { shift: event.shiftKey, alt: event.altKey }); return; }
     if (press?.kind === 'pin') { this.dropPin(press, event.clientX, event.clientY); return; }
     // A handle let go: the table's new place is saved.
     if (press?.kind === 'gizmo') {
@@ -5460,6 +5531,140 @@ export class Board {
     return this.pinToolOn;
   }
 
+  /** Takes up Atlas's Draw tool, or puts it down; one tool at a time. */
+  setDrawTool(on: boolean): void {
+    const tool = this.host.drawTool;
+    const next = on && this.audience === 'gm' && tool !== undefined && tool.available();
+    if (next === this.drawToolOn) return;
+    // The other tools are put down first: putting one down puts this one down too.
+    if (next) {
+      this.fogTool?.setOn(false);
+      this.setPinTool(false);
+      if (this.waterTool) { this.waterTool = null; this.showBrush(); }
+      this.shapeEditor?.setActive(false);
+      this.stopPainting();
+      if (this.tools.tool !== 'move') { this.tools.select('move'); this.toolsChanged(); }
+      this.setLaser(false);
+    }
+    this.drawToolOn = next;
+    tool?.setOn(next);
+    if (!next) { this.showDrawing([]); this.showEraser(null, 0); }
+    if (this.audience === 'gm') this.toolbar?.refresh();
+    this.wake();
+  }
+
+  get drawToolActive(): boolean {
+    return this.drawToolOn;
+  }
+
+  /** Atlas's draw key (B): takes up the Draw tool through the toolbar's way in, or puts it down. */
+  toggleDrawTool(): boolean {
+    if (this.audience !== 'gm' || !this.host.drawTool) return false;
+    if (this.drawToolOn) { this.setDrawTool(false); return true; }
+    return this.toolbar.goTo('draw');
+  }
+
+  /** Atlas's eraser key (E, Shift+E on the board): the Draw tool's eraser, and from it back to the mode before. */
+  drawEraser(): boolean {
+    const tool = this.host.drawTool;
+    if (this.audience !== 'gm' || !tool) return false;
+    if (!this.drawToolOn && !this.toolbar.goTo('draw')) return false;
+    tool.toggleEraser();
+    this.toolbar.refresh();
+    return true;
+  }
+
+  /** Atlas's draw size keys while the Draw tool is in hand: false while it is not (the fog brush has them then). */
+  stepDrawSize(step: 1 | -1): boolean {
+    if (!this.drawToolOn || !this.host.drawTool) return false;
+    this.host.drawTool.stepSize(step);
+    return true;
+  }
+
+  // ── What the Draw tool asks of the board (`DrawToolBoard`) ──────────────────
+
+  /** The surface under the pointer: a raised shape (its top or its side) or a wall, else the ground. */
+  drawHit(clientX: number, clientY: number): DrawHit | null {
+    this.ray(clientX, clientY);
+    const targets: THREE.Object3D[] = [...this.shapesView.pickables, ...this.walls.paintables];
+    for (const target of targets) target.updateWorldMatrix(true, true);
+    const hit = this.raycaster.intersectObjects(targets, true).find((candidate) => candidate.face && candidate.object.visible && (candidate.object as THREE.Mesh).isMesh && candidate.object.userData.gmOnly !== true);
+    if (!hit || !hit.face) {
+      const ground = this.raycaster.ray.intersectPlane(this.plane, new THREE.Vector3());
+      return ground ? { at: { x: ground.x, y: ground.z, h: 0 }, floor: true, normal: null } : null;
+    }
+    const normal = hit.face.normal.clone().applyMatrix3(new THREE.Matrix3().getNormalMatrix(hit.object.matrixWorld)).normalize();
+    // The side the pointer sees (a face drawn from both sides).
+    if (normal.dot(this.raycaster.ray.direction) > 0) normal.negate();
+    const at = { x: hit.point.x, y: hit.point.z, h: hit.point.y };
+    return facesUp(normal.y) ? { at, floor: true, normal: null } : { at, floor: false, normal: { x: normal.x, y: normal.z } };
+  }
+
+  /** Where the pointer's ray meets the upright plane of `frame`. */
+  faceHit(clientX: number, clientY: number, frame: WallFrame): Point3 | null {
+    this.ray(clientX, clientY);
+    const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(new THREE.Vector3(frame.normal.x, 0, frame.normal.y), new THREE.Vector3(frame.origin.x, 0, frame.origin.y));
+    const at = this.raycaster.ray.intersectPlane(plane, new THREE.Vector3());
+    return at ? { x: at.x, y: at.z, h: at.y } : null;
+  }
+
+  /** The place on the ground or a raised shape's top under the pointer. */
+  floorHit(clientX: number, clientY: number): { x: number; y: number } | null {
+    return this.surfacePoint(clientX, clientY);
+  }
+
+  /** Screen pixels to a map pixel at `at`. */
+  zoomAt(at: Point3): number {
+    const distance = this.view.position.distanceTo(new THREE.Vector3(at.x, at.h, at.y));
+    const units = (2 * distance * Math.tan(THREE.MathUtils.degToRad(this.view.fov) / 2)) / Math.max(1, this.canvas.clientHeight);
+    return units > 0 ? 1 / units : 1;
+  }
+
+  /** Shows the drawing under way, as it will lie (none: hides it). */
+  showDrawing(inks: readonly BoardInk[]): void {
+    for (const piece of this.drawLive) piece.dispose();
+    const ground = this.inkGround();
+    this.drawLive = inks.map((ink) => {
+      const piece = new InkPiece(ink, ground);
+      this.scene.add(piece.object3d);
+      return piece;
+    });
+    this.wake();
+  }
+
+  /** The eraser's ring at `hit`, lying on the surface there (null: hidden). */
+  showEraser(hit: DrawHit | null, radius: number): void {
+    if (!hit || !(radius > 0)) {
+      if (this.eraserRing) { this.eraserRing.visible = false; this.wake(); }
+      return;
+    }
+    if (!this.eraserRing) {
+      this.eraserRing = new THREE.Mesh(new THREE.RingGeometry(0.92, 1, 48), new THREE.MeshBasicMaterial({ color: accent(this.container), transparent: true, opacity: 0.9, depthTest: false, depthWrite: false, side: THREE.DoubleSide }));
+      this.eraserRing.renderOrder = 10;
+      this.scene.add(this.eraserRing);
+    }
+    const ring = this.eraserRing;
+    ring.visible = true;
+    ring.scale.setScalar(radius);
+    if (hit.floor || !hit.normal) {
+      ring.position.set(hit.at.x, hit.at.h + 0.8, hit.at.y);
+      ring.rotation.set(-Math.PI / 2, 0, 0);
+    } else {
+      ring.position.set(hit.at.x + hit.normal.x * 0.8, hit.at.h, hit.at.y + hit.normal.y * 0.8);
+      ring.rotation.set(0, Math.atan2(hit.normal.x, hit.normal.y), 0);
+    }
+    this.wake();
+  }
+
+  /** The map's rectangle, for the Cells mode (a cell ends at its edge). */
+  mapRect(): { x: number; y: number; width: number; height: number } | null {
+    return this.fogMapRect();
+  }
+
+  notice(text: string): void {
+    this.host.fog?.notice(text);
+  }
+
   /** The tool's preview pin, standing on the ground under it (null: none). */
   showPinPreview(preview: PinPreview | null): void {
     const map = this.map;
@@ -5521,6 +5726,7 @@ export class Board {
     if (press?.kind === 'pin') { this.pins.find((each) => each.pin.id === press.id)?.moveTo(press.from.x, press.from.y); this.wake(true); return; }
     // A second finger or a cancelled pointer: a polygon keeps the corners it has (Atlas's `dropDrag`).
     if (press?.kind === 'fog') { this.fogTool?.dropPress(); return; }
+    if (press?.kind === 'draw') { this.host.drawTool?.lose(); return; }
     if (press?.kind === 'measureHandle') { this.endMeasureHandle(press, false); return; }
     if (press?.kind === 'tool') {
       this.tools.cancel();
@@ -8222,7 +8428,7 @@ export class Board {
     if (material) {
       // One tool at a time: painting puts the water brush, the Shapes tool, and the ruler away.
       if (this.waterTool) { this.waterTool = null; this.showBrush(); }
-      this.fogTool?.setOn(false); this.setPinTool(false);
+      this.fogTool?.setOn(false); this.setPinTool(false); this.setDrawTool(false);
       this.shapeEditor?.setActive(false);
       if (this.tools.tool !== 'move') { this.tools.select('move'); this.toolsChanged(); }
     }
@@ -8243,7 +8449,7 @@ export class Board {
     this.host.setBoardMode?.(mode);
     if (mode !== 'edit') {
       this.stopPainting();
-      this.fogTool?.setOn(false); this.setPinTool(false);
+      this.fogTool?.setOn(false); this.setPinTool(false); this.setDrawTool(false);
       if (this.waterTool) { this.waterTool = null; this.showBrush(); }
       this.hideHandles();
     }
@@ -8296,7 +8502,8 @@ export class Board {
   setLaser(on: boolean): void {
     if (on) this.putMeasureAway();
     if (on === this.laserOn) return;
-    if (on) this.fogTool?.setOn(false); this.setPinTool(false);
+    if (on) { this.fogTool?.setOn(false); this.setDrawTool(false); }
+    this.setPinTool(false);
     this.laserOn = on;
     if (on) this.showCell(null);
     if (!on && this.press?.kind === 'laser') this.press = null;

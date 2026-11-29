@@ -168,6 +168,12 @@ export const ALLOWED_PACKAGES = [
  */
 export const PATCHES = [
   {
+    // The board's Draw tool has no Text mode: Text is a tool of its own there (docs/BACKLOG.md).
+    file: 'packages/components/toolbar/DrawToolBar.tsx',
+    find: 'choices={DRAW_MODE_CHOICES}',
+    replace: "choices={DRAW_MODE_CHOICES.filter((choice) => choice.value !== 'text')}",
+  },
+  {
     // Tabletop's own lighting and board settings in the palette's Settings tab, before Atlas's toolbar editor entry.
     file: 'react/components/CommandPalette.tsx',
     find: "    ...(onCustomizeToolbar ? [customizeToolbarCommand(",
@@ -285,6 +291,22 @@ export const NEWER_ENTRIES = [
   // editing a pin; the board draws its preview and places the picker (`src/board/pinTool.ts`).
   'tools/NotePinTool.ts',
   'selection/pinActionList.ts',
+  // Atlas 0.21's Draw tool (B) on the 3D board: its bars (modes, colour, size, players, layer and each mode's own), its
+  // gesture (press, drag, click by click), what a gesture makes, the eraser's cut and the Cells mode's fill; the board
+  // finds the surface under the pointer and draws the strokes (`src/board/drawTool.ts`).
+  'packages/components/toolbar/DrawToolBar.tsx',
+  'pixi/annotations/drawGesture.ts',
+  'annotations/madeDrawing.ts',
+  'annotations/eraseSweep.ts',
+  'annotations/annotationHit.ts',
+  'annotations/annotationsBefore.ts',
+  'annotations/cleanFills.ts',
+  'annotations/cellFill.ts',
+  'annotations/cellGrid.ts',
+  'annotations/drawSnap.ts',
+  'annotations/strokeLook.ts',
+  'pixi/annotations/drawToolState.ts',
+  'annotations/annotationStack.ts',
   // Atlas 0.19: dice sets that offer advantage only where they have a rule for it (a Plain d20 for a collection without a system).
   'gameSystems/builtInDiceSets.ts',
   'gameSystems/diceSetResolution.ts',

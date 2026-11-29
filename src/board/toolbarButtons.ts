@@ -16,7 +16,7 @@ export type ToolbarCommandIcon =
   | 'swords' | 'hammer' | 'clapperboard' | 'dice' | 'scroll' | 'notebook'
   | 'list-ordered' | 'settings' | 'undo' | 'redo' | 'hand' | 'flashlight'
   | 'sliders' | 'ruler' | 'shapes' | 'waves' | 'mountain' | 'paint-roller'
-  | 'cloud' | 'ground' | 'radio' | 'coin' | 'image' | 'command' | 'ellipsis' | 'plug' | 'scan' | 'paintbrush' | 'volume' | 'map-pin';
+  | 'cloud' | 'ground' | 'radio' | 'coin' | 'image' | 'command' | 'ellipsis' | 'plug' | 'scan' | 'paintbrush' | 'volume' | 'map-pin' | 'pencil';
 
 export const TOOLBAR_BUTTON_IDS = [
   'undo',
@@ -30,6 +30,7 @@ export const TOOLBAR_BUTTON_IDS = [
   'fog',
   'pin',
   'pin-options',
+  'draw',
   'measure',
   'measure-options',
   'water',
@@ -181,6 +182,13 @@ export const TOOLBAR_BUTTONS: Readonly<Record<ToolbarButtonId, ToolbarButtonSpec
     id: 'pin-options', label: at('toolbar.pinOptions'), icon: 'sliders', modes: ['edit', 'play'],
     keywords: ['pin', 'note pin', 'options', 'snap', 'hex', 'link to hex', 'cell'],
     available: ({ actions }) => actions.pin !== undefined,
+  },
+  draw: {
+    id: 'draw', label: at('hotkey.draw'), icon: 'pencil', modes: ['edit', 'play'],
+    keywords: ['draw', 'pen', 'line', 'rectangle', 'ellipse', 'stamp', 'cells', 'eraser', 'erase', 'paint', 'spray', 'wall'],
+    available: ({ actions }) => actions.draw !== undefined && actions.draw.unavailable() === null,
+    toggle: true,
+    active: ({ actions }) => actions.draw?.on() === true,
   },
   measure: {
     id: 'measure', label: 'Measure', icon: 'ruler', modes: ['play'],

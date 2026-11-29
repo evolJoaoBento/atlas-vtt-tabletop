@@ -152,6 +152,7 @@ export type TokenSense<_A = any, _B = any, _C = any> = any;
 export type TokenVision<_A = any, _B = any, _C = any> = any;
 export type TokenVisionDefaults<_A = any, _B = any, _C = any> = any;
 export type Trait<_A = any, _B = any, _C = any> = any;
+export type Transform<_A = any, _B = any, _C = any> = any;
 export type TurnMove<_A = any, _B = any, _C = any> = any;
 export type UsedSpan<_A = any, _B = any, _C = any> = any;
 export type UvttFloor<_A = any, _B = any, _C = any> = any;

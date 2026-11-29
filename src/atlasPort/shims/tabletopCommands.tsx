@@ -5,7 +5,7 @@ import {
   Blend, BrickWall, CircleDashed, Clapperboard, Cloud, Command, Dices, Ellipsis, Eye, EyeOff, Flashlight, Focus,
   Hammer, Hand, Image as ImageIcon, Lamp, Layers, ListOrdered, MapPin, Moon, Mountain, NotebookText, Paintbrush, PaintRoller, Plug, Radio,
   Redo2, Ruler, Scan, ScanEye, ScrollText, Settings, Shapes, SlidersHorizontal, SquareStack, Sun, Sunset, Swords, TentTree, Undo2, Volume2, Waves,
-} from 'lucide-react';
+ Pencil } from 'lucide-react';
 import { CoinIcon } from '../app/react/components/CoinIcon';
 import { paletteHost } from '../../palette/paletteHost';
 import type { TabletopCommand } from '../../palette/tabletopCommands';
@@ -17,7 +17,7 @@ const ICONS: Readonly<Record<ToolbarCommandIcon, React.ComponentType>> = {
   swords: Swords, hammer: Hammer, clapperboard: Clapperboard, dice: Dices, scroll: ScrollText, notebook: NotebookText,
   'list-ordered': ListOrdered, settings: Settings, undo: Undo2, redo: Redo2, hand: Hand, flashlight: Flashlight,
   sliders: SlidersHorizontal, ruler: Ruler, shapes: Shapes, waves: Waves, mountain: Mountain, 'paint-roller': PaintRoller,
-  cloud: Cloud, ground: TentTree, radio: Radio, coin: CoinIcon, image: ImageIcon, command: Command, ellipsis: Ellipsis, plug: Plug, scan: Scan, paintbrush: Paintbrush, volume: Volume2, 'map-pin': MapPin,
+  cloud: Cloud, ground: TentTree, radio: Radio, coin: CoinIcon, image: ImageIcon, command: Command, ellipsis: Ellipsis, plug: Plug, scan: Scan, paintbrush: Paintbrush, volume: Volume2, 'map-pin': MapPin, pencil: Pencil,
 };
 
 /* eslint-disable @typescript-eslint/no-explicit-any */

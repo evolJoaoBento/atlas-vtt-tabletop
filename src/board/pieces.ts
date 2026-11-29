@@ -18,7 +18,7 @@ import type { LoadedMini } from '../library';
 import type { TokenStyle, PropPlacement } from './boardData';
 import { hexCenter, ringDiameter, tokenDiameter } from './geometry';
 import { isDowned, type BoardGrid, type BoardIcon, type BoardInk, type BoardPin, type BoardText, type BoardToken } from './mapModel';
-import { fillTriangles, inkTriangles } from './ink';
+import { inkTriangles3d, type InkGround } from './ink3d';
 import { PROP_FILL } from './propSize';
 import type { ResourceDefinition } from './resources';
 import { mapIconSvg } from './mapIcons';
@@ -692,12 +692,22 @@ export class IconPiece {
     this.object3d.visible = this.ready && on;
   }
 
-  constructor(readonly icon: BoardIcon, onReady: () => void) {
-    const material = new THREE.MeshBasicMaterial({ transparent: true, opacity: icon.opacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 });
-    this.object3d = new THREE.Mesh(new THREE.PlaneGeometry(icon.size, icon.size).rotateX(-Math.PI / 2), material);
-    this.object3d.position.set(icon.x, 0.5, icon.y);
-    // A stamp's turn (Atlas 0.16), clockwise on screen: the map's y runs along +z, so a clockwise turn is negative about +y.
-    this.object3d.rotation.y = -(icon.rotation * Math.PI) / 180;
+  /** `ground` is the height of what stands under it (a raised shape's top), for a stamp on the ground. */
+  constructor(readonly icon: BoardIcon, onReady: () => void, ground = 0) {
+    const material = new THREE.MeshBasicMaterial({ transparent: true, opacity: icon.opacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, side: THREE.DoubleSide });
+    const wall = icon.wall;
+    if (wall) {
+      // Stamped on an upright face: standing in it, just off it, upright as drawn there (its turn about the face's normal).
+      this.object3d = new THREE.Mesh(new THREE.PlaneGeometry(icon.size, icon.size), material);
+      this.object3d.position.set(icon.x + wall.normal.x * 0.6, wall.heights[0] ?? 0, icon.y + wall.normal.y * 0.6);
+      this.object3d.rotation.set(0, Math.atan2(wall.normal.x, wall.normal.y), 0);
+      this.object3d.rotateZ(-(icon.rotation * Math.PI) / 180);
+    } else {
+      this.object3d = new THREE.Mesh(new THREE.PlaneGeometry(icon.size, icon.size).rotateX(-Math.PI / 2), material);
+      this.object3d.position.set(icon.x, ground + 0.5, icon.y);
+      // A stamp's turn (Atlas 0.16), clockwise on screen: the map's y runs along +z, so a clockwise turn is negative about +y.
+      this.object3d.rotation.y = -(icon.rotation * Math.PI) / 180;
+    }
     this.object3d.renderOrder = 2 + icon.rank * 1e-4;
     this.object3d.visible = false;
     const svg = mapIconSvg(icon.icon, icon.color);
@@ -785,22 +795,21 @@ export class TextPiece {
 const INK_LIFT = 0.55;
 
 /**
- * A pen stroke lying on the map, as Atlas draws it: a line through its points in its colour and width, round at its
- * ends and corners. `order` is its place among the map's strokes: a later one lies over an earlier one. Read-only.
+ * A drawing lying on the map, as Atlas draws it: a line through its points in its colour and width, round at its ends
+ * and corners, dashed or dotted, with its arrowheads, and a closed one's inside. On the board it lies on what stands
+ * under it (`ground`: a stroke over a raised shape climbs it), and one painted on an upright face stands in it
+ * (`ink3d.ts`). Its `rank` is its place among the map's strokes: a later one lies over an earlier one. Read-only.
  */
 export class InkPiece {
   readonly object3d: THREE.Mesh;
 
-  constructor(readonly ink: BoardInk) {
-    const flat = inkTriangles(ink.points, ink.width);
-    const positions = new Float32Array((flat.length / 2) * 3);
-    for (let i = 0, j = 0; i < flat.length; i += 2, j += 3) {
-      positions[j] = flat[i]!;
-      positions[j + 1] = INK_LIFT;
-      positions[j + 2] = flat[i + 1]!;
-    }
+  constructor(readonly ink: BoardInk, ground: Omit<InkGround, 'lift'> = { height: null, step: 0 }) {
+    const triangles = inkTriangles3d({
+      points: ink.points, width: ink.width, closed: ink.closed, fill: ink.fill, holes: ink.holes,
+      dash: ink.dash ?? null, ends: ink.ends ?? null, wall: ink.wall ?? null,
+    }, { ...ground, lift: INK_LIFT });
     const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(triangles.line, 3));
     const material = new THREE.MeshBasicMaterial({
       color: ink.color, opacity: ink.opacity, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3,
     });
@@ -808,12 +817,9 @@ export class InkPiece {
     // In Atlas 0.16's one order of drawings, texts and stamps (`rank`), after the map.
     this.object3d.renderOrder = 2 + ink.rank * 1e-4;
     // A closed drawing's inside (Atlas 0.16): in its colour, solid, or soft (a quarter of it); under its line.
-    if (ink.closed && ink.fill) {
-      const inside = fillTriangles(ink.points, ink.holes);
-      const filled = new Float32Array((inside.length / 2) * 3);
-      for (let i = 0, j = 0; i < inside.length; i += 2, j += 3) { filled[j] = inside[i]!; filled[j + 1] = INK_LIFT; filled[j + 2] = inside[i + 1]!; }
+    if (triangles.fill.length > 0) {
       const shape = new THREE.BufferGeometry();
-      shape.setAttribute('position', new THREE.Float32BufferAttribute(filled, 3));
+      shape.setAttribute('position', new THREE.Float32BufferAttribute(triangles.fill, 3));
       const paint = new THREE.MeshBasicMaterial({
         color: ink.color, opacity: ink.opacity * (ink.fill === 'soft' ? 0.25 : 1), transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3,
       });

@@ -52,6 +52,8 @@ import { AtlasMenu, type MenuEntry } from './atlasMenu';
 import { tokenMenuEntries } from './tokenMenu';
 import { pinMenuEntries } from './pinMenu';
 import { AtlasPinTool } from './pinTool';
+import { BoardDrawTool } from './drawTool';
+import { BoardDrawBars } from './drawToolBar';
 import { presentToEntry } from './sessionMenus';
 import { SpellAskModal } from '../spellAskModal';
 import { conditionChange, conditionStep, resetChange, type ConditionFields } from './tokenEdits';
@@ -294,6 +296,9 @@ export class BoardView extends ItemView {
   private menu: AtlasMenu | null = null;
   /** Atlas's Note Pin tool (P) on this board (`pinTool.ts`). */
   private pinTool: AtlasPinTool | null = null;
+  /** Atlas's Draw tool (B) on this board (`drawTool.ts`), and its bars above the toolbar (`drawToolBar.tsx`). */
+  private drawTool: BoardDrawTool | null = null;
+  private drawBars: BoardDrawBars | null = null;
   /**
    * Instantaneous spells going off on this board (the GM's own, and players' sent by Connect): among the map's spells
    * for a moment, kept nowhere. A timer takes a player's off; the board takes the GM's own off after its cast.
@@ -553,6 +558,10 @@ export class BoardView extends ItemView {
     this.sightWatch = null;
     this.pinTool?.dispose();
     this.pinTool = null;
+    this.drawBars?.dispose();
+    this.drawBars = null;
+    this.drawTool?.dispose();
+    this.drawTool = null;
     this.releaseHost?.();
     this.releaseHost = null;
     this.initiative?.dispose();
@@ -1936,6 +1945,13 @@ export class BoardView extends ItemView {
       pinMenu: (id, event) => this.pinMenu(id, event),
       // Atlas's Note Pin tool (P): its picker places a pin; a pin's note opens and a dragged pin moves as Atlas's do.
       pinTool: this.pinToolOf(),
+      // Atlas's Draw tool (B): pen, shapes, stamps, cells and eraser on the ground, the raised shapes and the walls.
+      drawTool: this.drawToolOf(),
+      drawBars: (slot) => {
+        this.drawBars?.dispose();
+        this.drawBars = new BoardDrawBars(slot, this.app, this.drawToolOf());
+      },
+      drawHotkey: () => { const key = new AtlasBridge(this.app).hotkey('draw'); return key ? formatHotkey(key) : null; },
       // The board is as light as Atlas's scene (daylight while Atlas's lighting is off), tinted as Atlas tints it; the
       // slider and the picker set Atlas's own scene lighting.
       ambient: () => (this.map?.lighting.enabled ? this.map.lighting.ambient : 1),
@@ -2192,6 +2208,18 @@ export class BoardView extends ItemView {
   }
 
   /** A wall's or door's menu: a door opens, shuts, locks; any wall can lose its paint; a door can be a prop instead. */
+  /** Atlas's Draw tool on this board, made once. */
+  private drawToolOf(): BoardDrawTool {
+    this.drawTool ??= new BoardDrawTool({
+      store: () => (this.path ? this.services.writer.holder(this.path)?.atlasStore ?? null : null) as never,
+      gmView: () => this.board?.sessionView !== true,
+      board: () => this.board,
+      level: () => this.map?.level ?? null,
+      changed: () => this.board?.refreshToolbar(),
+    });
+    return this.drawTool;
+  }
+
   /** Atlas's Note Pin tool on this board, made once. */
   private pinToolOf(): AtlasPinTool {
     this.pinTool ??= new AtlasPinTool({

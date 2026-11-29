@@ -23,6 +23,9 @@ export const ATLAS_TEXT_KEYS = [
   'toolbar.pinOptions',
   'toolbar.linkToHex',
   'toolbar.snapNeedsGrid',
+  // Atlas's Draw tool on the board: its button, and its face while the eraser is its mode.
+  'hotkey.draw',
+  'draw.mode.eraser',
 ] as const;
 
 /** The fog tool's texts are Atlas 0.18's, the synced snapshot lacks them: `atlasTextFog.ts` has them (generated from 0.18). */

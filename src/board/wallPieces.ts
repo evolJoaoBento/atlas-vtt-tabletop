@@ -557,6 +557,11 @@ export class WallSet {
     return (hit?.object.userData.doorId as string | undefined) ?? null;
   }
 
+  /** The walls' own meshes (not the doors, which swing): what the Draw tool paints on. */
+  get paintables(): THREE.Object3D[] {
+    return this.meshes.map((entry) => entry.mesh).filter((mesh) => mesh.visible);
+  }
+
   /** The wall or door a ray hits first, by id. */
   wallAt(raycaster: THREE.Raycaster): string | null {
     const targets = [...this.meshes.map((entry) => entry.mesh), ...[...this.doors.values()].map((door) => door.pivot)];
