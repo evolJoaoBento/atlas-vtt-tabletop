@@ -10525,6 +10525,18 @@ feature('draw tool', async ({ page, shot }) => {
     const wallInk = await tool(() => { const piece = window.boardTest.board.inks.find((one) => one.ink.wall); if (!piece) return null; const box = new window.boardTest.Box3().setFromObject(piece.object3d); return { minY: box.min.y, maxY: box.max.y }; });
     check('draw tool: the board draws the wall\'s stroke standing in the wall, off the floor', !!wallInk && wallInk.minY > 5, JSON.stringify(wallInk));
     await shot('draw-wall');
+    // A stroke from the ground up the wall: the ground's piece ends at the wall's foot, the wall's begins there, no gap.
+    const before = new Set((await drawings()).map((d) => d.id));
+    const { normal } = wallSpot.hit;
+    const front = await at(wallSpot.hit.at.x + normal.x * 60, wallSpot.hit.at.y + normal.y * 60, 0);
+    const foot = await at(wallSpot.hit.at.x + normal.x * 6, wallSpot.hit.at.y + normal.y * 6, 0);
+    await drag([front, foot, wallSpot.p]);
+    const made = (await drawings()).filter((d) => !before.has(d.id));
+    const groundPiece = made.find((d) => !d.tabletop), wallPiece = made.find((d) => d.tabletop);
+    const end = groundPiece?.points.at(-1);
+    const faceGap = end ? Math.abs((end.x - wallSpot.hit.at.x) * normal.x + (end.y - wallSpot.hit.at.y) * normal.y) : null;
+    check('draw tool: a stroke from the ground up a wall meets at the wall\'s foot: no gap at the edge', made.length === 2 && faceGap !== null && faceGap < 3 && wallPiece.tabletop.heights[0] < 3 && Math.max(...wallPiece.tabletop.heights) > 10,
+      JSON.stringify([made.map((d) => [d.points.length, d.tabletop?.heights]), faceGap]));
   }
   // The eraser on the ground cuts the ground's stroke and leaves the wall's alone.
   await tool(() => window.boardTest.pinStore.getState().setDrawTool({ mode: 'eraser', size: 'xl' }));

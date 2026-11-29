@@ -5620,6 +5620,11 @@ export class Board {
     return units > 0 ? 1 / units : 1;
   }
 
+  /** The height of the ground the ink lies on (a raised shape's top). */
+  groundAt(x: number, y: number): number {
+    return this.inkGround().height?.(x, y) ?? 0;
+  }
+
   /** Shows the drawing under way, as it will lie (none: hides it). */
   showDrawing(inks: readonly BoardInk[]): void {
     for (const piece of this.drawLive) piece.dispose();
