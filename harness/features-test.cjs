@@ -8983,7 +8983,7 @@ feature('shortcut help on the board', async ({ page, shot }) => {
   const find = (text) => seen.rows.find(([label]) => label.toLowerCase().includes(text));
   check("shortcut help: Atlas's help window opens on the board, with its title", seen.title.length > 0 && seen.rows.length > 10, JSON.stringify(seen.title));
   check("shortcut help: the asset manager is listed with the board's key (Shift + A)", (find('asset')?.[1] ?? '') === 'Shift + A', JSON.stringify(find('asset')));
-  check("shortcut help: Atlas's 2D map tools are not listed (the fog tool, its brush keys, the note pin and the Draw tool with its eraser are the board's now)", !seen.atlasRows.some((label) => /text tool|wall|sound page/.test(label)) && seen.atlasRows.includes('note pin') && seen.atlasRows.includes('draw tool') && seen.atlasRows.includes('eraser'), JSON.stringify(seen.atlasRows));
+  check("shortcut help: Atlas's 2D map tools are not listed (the fog tool, its brush keys, the note pin, the Draw tool with its eraser and the Wall tool are the board's now)", !seen.atlasRows.some((label) => /text tool|sound page/.test(label)) && seen.atlasRows.includes('lighting (walls and lights)') && seen.atlasRows.includes('note pin') && seen.atlasRows.includes('draw tool') && seen.atlasRows.includes('eraser'), JSON.stringify(seen.atlasRows));
   check("shortcut help: Copy, Cut, Paste and Duplicate are listed with Atlas's keys", [['copy selection', 'Ctrl/Cmd + C'], ['cut selection', 'Ctrl/Cmd + X'], ['paste at cursor', 'Ctrl/Cmd + V'], ['duplicate selection', 'Ctrl/Cmd + D']].every(([label, keys]) => (find(label)?.[1] ?? '').replace(/⌘|Ctrl|Cmd/g, 'M').length > 0), JSON.stringify([find('copy selection'), find('cut selection'), find('paste at cursor'), find('duplicate selection')]));
   check("shortcut help: the lighting peek key is listed, with Atlas's words and its H", (find('hold to see what the players see')?.[1] ?? '') === 'H', JSON.stringify(find('hold to see')));
   check("shortcut help: the fog tool key and the brush size keys are listed", seen.atlasRows.includes('fog tools') && seen.atlasRows.includes('smaller drawing or fog brush') && seen.atlasRows.includes('larger drawing or fog brush') && (find('fog tools')?.[1] ?? '') === 'F', JSON.stringify(find('fog tools')));
@@ -10869,6 +10869,257 @@ feature('draw selection', async ({ page, shot }) => {
   await tool(() => { const { board, pinStore } = window.boardTest; board.setDrawTool(false); window.boardTest.drawSelection.clear(); pinStore.setState({ objects: { ...pinStore.getState().objects, drawings: {}, texts: {} } }); pinStore.getState().setDrawTool({ mode: 'pen', size: 'm', seeThrough: false }); });
 });
 
+// ── Atlas's Wall tool (W, Shift+W here), Walls mode: chains and strokes on the floor, wall ends, Atlas's wall menu ───────────
+feature('wall tool', async ({ page, shot }) => {
+  const tool = (call, arg) => page.evaluate(call, arg);
+  const at = (x, y, h = 0) => tool(([x, y, h]) => window.boardTest.project(x, y, h), [x, y, h]);
+  const walls = () => tool(() => Object.values(window.boardTest.pinStore.getState().objects.walls));
+  const shown = () => tool(() => window.boardTest.board.map.walls.length);
+  const stood = () => tool(() => window.boardTest.board.walls.paintables.length);
+  const key = async (name) => { await page.keyboard.press(name); await wait(200); };
+  const click = async (p, shift = false, button = 'left') => {
+    if (shift) await page.keyboard.down('Shift');
+    await page.mouse.click(p.x, p.y, { button });
+    if (shift) await page.keyboard.up('Shift');
+    await wait(200);
+  };
+  const drag = async (points, shift = false) => {
+    if (shift) await page.keyboard.down('Shift');
+    await page.mouse.move(points[0].x, points[0].y);
+    await page.mouse.down();
+    for (const point of points.slice(1)) await page.mouse.move(point.x, point.y, { steps: 6 });
+    await page.mouse.up();
+    if (shift) await page.keyboard.up('Shift');
+    await wait(250);
+  };
+  const resetWalls = () => tool(() => { const { pinStore, wallRecord } = window.boardTest; pinStore.setState({ objects: { ...pinStore.getState().objects, walls: {} } }); for (const list of Object.values(wallRecord)) list.length = 0; });
+  const marks = () => tool(() => { const svg = document.querySelector('.atlas-tabletop-wall-marks'); return svg && svg.style.display !== 'none' ? { walls: svg.querySelectorAll('g[data-wall]').length, selected: svg.querySelectorAll('g[data-selected]').length, handles: svg.querySelectorAll('circle[data-handle]').length, rubber: !!svg.querySelector('[data-rubber="line"]'), face: !!svg.querySelector('[data-rubber="face"]'), start: !!svg.querySelector('[data-rubber="start"]') } : null; });
+  await tool(() => { const { board, modes, pinStore } = window.boardTest; modes.on = true; modes.mode = 'edit'; pinStore.getState().setLightingTool({ mode: 'rooms', drawMode: 'point-to-point' }); board.refreshToolbar(); board.camera.goal.yaw = 0; board.camera.goal.pitch = 0.9; board.camera.goal.target.x = 560; board.camera.goal.target.z = 760; board.camera.goal.distance = 1100; board.camera.snap(); board.wake(true); });
+  await resetWalls();
+  await wait(500);
+  const startWalls = await shown();
+  check('wall tool: the map begins with no wall of the level in the way', startWalls === 0 && (await stood()) === 0, JSON.stringify([startWalls, await stood()]));
+
+  // The toolbar's button, in Edit mode, and Atlas's bars: Rooms (not on the board yet) and Walls, Snap, point to point and freehand.
+  const button = page.locator('.atlas-tabletop-wall-group button').first();
+  check('wall tool: the toolbar has the Wall tool after the Draw tool\'s, in Edit mode', await button.isVisible() && await tool(() => document.querySelector('.atlas-tabletop-wall-group + .atlas-tool-group, .atlas-tabletop-draw-group + .atlas-tabletop-wall-group') !== null));
+  await button.click();
+  await wait(400);
+  const bars = await tool(() => ({
+    on: window.boardTest.board.wallToolActive,
+    modes: [...document.querySelectorAll('.atlas-tabletop-wall-slot .atlas-tool-bar--modes button')].map((b) => [b.querySelector('.sr-only')?.textContent.trim(), b.disabled || b.getAttribute('aria-disabled') === 'true', b.getAttribute('aria-pressed')]),
+    tools: [...document.querySelectorAll('.atlas-tabletop-wall-slot .atlas-tool-bar--tools button')].map((b) => [b.querySelector('.sr-only')?.textContent.trim(), b.getAttribute('aria-pressed')]),
+    mapTool: window.boardTest.pinStore.getState().lightingTool.mode,
+    draw: window.boardTest.board.drawToolActive,
+  }));
+  check('wall tool: its button takes it up, with Atlas\'s bars above the toolbar: Rooms (disabled) and Walls (chosen), Snap, point to point and freehand', bars.on && bars.modes.length >= 3
+    && /room/i.test(bars.modes[0][0]) && bars.modes[0][1] === true && /wall/i.test(bars.modes[1][0]) && bars.modes[1][2] === 'true' && /snap/i.test(bars.modes[2][0])
+    && bars.tools.length === 2 && /point/i.test(bars.tools[0][0]) && bars.tools[0][1] === 'true' && /free/i.test(bars.tools[1][0]), JSON.stringify(bars));
+  check('wall tool: taking it up leaves Atlas\'s own tool choice (Rooms) as it was, and puts the Draw tool away', bars.mapTool === 'rooms' && !bars.draw);
+  await shot('wall-bars');
+  check('wall tool: one tool in use at a time: Move is not lit while it is', await tool(() => document.querySelector('button[aria-label="Move/Select"]')?.classList.contains('is-active') !== true));
+
+  // A chain: a click starts it, a Shift click places a corner and goes on, a click ends it. Two walls, shown on the board at once.
+  const a = await at(400, 700), b = await at(520, 700), c = await at(520, 780);
+  await click(a);
+  await page.mouse.move(b.x, b.y, { steps: 4 });
+  const rubber = await marks();
+  check('wall tool: the chain shows its next wall to the pointer: a line on the floor and the wall\'s face standing up from it', !!rubber && rubber.rubber && rubber.face, JSON.stringify(rubber));
+  await click(b, true);
+  const afterOne = { store: (await walls()).length, shown: await shown(), stood: await stood() };
+  check('wall tool: a corner placed writes its wall at once, and the 3D wall stands before the chain is over', afterOne.store === 1 && afterOne.shown === 1 && afterOne.stood > 0, JSON.stringify(afterOne));
+  await page.mouse.move(c.x, c.y, { steps: 4 });
+  await click(c);
+  const chain = await walls();
+  check('wall tool: a click without Shift ends the chain: two walls of one chain, Atlas\'s own record, on the floor', chain.length === 2 && chain[0].chainId === chain[1].chainId && chain.every((w) => w.kind === 'wall' && w.type === 'solid' && w.closed === true)
+    && Math.abs(chain[0].p1.x - 400) < 3 && Math.abs(chain[0].p1.y - 700) < 3 && Math.abs(chain[0].p2.x - 520) < 3 && chain[0].p2.x === chain[1].p1.x && chain[0].p2.y === chain[1].p1.y && Math.abs(chain[1].p2.y - 780) < 3, JSON.stringify(chain));
+  const after = await marks();
+  check('wall tool: the board marks each wall at its foot with its ends, and the chain\'s rubber line is gone', !!after && after.walls === 2 && after.handles === 4 && !after.rubber && !after.start, JSON.stringify(after));
+  await shot('wall-chain');
+  // One chain is one undo step: undo takes both walls off the board, redo brings both back.
+  await key('Control+z');
+  const undone = { store: (await walls()).length, shown: await shown(), stood: await stood() };
+  await key('Control+Shift+z');
+  const redone = { store: (await walls()).length, shown: await shown() };
+  check('wall tool: undo takes the whole chain back off the board in one step, redo brings it again', undone.store === 0 && undone.shown === 0 && undone.stood === 0 && redone.store === 2 && redone.shown === 2, JSON.stringify([undone, redone]));
+  await key('Control+z');
+  await key('Control+y');
+  check('wall tool: Ctrl+Y redoes too', (await walls()).length === 2);
+
+  // Snapping: a corner near a wall end lands on it (Alt turns Snap around).
+  const near = await at(522, 782);
+  await click(await at(640, 900));
+  await click({ x: near.x + 2, y: near.y + 3 }, true);
+  const joined = (await walls()).find((w) => w.id !== chain[0].id && w.id !== chain[1].id);
+  check('wall tool: the second corner lands exactly on the end of the wall it was placed by', !!joined && joined.p2.x === chain[1].p2.x && joined.p2.y === chain[1].p2.y, JSON.stringify(joined));
+  await key('Escape');
+  check('wall tool: Escape drops the chain under way with the wall it placed, and leaves no undo step of it', (await walls()).length === 2 && (await shown()) === 2);
+  await page.keyboard.down('Alt');
+  await click(await at(640, 900));
+  await click({ x: near.x + 2, y: near.y + 3 }, true);
+  const freed = (await walls()).find((w) => w.id !== chain[0].id && w.id !== chain[1].id);
+  await page.keyboard.up('Alt');
+  await key('Escape');
+  check('wall tool: with Alt held the corner lands where the pointer is, not on the wall end beside it', !!freed && (freed.p2.x !== chain[1].p2.x || freed.p2.y !== chain[1].p2.y), JSON.stringify(freed));
+  check('wall tool: the Escape that dropped it put the tool down only the next time', await tool(() => window.boardTest.board.wallToolActive));
+
+  // Enter ends a chain where it is; Backspace takes its last corner back.
+  const e1 = await at(300, 640), e2 = await at(380, 640), e3 = await at(380, 560);
+  await click(e1);
+  await click(e2, true);
+  await click(e3, true);
+  check('wall tool: three corners, two walls so far', (await walls()).length === 4);
+  await key('Backspace');
+  check('wall tool: Backspace takes the last corner back with its wall, the chain goes on', (await walls()).length === 3 && await tool(() => window.boardTest.wallTool.underWay));
+  await key('Enter');
+  check('wall tool: Enter ends the chain, keeping its walls', (await walls()).length === 3 && !await tool(() => window.boardTest.wallTool.underWay));
+  await key('Control+z');
+  check('wall tool: the chain Enter ended was one undo step', (await walls()).length === 2);
+  // A double click ends a chain too.
+  await click(e1);
+  await click(e2, true);
+  await page.mouse.dblclick(e3.x, e3.y);
+  await wait(250);
+  const doubled = await tool(() => ({ underWay: window.boardTest.wallTool.underWay, walls: Object.keys(window.boardTest.pinStore.getState().objects.walls).length }));
+  check('wall tool: a double click ends the chain', !doubled.underWay && doubled.walls >= 4, JSON.stringify(doubled));
+  await key('Control+z');
+  await resetWalls();
+  await click(a);
+  await click(b, true);
+  await click(c);
+  await resetWalls();
+
+  // Freehand: a drag draws a stroke, simplified into walls, as one undo step.
+  await tool(() => window.boardTest.pinStore.getState().setLightingTool({ drawMode: 'freeform' }));
+  await wait(200);
+  const f0 = await at(380, 600), f1 = await at(500, 600), f2 = await at(500, 700), f3 = await at(600, 700);
+  await page.mouse.move(f0.x, f0.y);
+  await page.mouse.down();
+  for (const to of [f1, f2, f3]) await page.mouse.move(to.x, to.y, { steps: 12 });
+  const during = await marks();
+  await page.mouse.up();
+  await wait(300);
+  const stroke = await walls();
+  check('wall tool: a freehand drag shows its stroke as it is drawn, with the wall it will be standing up from it', !!during && during.walls === 0, JSON.stringify(during));
+  check('wall tool: let go, the stroke is a few straight walls of one chain along the path', stroke.length >= 3 && stroke.length <= 8 && new Set(stroke.map((w) => w.chainId)).size === 1 && Math.abs(stroke[0].p1.x - 380) < 4 && Math.abs(stroke.at(-1).p2.x - 600) < 4, JSON.stringify(stroke.map((w) => [Math.round(w.p1.x), Math.round(w.p1.y), Math.round(w.p2.x), Math.round(w.p2.y)])));
+  await key('Control+z');
+  check('wall tool: the stroke is one undo step', (await walls()).length === 0 && (await shown()) === 0);
+  await key('Control+y');
+  await key('Control+z');
+  await tool(() => window.boardTest.pinStore.getState().setLightingTool({ drawMode: 'point-to-point' }));
+  await wait(200);
+
+  // Select, drag an end, split, delete.
+  await click(a);
+  await click(b, true);
+  await click(c);
+  await tool(() => { window.boardTest.wallRecord.patches.length = 0; });
+  const walls0 = await walls();
+  const joint = await at(walls0[0].p2.x, walls0[0].p2.y);
+  // A click on a wall selects the whole chain it is part of; Ctrl+click toggles one in or out.
+  await click(await at(450, 700));
+  const picked = await marks();
+  check('wall tool: a click on a wall selects its chain, shown on the board', !!picked && picked.selected === 2, JSON.stringify(picked));
+  await shot('wall-selected');
+  await key('Escape');
+  check('wall tool: Escape clears the selection first', (await marks()).selected === 0 && await tool(() => window.boardTest.board.wallToolActive));
+  // A wall's end held and dragged moves with the joined end, as one undo step.
+  const target = await at(walls0[0].p2.x + 60, walls0[0].p2.y - 40);
+  await page.mouse.move(joint.x, joint.y);
+  await page.mouse.down();
+  await page.mouse.move((joint.x + target.x) / 2, (joint.y + target.y) / 2, { steps: 5 });
+  const midDrag = await tool(() => ({ shown: window.boardTest.board.map.walls.map((w) => [Math.round(w.p1.x), Math.round(w.p2.x)]), patches: window.boardTest.wallRecord.patches.length }));
+  await page.mouse.move(target.x, target.y, { steps: 5 });
+  await page.mouse.up();
+  await wait(300);
+  const dragged = await walls();
+  check('wall tool: a wall\'s end dragged moves the joined end with it, the 3D walls following the pointer while it moves', midDrag.patches >= 2 && dragged[0].p2.x > walls0[0].p2.x + 40 && dragged[0].p2.x === dragged[1].p1.x && dragged[0].p2.y === dragged[1].p1.y
+    && dragged[0].p1.x === walls0[0].p1.x && dragged[1].p2.y === walls0[1].p2.y, JSON.stringify([midDrag, walls0.map((w) => w.p2), dragged.map((w) => [w.p1, w.p2])]));
+  await key('Control+z');
+  const draggedBack = await walls();
+  check('wall tool: the drag is one undo step: both ends go back together', draggedBack[0].p2.x === walls0[0].p2.x && draggedBack[1].p1.x === walls0[1].p1.x && (await walls()).length === 2, JSON.stringify(draggedBack.map((w) => [w.p1, w.p2])));
+  await key('Control+y');
+  await key('Control+z');
+  // Shift + click on a wall's line splits it; the halves keep the chain.
+  const before = await walls();
+  await click(await at(460, 700), true);
+  const split = await walls();
+  check('wall tool: Shift + click on a wall\'s line splits it in two, one undo step', split.length === 3 && split.filter((w) => w.chainId === before[0].chainId).length === 3, JSON.stringify(split.map((w) => [w.p1, w.p2])));
+  await key('Control+z');
+  check('wall tool: undo joins the split again', (await walls()).length === 2);
+  // Shift + click on a wall's end continues a chain from it (joined to the wall there).
+  const endAt = await at(walls0[1].p2.x, walls0[1].p2.y);
+  await click(endAt, true);
+  await click(await at(walls0[1].p2.x + 80, walls0[1].p2.y + 40), true);
+  await key('Enter');
+  const continued = (await walls()).find((w) => w.id !== walls0[0].id && w.id !== walls0[1].id);
+  check('wall tool: Shift + click on a wall\'s end starts a chain from it, in that wall\'s chain', !!continued && continued.p1.x === walls0[1].p2.x && continued.p1.y === walls0[1].p2.y && continued.chainId === walls0[1].chainId, JSON.stringify(continued));
+  await key('Control+z');
+  // Delete removes the selected walls, in one step.
+  await click(await at(450, 700));
+  await key('Delete');
+  check('wall tool: Delete takes the selected chain off the board', (await walls()).length === 0 && (await shown()) === 0);
+  await key('Control+z');
+  check('wall tool: undo brings the deleted chain back', (await walls()).length === 2 && (await shown()) === 2);
+  // Atlas's wall menu: a right-click on a wall.
+  await click(await at(450, 700), false, 'right');
+  await wait(300);
+  const menu = await tool(() => [...document.querySelectorAll('[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]')].map((item) => item.textContent.trim()));
+  check('wall tool: a right-click on a wall opens Atlas\'s wall menu (place a door, add a point, direction, blocks, delete)', menu.some((label) => /door/i.test(label)) && menu.some((label) => /delete/i.test(label)) && menu.some((label) => /direction/i.test(label)), JSON.stringify(menu));
+  await shot('wall-menu');
+  const placeDoor = await tool(() => { const item = [...document.querySelectorAll('[role="menuitem"]')].find((one) => /^place door$/i.test(one.textContent.trim())); if (!item) return false; item.click(); return true; });
+  await wait(300);
+  if (placeDoor) {
+    const mid = await at(460, 700);
+    await page.mouse.move(mid.x, mid.y, { steps: 3 });
+    const doorMark = await tool(() => !!document.querySelector('.atlas-tabletop-wall-marks [data-door="preview"]'));
+    await page.mouse.click(mid.x, mid.y);
+    await wait(300);
+    const withDoor = await walls();
+    check('wall tool: Place door follows the pointer along the wall, a click puts it there: the wall around it keeps its chain', doorMark && withDoor.some((w) => w.type === 'door' && w.closed === true) && withDoor.length >= 3, JSON.stringify([doorMark, withDoor.map((w) => [w.type, w.p1.x, w.p2.x])]));
+    await key('Control+z');
+    check('wall tool: the door is one undo step', (await walls()).every((w) => w.type === 'solid') && (await walls()).length === 2);
+  } else {
+    check('wall tool: Atlas\'s wall menu has Place door', false, JSON.stringify(menu));
+  }
+  await key('Escape');
+
+  // Taking the tool up from another mode switches to Edit; it is put away leaving Edit.
+  await tool(() => { const { board, modes } = window.boardTest; board.setWallTool(false); modes.mode = 'play'; board.refreshToolbar(); });
+  await wait(300);
+  await page.keyboard.press('Shift+W');
+  await wait(400);
+  const fromPlay = await tool(() => ({ on: window.boardTest.board.wallToolActive, mode: window.boardTest.modes.mode }));
+  check('wall tool: Shift+W from Play mode takes the tool up in Edit mode', fromPlay.on && fromPlay.mode === 'edit', JSON.stringify(fromPlay));
+  await tool(() => { window.boardTest.modes.mode = 'play'; window.boardTest.board.refreshToolbar(); });
+  await wait(300);
+  check('wall tool: leaving Edit mode puts it away, and its marks with it', !await tool(() => window.boardTest.board.wallToolActive) && (await marks()) === null);
+  await tool(() => { window.boardTest.modes.mode = 'edit'; window.boardTest.board.refreshToolbar(); });
+  await page.keyboard.press('Shift+W');
+  await wait(300);
+  await page.keyboard.press('Shift+W');
+  await wait(300);
+  check('wall tool: Shift+W again puts it down', !await tool(() => window.boardTest.board.wallToolActive));
+  // Escape with nothing under way puts the tool down.
+  await tool(() => window.boardTest.board.setWallTool(true));
+  await wait(200);
+  await key('Escape');
+  check('wall tool: Escape with nothing under way puts the tool down', !await tool(() => window.boardTest.board.wallToolActive));
+
+  // Walls of the level the board shows: on a scene with levels, what is drawn lands on the board's level, not on Atlas's.
+  await resetWalls();
+  await tool(() => { const { pinStore, pinLevel, board } = window.boardTest; pinStore.setState({ levels: [{ id: 'ground' }, { id: 'upper' }], viewedLevel: 'ground' }); pinLevel.board = 'upper'; window.boardTest.wallTool.refresh(); board.setWallTool(true); });
+  await wait(300);
+  await click(await at(300, 520));
+  await click(await at(380, 520));
+  const levelled = await walls();
+  check('wall tool: a wall drawn lands on the level the board shows, whatever level Atlas\'s own view shows', levelled.length === 1 && Array.isArray(levelled[0].levels) && levelled[0].levels[0] === 'upper', JSON.stringify(levelled));
+  await tool(() => { const { pinStore, pinLevel, board } = window.boardTest; board.setWallTool(false); pinStore.setState({ levels: [], viewedLevel: undefined }); pinLevel.board = null; window.boardTest.wallTool.refresh(); });
+  await resetWalls();
+  await wait(200);
+  check('wall tool: nothing of it is left on the page once it is put down', (await marks()) === null);
+});
+
 // ── The fog tool's right-click menu: Reveal / Delete on fog, Hide / Delete on revealed ground ───────────────────────────
 feature('fog menu', async ({ page, shot }) => {
   const at = (x, y) => page.evaluate(([x, y]) => window.boardTest.project(x, y, 0), [x, y]);
@@ -11325,6 +11576,10 @@ feature('toolbar tooltips', async ({ page, shot }) => {
   // A disabled control still tells why, in the same tooltip.
   await setMode('edit');
   await page.evaluate(() => { window.__lightingOff = true; window.__noForget = true; });
+  // The Wall tool's button takes a place in Edit mode: a wider window keeps the lighting button on the bar.
+  await page.setViewportSize({ width: 1300, height: 640 });
+  await page.evaluate(() => { document.getElementById('board').style.width = '1300px'; });
+  await page.waitForTimeout(500);
   await page.locator('button[aria-label^="Lighting"]').click();
   await page.waitForTimeout(300);
   await page.locator('.atlas-tabletop-lighting-options [data-bar-popover="light"]').click();

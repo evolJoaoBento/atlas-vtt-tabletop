@@ -136,6 +136,18 @@ export interface ToolbarActions {
     unavailable(): string | null;
     mountBars(slot: HTMLElement): void;
   };
+  /**
+   * Atlas's Wall tool (W, Walls mode), on the GM's board in Obsidian, in Edit mode: whether it is in hand, taking it up or
+   * putting it down, its key, and (where the running Atlas has no Wall tool to drive) why it cannot be. `mountBars` puts Atlas's
+   * own bars (`wallToolBar.tsx`) above the toolbar, in the slot the toolbar gives.
+   */
+  wall?: {
+    on(): boolean;
+    toggle(): void;
+    hotkey(): string | null;
+    unavailable(): string | null;
+    mountBars(slot: HTMLElement): void;
+  };
   /** The GM's water brush: painting or erasing (null: off), its radius in grid cells, and how all of the map's water moves. */
   waterTool?(): 'paint' | 'erase' | 'fill' | null;
   setWaterTool?(mode: 'paint' | 'erase' | 'fill' | null): void;
@@ -290,6 +302,8 @@ const HAND_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" str
 /** Lucide's `map-pin` (ISC): Atlas's Note Pin tool, as its toolbar draws it. */
 /** Lucide's Pencil and Eraser (Atlas's Draw tool's faces: the pen, and the eraser while it is the mode). */
 const DRAW_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></svg>';
+/** Lucide's `brick-wall` (ISC): Atlas's Wall tool, as its toolbar draws it. */
+const WALL_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M12 9v6"/><path d="M16 15v6"/><path d="M16 3v6"/><path d="M3 15h18"/><path d="M3 9h18"/><path d="M8 15v6"/><path d="M8 3v6"/></svg>';
 const ERASER_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/></svg>';
 const MAP_PIN_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0"/><circle cx="12" cy="10" r="3"/></svg>';
 /** Lucide's `lightbulb`, `sunset`, `sun` and `moon` icons (ISC): the lighting choices. */
@@ -393,6 +407,9 @@ export class BoardToolbar {
   /** Atlas's Draw tool (B): its button, after the pin's, and the slot above the toolbar its bars stand in. */
   private readonly drawGroup: HTMLElement;
   private readonly drawButton: HTMLButtonElement;
+  /** Atlas's Wall tool (W): its button, after the draw tool's (Edit mode), and the slot above the toolbar its bars stand in. */
+  private readonly wallGroup: HTMLElement;
+  private readonly wallButton: HTMLButtonElement;
   private readonly pinButton: HTMLButtonElement;
   /** The pin tool's chevron and its menu (Atlas's `PinToolGroup`): the cell switch, Snap or Link to hex. */
   private readonly pinMenuButton: HTMLButtonElement;
@@ -745,6 +762,27 @@ export class BoardToolbar {
       this.actions.draw.mountBars(slot);
     }
     this.drawGroup.style.display = this.actions.draw ? '' : 'none';
+    // Atlas's Wall tool (W, Shift+W here): one button after the Draw tool's, in Edit mode. Its bars (Atlas's own) stand above the toolbar while it is in hand.
+    this.wallGroup = el('div', 'atlas-tool-group atlas-tabletop-wall-group', bar);
+    this.wallButton = this.registerButton('wall', toolIn(this.wallGroup, WALL_SVG, () => {
+      const wall = this.actions.wall;
+      if (!wall || wall.unavailable() !== null) return;
+      if (wall.on()) wall.toggle();
+      else this.goTo('wall');
+      this.refresh();
+    }));
+    this.wallButton.setAttribute('aria-label', 'Wall tool');
+    this.viewTooltip.attach(this.wallButton.parentElement!, () => {
+      const wall = this.actions.wall;
+      const why = wall?.unavailable() ?? null;
+      const shortcut = wall?.hotkey();
+      return { label: 'Wall tool', ...(why ? { subtitle: why } : {}), ...(shortcut ? { shortcut } : {}) };
+    });
+    if (this.actions.wall) {
+      const slot = el('div', 'atlas-tabletop-wall-slot', this.row);
+      this.actions.wall.mountBars(slot);
+    }
+    this.wallGroup.style.display = this.actions.wall ? '' : 'none';
     // Atlas's Measure tool group (`MeasureToolGroup.tsx`): face shows the active mode, chevron opens drag distance & rules.
     this.measureGroup = el('div', 'atlas-tool-group', bar);
     this.measureButton = this.registerButton('measure', toolIn(this.measureGroup, atlasMeasureIcon('ruler'), () => {
@@ -1466,7 +1504,7 @@ export class BoardToolbar {
       return { label: at(on ? 'toolbar.gmView' : 'toolbar.sessionView', { key: this.actions.gmViewShortcut?.() ?? '' }) };
     });
     // Left to right as they stand; they leave from the right.
-    this.fitOrder.push(laserGroup, this.fogGroup, this.pinGroup, this.drawGroup, this.measureGroup, this.waterGroup, this.paintGroup, this.lightingGroup, this.groundGroup, this.endSlot);
+    this.fitOrder.push(laserGroup, this.fogGroup, this.pinGroup, this.drawGroup, this.wallGroup, this.measureGroup, this.waterGroup, this.paintGroup, this.lightingGroup, this.groundGroup, this.endSlot);
     this.fitWatch = new (doc.defaultView ?? window).ResizeObserver(() => this.fit());
     this.fitWatch.observe(container);
     // Presses on the bar and the panel are not the board's: no camera drag, no deselecting.
@@ -1516,6 +1554,13 @@ export class BoardToolbar {
     this.drawButton.setAttribute('aria-pressed', String(drawing));
     setSvg(this.drawButton, this.actions.draw?.erasing() ? ERASER_SVG : DRAW_SVG);
     this.drawButton.classList.toggle('atlas-tabletop-unavailable', this.actions.draw?.unavailable() != null);
+    // The Wall tool is the GM's in Edit mode only; out of it, it is put down.
+    show(this.wallGroup, editing);
+    if (!editing && this.actions.wall?.on() === true) this.actions.wall.toggle();
+    const walling = this.actions.wall?.on() === true;
+    this.wallButton.classList.toggle('is-active', walling);
+    this.wallButton.setAttribute('aria-pressed', String(walling));
+    this.wallButton.classList.toggle('atlas-tabletop-unavailable', this.actions.wall?.unavailable() != null);
     show(this.lightingGroup, editing);
     show(this.paintGroup, editing);
     show(this.shapeGroup, editing);
@@ -1555,7 +1600,7 @@ export class BoardToolbar {
     // The group's face is always the tool in use, as Atlas's is while one of its tools is.
     setSvg(this.laserButton, laser ? LASER_SVG : HAND_SVG);
     // One tool in use at a time, as on Atlas's toolbar: the group is lit unless the Measure tool is.
-    this.laserButton.classList.toggle('is-active', this.actions.measureOn?.() !== true && !this.actions.waterTool?.() && !this.actions.painting?.() && this.actions.fog?.state().on !== true && this.actions.pin?.on() !== true && this.actions.draw?.on() !== true);
+    this.laserButton.classList.toggle('is-active', this.actions.measureOn?.() !== true && !this.actions.waterTool?.() && !this.actions.painting?.() && this.actions.fog?.state().on !== true && this.actions.pin?.on() !== true && this.actions.draw?.on() !== true && this.actions.wall?.on() !== true);
     this.laserButton.setAttribute('aria-label', laser ? 'Laser Pointer' : 'Move/Select');
     this.setTip(this.laserButton, { label: laser ? 'Laser Pointer' : 'Move/Select', shortcut: MOVE_KEY });
     for (const [entry, chosen] of [[this.moveItem, !laser], [this.laserItem, laser]] as const) {
@@ -1806,6 +1851,15 @@ export class BoardToolbar {
         this.closeMeasure();
         this.closeMore();
         if (this.actions.draw && !this.actions.draw.on() && this.actions.draw.unavailable() === null) this.actions.draw.toggle();
+        break;
+      case 'wall':
+        this.closeGround();
+        this.closeLaser();
+        this.closeLighting();
+        this.closePaint();
+        this.closeMeasure();
+        this.closeMore();
+        if (this.actions.wall && !this.actions.wall.on() && this.actions.wall.unavailable() === null) this.actions.wall.toggle();
         break;
       case 'pin':
         this.closeGround();

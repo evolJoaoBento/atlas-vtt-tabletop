@@ -45,7 +45,7 @@ import type { UndoHistory } from './undoHistory';
 import { watchAtlasHistory } from './undoRecorders';
 import { ASSETS_METADATA_PATH, collectionOf, emptyRules, readCollectionRules, type CollectionRules } from './conditions';
 import { capToReach, levelName, levelRise, onFirstLevel, onLevelRecord, propsOnLevel, resolveLevel } from './levels';
-import { mapStateChanged, readMap, readMapAnnotations, readMapMeasures, readMapState, type BoardMap, type BoardToken } from './mapModel';
+import { mapStateChanged, readMap, readMapAnnotations, readMapMeasures, readMapState, readMapWalls, type BoardMap, type BoardToken } from './mapModel';
 import { feetPerSquare, readMeasurement } from './measure';
 import { reconcileSpells } from './spellReconciler';
 import { defeatedResources, isDefeated, tokenFromFile } from './resources';
@@ -57,6 +57,8 @@ import { BoardDrawTool } from './drawTool';
 import { BoardDrawSelection } from './drawSelection';
 import { BoardDrawSelectionBar } from './drawSelectionBar';
 import { BoardDrawBars } from './drawToolBar';
+import { BoardWallTool } from './wallTool';
+import { BoardWallBars } from './wallToolBar';
 import { presentToEntry } from './sessionMenus';
 import { SpellAskModal } from '../spellAskModal';
 import { conditionChange, conditionStep, resetChange, type ConditionFields } from './tokenEdits';
@@ -304,6 +306,9 @@ export class BoardView extends ItemView {
   /** The drawings selected on this board with the Move tool (`drawSelection.ts`). */
   private drawSelection: BoardDrawSelection | null = null;
   private drawBars: BoardDrawBars | null = null;
+  /** Atlas's Wall tool (W) on this board (`wallTool.ts`), and its bars above the toolbar (`wallToolBar.tsx`). */
+  private wallTool: BoardWallTool | null = null;
+  private wallBars: BoardWallBars | null = null;
   /**
    * Instantaneous spells going off on this board (the GM's own, and players' sent by Connect): among the map's spells
    * for a moment, kept nowhere. A timer takes a player's off; the board takes the GM's own off after its cast.
@@ -567,6 +572,10 @@ export class BoardView extends ItemView {
     this.drawBars = null;
     this.drawTool?.dispose();
     this.drawTool = null;
+    this.wallBars?.dispose();
+    this.wallBars = null;
+    this.wallTool?.dispose();
+    this.wallTool = null;
     this.drawSelection?.dispose();
     this.drawSelection = null;
     this.releaseHost?.();
@@ -1962,6 +1971,13 @@ export class BoardView extends ItemView {
         this.drawBars = new BoardDrawBars(slot, this.app, this.drawToolOf());
       },
       drawHotkey: () => { const key = new AtlasBridge(this.app).hotkey('draw'); return key ? formatHotkey(key) : null; },
+      // Atlas's Wall tool (W, Shift+W here: W turns the camera), Walls mode: wall chains and strokes on the floor, in Edit mode.
+      wallTool: this.wallToolOf(),
+      wallBars: (slot) => {
+        this.wallBars?.dispose();
+        this.wallBars = new BoardWallBars(slot, this.app, this.wallToolOf());
+      },
+      wallHotkey: () => { const key = boardBinding(new AtlasBridge(this.app).hotkey('wall')); return key ? formatHotkey(key) : null; },
       // Drawings selected with the Move tool: Atlas's actions for them, its menu and the bar under them.
       drawSelection: this.drawSelectionOf(),
       drawSelectionBar: (parent) => new BoardDrawSelectionBar(parent, this.app, this.drawSelectionOf(), (entries, at) => this.openAtMenu(entries, at)),
@@ -2264,6 +2280,18 @@ export class BoardView extends ItemView {
     return this.drawTool;
   }
 
+  /** Atlas's Wall tool on this board, made once. */
+  private wallToolOf(): BoardWallTool {
+    this.wallTool ??= new BoardWallTool({
+      store: () => this.toolStore() as never,
+      gmView: () => this.board?.sessionView !== true,
+      board: () => this.board,
+      level: () => this.map?.level ?? null,
+      changed: () => this.board?.refreshToolbar(),
+    });
+    return this.wallTool;
+  }
+
   /** Atlas's Note Pin tool on this board, made once. */
   private pinToolOf(): AtlasPinTool {
     this.pinTool ??= new AtlasPinTool({
@@ -2432,6 +2460,7 @@ export class BoardView extends ItemView {
       let measures = view.atlasStore.getState().objects?.measures;
       let liquids = view.atlasStore.getState().objects?.liquids;
       let annotations = view.atlasStore.getState().objects as { drawings?: unknown; texts?: unknown } | undefined;
+      let builtWalls = view.atlasStore.getState().objects as { walls?: unknown; rooms?: unknown } | undefined;
       let derived = view.atlasStore.getState().objects;
       let extrasOf3d = view.atlasStore.getState().objects;
       let gmView = readGmView(view.atlasStore.getState());
@@ -2448,6 +2477,17 @@ export class BoardView extends ItemView {
         if (toolNow !== measureTool) { measureTool = toolNow; this.board?.measureToolChanged(); }
         // What a kept spell stands in Atlas (walls, difficult ground, light) follows its measure: after a cast, a move, an undo.
         const objects = state.objects;
+        // A wall drawn, dragged, split, given a door or taken off (the board's Wall tool, Atlas, an undo): stood at once, ahead of the
+        // map's next read, so a wall being drawn grows as the pointer places it.
+        const wallsNow = objects as { walls?: unknown; rooms?: unknown } | undefined;
+        if (wallsNow?.walls !== builtWalls?.walls || wallsNow?.rooms !== builtWalls?.rooms) {
+          builtWalls = wallsNow;
+          const map = this.map;
+          if (map && map.path === this.path && state.mapLoaded !== false && state.isMapLoading !== true) {
+            map.walls = readMapWalls(wallsNow, map.level, map.levels);
+            this.board?.wallsChanged();
+          }
+        }
         // What the GM set in 3D on a wall, a door or a light (on its record): shown at once, ahead of the map's next read.
         if (objects?.walls !== extrasOf3d?.walls || objects?.lights !== extrasOf3d?.lights || objects?.tokens !== extrasOf3d?.tokens) {
           extrasOf3d = objects;

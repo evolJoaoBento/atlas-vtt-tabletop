@@ -16,7 +16,7 @@ export type ToolbarCommandIcon =
   | 'swords' | 'hammer' | 'clapperboard' | 'dice' | 'scroll' | 'notebook'
   | 'list-ordered' | 'settings' | 'undo' | 'redo' | 'hand' | 'flashlight'
   | 'sliders' | 'ruler' | 'shapes' | 'waves' | 'mountain' | 'paint-roller'
-  | 'cloud' | 'ground' | 'radio' | 'coin' | 'image' | 'command' | 'ellipsis' | 'plug' | 'scan' | 'paintbrush' | 'volume' | 'map-pin' | 'pencil';
+  | 'cloud' | 'ground' | 'radio' | 'coin' | 'image' | 'command' | 'ellipsis' | 'plug' | 'scan' | 'paintbrush' | 'volume' | 'map-pin' | 'pencil' | 'brick-wall';
 
 export const TOOLBAR_BUTTON_IDS = [
   'undo',
@@ -31,6 +31,7 @@ export const TOOLBAR_BUTTON_IDS = [
   'pin',
   'pin-options',
   'draw',
+  'wall',
   'measure',
   'measure-options',
   'water',
@@ -189,6 +190,13 @@ export const TOOLBAR_BUTTONS: Readonly<Record<ToolbarButtonId, ToolbarButtonSpec
     available: ({ actions }) => actions.draw !== undefined && actions.draw.unavailable() === null,
     toggle: true,
     active: ({ actions }) => actions.draw?.on() === true,
+  },
+  wall: {
+    id: 'wall', label: 'Wall tool', icon: 'brick-wall', modes: ['edit'],
+    keywords: ['wall', 'walls', 'door', 'secret door', 'chain', 'freehand', 'point to point', 'room', 'lighting', 'sight'],
+    available: ({ actions }) => actions.wall !== undefined && actions.wall.unavailable() === null,
+    toggle: true,
+    active: ({ actions }) => actions.wall?.on() === true,
   },
   measure: {
     id: 'measure', label: 'Measure', icon: 'ruler', modes: ['play'],

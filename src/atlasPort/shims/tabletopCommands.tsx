@@ -17,7 +17,7 @@ const ICONS: Readonly<Record<ToolbarCommandIcon, React.ComponentType>> = {
   swords: Swords, hammer: Hammer, clapperboard: Clapperboard, dice: Dices, scroll: ScrollText, notebook: NotebookText,
   'list-ordered': ListOrdered, settings: Settings, undo: Undo2, redo: Redo2, hand: Hand, flashlight: Flashlight,
   sliders: SlidersHorizontal, ruler: Ruler, shapes: Shapes, waves: Waves, mountain: Mountain, 'paint-roller': PaintRoller,
-  cloud: Cloud, ground: TentTree, radio: Radio, coin: CoinIcon, image: ImageIcon, command: Command, ellipsis: Ellipsis, plug: Plug, scan: Scan, paintbrush: Paintbrush, volume: Volume2, 'map-pin': MapPin, pencil: Pencil,
+  cloud: Cloud, ground: TentTree, radio: Radio, coin: CoinIcon, image: ImageIcon, command: Command, ellipsis: Ellipsis, plug: Plug, scan: Scan, paintbrush: Paintbrush, volume: Volume2, 'map-pin': MapPin, pencil: Pencil, 'brick-wall': BrickWall,
 };
 
 /* eslint-disable @typescript-eslint/no-explicit-any */

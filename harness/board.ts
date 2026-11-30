@@ -37,6 +37,10 @@ import { AtlasMenu, type MenuEntry } from '../src/board/atlasMenu';
 import { AtlasPinTool } from '../src/board/pinTool';
 import { BoardDrawTool } from '../src/board/drawTool';
 import { BoardDrawBars } from '../src/board/drawToolBar';
+import { BoardWallTool } from '../src/board/wallTool';
+import { BoardWallBars } from '../src/board/wallToolBar';
+import { readMapWalls } from '../src/board/mapModel';
+import { addObjectIn, patchObjectIn, removeObjectsIn } from '../src/atlasPort/app/stores/sceneObjectWrites';
 import { BoardDrawSelection } from '../src/board/drawSelection';
 import { BoardDrawSelectionBar } from '../src/board/drawSelectionBar';
 import { createAnnotationsActions } from '../src/atlasPort/app/stores/annotationsSlice';
@@ -706,7 +710,7 @@ async function main(): Promise<void> {
     measureHotkeys: () => ({ measure: 'M', measureKeep: 'K', gmView: 'Shift + D', diceTray: 'R', diceLog: 'Enter' }),
     // Atlas's map shortcuts as the shell routes them (src/board/boardAtlasTools.ts): the GM view key, which is Shift + D here.
     // Atlas's undo and redo keys (Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y) on the board's history, as `boardAtlasTools` binds them.
-    atlasKey: (event) => { const undoKey = (event.ctrlKey || event.metaKey) && !event.altKey ? (event.key.toLowerCase() === 'z' ? (event.shiftKey ? 'redo' : 'undo') : event.key.toLowerCase() === 'y' ? 'redo' : null) : null; if (undoKey) { if (board.fogKey(event, undoKey === 'undo') === true) return true; travel(undoKey); return true; } const action = boardHotkeyAction(event, (id) => DEFAULT_MAP_HOTKEYS[id] ?? null); return action === 'gmView' ? board.toggleGmView() : action === 'peek' ? board.peek(true, event.key.toLowerCase()) : action === 'measure' ? board.measureKey(event) : action === 'delete' ? board.deleteSelection() : action === 'pin' ? board.togglePinTool() : action === 'draw' ? board.toggleDrawTool() : action === 'erase' ? board.drawEraser() : action === 'brushSmaller' ? board.stepDrawSize(-1) : action === 'brushLarger' ? board.stepDrawSize(1) : false; },
+    atlasKey: (event) => { const undoKey = (event.ctrlKey || event.metaKey) && !event.altKey ? (event.key.toLowerCase() === 'z' ? (event.shiftKey ? 'redo' : 'undo') : event.key.toLowerCase() === 'y' ? 'redo' : null) : null; if (undoKey) { if (board.fogKey(event, undoKey === 'undo') === true) return true; travel(undoKey); return true; } const action = boardHotkeyAction(event, (id) => DEFAULT_MAP_HOTKEYS[id] ?? null); return action === 'gmView' ? board.toggleGmView() : action === 'peek' ? board.peek(true, event.key.toLowerCase()) : action === 'measure' ? board.measureKey(event) : action === 'delete' ? (board.wallKey(event) || board.deleteSelection()) : action === 'wall' ? board.toggleWallTool() : action === 'pin' ? board.togglePinTool() : action === 'draw' ? board.toggleDrawTool() : action === 'erase' ? board.drawEraser() : action === 'brushSmaller' ? board.stepDrawSize(-1) : action === 'brushLarger' ? board.stepDrawSize(1) : false; },
     gmView: () => gmViewSwitch.on,
     coarsePointer: () => pointer.coarse,
     setGmView: (on) => { if (gmViewSwitch.on === null) return false; gmViewSwitch.on = on; gmViewSwitch.sets.push(on); board.gmViewChanged(); return true; },
@@ -820,6 +824,15 @@ async function main(): Promise<void> {
     if (board.map) { Object.assign(board.map, { inks: read.inks, icons: read.icons, texts: read.texts }); board.annotationsChanged(); }
   };
   const drawRecord = { adds: 0, replaces: 0, writes: 0 };
+  /** What the Wall tool wrote into the store, by Atlas's own wall actions. */
+  const wallRecord = { adds: [] as unknown[], patches: [] as unknown[], removed: [] as string[], edits: [] as unknown[], locked: [] as unknown[] };
+  /** A write of the scene's objects as Atlas's immer store hands it: a draft, taken back whole. */
+  const sceneWrite = (fn: (draft: Record<string, unknown>) => void): void => {
+    const state = pinStore.getState() as { objects: object; selectedIds?: string[]; levels?: unknown; viewedLevel?: unknown };
+    const draft = { objects: structuredClone(state.objects), selectedIds: [...(state.selectedIds ?? [])], levels: state.levels, viewedLevel: state.viewedLevel };
+    fn(draft as never);
+    pinStore.setState({ objects: draft.objects, selectedIds: draft.selectedIds });
+  };
   // Under Atlas's own undo history (its middleware), over the drawings, texts and pins: the board's undo takes its steps.
   const pinStore = createStore<Record<string, unknown>>()(withHistory({ objects: 2 })((set: any, get: any) => ({
     // Atlas's own drawing actions (its annotations slice), over a draft as Atlas's immer store hands it.
@@ -836,7 +849,7 @@ async function main(): Promise<void> {
     setSelection: (ids: string[]) => set({ selectedIds: ids }),
     mapPath: 'map.atlasmap', mapLoaded: true, isGMView: true, activeTool: 'move', levels: [], toolSwitches: {},
     grid: { enabled: true, visible: true, type: 'square', size: 70, offsetX: 0, offsetY: 0 },
-    objects: { drawings: {}, texts: {}, pins: Object.fromEntries(map.pins.map((pin) => [pin.id, { id: pin.id, kind: 'pin', x: pin.x, y: pin.y, notePath: pin.notePath, icon: pin.icon, ...(pin.label && { label: pin.label }) }])) },
+    objects: { drawings: {}, texts: {}, walls: Object.fromEntries(map.walls.map((w) => [w.id, { id: w.id, kind: 'wall', type: w.type, p1: w.p1, p2: w.p2, ...(w.chain && { chainId: w.chain }), ...(w.type !== 'solid' && { closed: w.closed }), ...(w.direction && { direction: w.direction }) }])), pins: Object.fromEntries(map.pins.map((pin) => [pin.id, { id: pin.id, kind: 'pin', x: pin.x, y: pin.y, notePath: pin.notePath, icon: pin.icon, ...(pin.label && { label: pin.label }) }])) },
     addNotePin: (x: number, y: number, notePath: string, icon?: string, options: { hex?: boolean } = {}) => {
       const id = `pin-${Object.keys((get().objects as { pins: object }).pins).length + 1}`;
       pinRecord.adds.push({ x, y, notePath, icon, ...options });
@@ -846,6 +859,7 @@ async function main(): Promise<void> {
       return id;
     },
     patchObject: (kind: string, id: string, patch: Record<string, unknown>) => {
+      if (kind === 'walls') { wallRecord.patches.push({ id, ...patch }); sceneWrite((draft) => patchObjectIn(draft as never, 'walls', id, patch as never)); return; }
       pinRecord.patches.push({ kind, id, ...patch });
       const all = (get().objects as { pins: Record<string, Record<string, unknown>> }).pins;
       const pins = { ...all, [id]: { ...all[id], ...patch } };
@@ -853,6 +867,7 @@ async function main(): Promise<void> {
       showPins(pins as never);
     },
     removeObjects: (ids: string[]) => {
+      if (ids.some((id) => (get().objects as { walls: Record<string, unknown> }).walls[id])) { wallRecord.removed.push(...ids); sceneWrite((draft) => removeObjectsIn(draft as never, ids, 'stay')); return; }
       pinRecord.removed.push(...ids);
       const objects = get().objects as { pins: Record<string, never>; drawings: Record<string, never>; texts: Record<string, never> };
       const without = (record: Record<string, never>): Record<string, never> => Object.fromEntries(Object.entries(record).filter(([id]) => !ids.includes(id)));
@@ -863,6 +878,26 @@ async function main(): Promise<void> {
     duplicateMapObjects: () => {},
     setViewedLevel: () => {},
     setToolSwitch: (id: string, on: boolean) => set({ toolSwitches: { ...(get().toolSwitches as object), [id]: on } }),
+    // Atlas's lighting tool's choices, and its wall actions over its own writes (the same ones its store runs).
+    lightingTool: { mode: 'rooms', drawMode: 'point-to-point', lightPreset: null },
+    setLightingTool: (changes: Record<string, unknown>) => set({ lightingTool: { ...(get().lightingTool as object), ...changes } }),
+    addObject: (kind: string, data: Record<string, unknown>) => {
+      let id = '';
+      wallRecord.adds.push({ kind, ...data });
+      sceneWrite((draft) => { id = addObjectIn(draft as never, kind as never, data as never); });
+      return id;
+    },
+    editWalls: (remove: string[], add: Record<string, unknown>[]) => {
+      const ids: string[] = [];
+      wallRecord.edits.push({ remove, add });
+      sceneWrite((draft) => { removeObjectsIn(draft as never, remove, 'stay'); for (const data of add) ids.push(addObjectIn(draft as never, 'walls', data as never)); });
+      return ids;
+    },
+    toggleDoor: (id: string) => {
+      const wall = (get().objects as { walls: Record<string, { closed?: boolean }> }).walls[id];
+      sceneWrite((draft) => { const one = (draft.objects as { walls: Record<string, { closed?: boolean }> }).walls[id]; if (one) one.closed = wall?.closed === false; });
+    },
+    setDoorLocked: (id: string, locked: boolean) => wallRecord.locked.push([id, locked]),
   })));
   watchAtlasHistory(history, waterPath, pinStore as never);
   // The board is made after the tool (the board reads its host's tool as it starts). The level the board shows, for a
@@ -890,6 +925,17 @@ async function main(): Promise<void> {
   host.drawTool = drawTool;
   host.drawBars = (slot) => { new BoardDrawBars(slot, pinApp as never, drawTool); };
   host.drawHotkey = () => 'B';
+  // Atlas's Wall tool (copied, `wallTool.ts`) over the same store: Atlas's wall actions write the walls, and the board's map stands them.
+  const wallTool = new BoardWallTool({
+    store: () => pinStore as never,
+    gmView: () => pinBoard?.sessionView !== true,
+    board: () => pinBoard,
+    level: () => pinLevel.board,
+    changed: () => pinBoard?.refreshToolbar(),
+  });
+  host.wallTool = wallTool;
+  host.wallBars = (slot) => { new BoardWallBars(slot, pinApp as never, wallTool); };
+  host.wallHotkey = () => 'Shift + W';
   // Drawings selected with the Move tool (`drawSelection.ts`), over the same store.
   const drawSelection = new BoardDrawSelection({ store: () => pinStore as never, board: () => pinBoard, level: () => pinLevel.board, changed: () => undefined });
   host.drawSelection = drawSelection;
@@ -903,6 +949,9 @@ async function main(): Promise<void> {
     const now = state.objects as { drawings?: object; texts?: object };
     const before = previous.objects as { drawings?: object; texts?: object };
     if (now.drawings !== before.drawings || now.texts !== before.texts) showDrawings(now);
+    // As the board's tab does: the walls stood at once from Atlas's store, ahead of the map's next read.
+    const wallsNow = state.objects as { walls?: unknown };
+    if (wallsNow.walls !== (before as { walls?: unknown }).walls && pinBoard?.map) { pinBoard.map.walls = readMapWalls(wallsNow, pinBoard.map.level, pinBoard.map.levels ?? []); pinBoard.wallsChanged(); }
   });
   host.pinMenu = (id, event) => {
     menu?.close();
@@ -1409,7 +1458,7 @@ async function main(): Promise<void> {
     await editor.open(folder);
     return editor;
   };
-  Object.assign(window, { boardTest: { initiativeRules: rules.initiative, trackerSettings, bannerSwitch, announce, gmViewSwitch, pointer, hotkeyHelp, backgrounds, backgroundFiles, backgroundsReady, backgroundKit: { DEFAULT_BACKGROUND, emptyLayers, TERRAINS, backgroundFrame }, openBackgroundEditor, closeBackgroundEditor, backgroundEditor: null, studio: cutsceneHarness, api: { cutscene: channel },Board, FreeCamera, fog: { offers: fogOffers, state: fogState, record: () => fogRecord, reset: () => setFog({}) }, host, sounds, SoundEngine, CustomSounds, CATALOG, loadSound, DEFAULT_SOUND_SETTINGS, controlled, mountSoundControl, webSound, materialDrag, setHeroBase: (base: 'none' | 'round' | 'square') => { heroBase = base; board.refresh(); }, readMap, renderBoardCard, images, boardDice, savedState, savedTour, savedSettings, savedListeners, atlasBus, atlasListeners, otherAtlas, useAtlasView, atlasRolls, diceWarnings, setHosting: (on: boolean) => { hosting = on; board.refreshToolbar(); }, setSpellNotes, setLiquids, liquids: () => liquids, spellReaches: (spell: Spell, x: number, h: number, y: number) => { const shown = (board as unknown as { map: BoardMap; mapSize: { width: number; height: number } | null }); return spellReaches(spell, new THREE.Vector3(x, h, y), shown.map.walls, { size: shown.mapSize, cell: shown.map.grid.size }); }, keptMeasures: () => keptMeasures, measureEdit, setKeptMeasures: (list: BoardMeasure[]) => { keptMeasures = list; syncKeptMeasures(); }, clearKeptMeasures: () => { keptMeasures = []; syncKeptMeasures(); }, measureTool: () => measureTool, pinTool, pinStore, pinRecord, pinNotes, pinLevel, drawTool, drawSelection, drawRecord, handoutUrl: images['green.png'], board, history, map, record, snapping, panel, rules, doorProps, doorFlips, wallHeights, windowSpans, wallWidthsKept, modes, props, shapes, groundState, stored, project, hero, QUALITY, Raycaster: THREE.Raycaster, Vector3: THREE.Vector3, Box3: THREE.Box3, Matrix4: THREE.Matrix4, Quaternion: THREE.Quaternion, insideFog, dice, loot, lootSaves, lootFiles, assets, noAtlasAssets, assetErrors, hostBar, mapName, HOST_BAR_LABELS, spawned, openedMaps, palette, paletteCalls, paletteAtlas: { calls: paletteAtlasCalls, state: () => paletteAtlasState, settings: paletteSettingsState }, chooseAction, ready: true } });
+  Object.assign(window, { boardTest: { initiativeRules: rules.initiative, trackerSettings, bannerSwitch, announce, gmViewSwitch, pointer, hotkeyHelp, backgrounds, backgroundFiles, backgroundsReady, backgroundKit: { DEFAULT_BACKGROUND, emptyLayers, TERRAINS, backgroundFrame }, openBackgroundEditor, closeBackgroundEditor, backgroundEditor: null, studio: cutsceneHarness, api: { cutscene: channel },Board, FreeCamera, fog: { offers: fogOffers, state: fogState, record: () => fogRecord, reset: () => setFog({}) }, host, sounds, SoundEngine, CustomSounds, CATALOG, loadSound, DEFAULT_SOUND_SETTINGS, controlled, mountSoundControl, webSound, materialDrag, setHeroBase: (base: 'none' | 'round' | 'square') => { heroBase = base; board.refresh(); }, readMap, renderBoardCard, images, boardDice, savedState, savedTour, savedSettings, savedListeners, atlasBus, atlasListeners, otherAtlas, useAtlasView, atlasRolls, diceWarnings, setHosting: (on: boolean) => { hosting = on; board.refreshToolbar(); }, setSpellNotes, setLiquids, liquids: () => liquids, spellReaches: (spell: Spell, x: number, h: number, y: number) => { const shown = (board as unknown as { map: BoardMap; mapSize: { width: number; height: number } | null }); return spellReaches(spell, new THREE.Vector3(x, h, y), shown.map.walls, { size: shown.mapSize, cell: shown.map.grid.size }); }, keptMeasures: () => keptMeasures, measureEdit, setKeptMeasures: (list: BoardMeasure[]) => { keptMeasures = list; syncKeptMeasures(); }, clearKeptMeasures: () => { keptMeasures = []; syncKeptMeasures(); }, measureTool: () => measureTool, pinTool, pinStore, pinRecord, pinNotes, pinLevel, drawTool, wallTool, wallRecord, drawSelection, drawRecord, handoutUrl: images['green.png'], board, history, map, record, snapping, panel, rules, doorProps, doorFlips, wallHeights, windowSpans, wallWidthsKept, modes, props, shapes, groundState, stored, project, hero, QUALITY, Raycaster: THREE.Raycaster, Vector3: THREE.Vector3, Box3: THREE.Box3, Matrix4: THREE.Matrix4, Quaternion: THREE.Quaternion, insideFog, dice, loot, lootSaves, lootFiles, assets, noAtlasAssets, assetErrors, hostBar, mapName, HOST_BAR_LABELS, spawned, openedMaps, palette, paletteCalls, paletteAtlas: { calls: paletteAtlasCalls, state: () => paletteAtlasState, settings: paletteSettingsState }, chooseAction, ready: true } });
 }
 
 main().catch((error: unknown) => { (window as unknown as { boardError: string }).boardError = String(error); console.error(error); });

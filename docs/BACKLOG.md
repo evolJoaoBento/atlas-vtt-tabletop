@@ -14,7 +14,7 @@ opening Atlas's 2D map with the tool chosen).
     wall's drawing as Atlas does, a line along the wall's foot; the selection has no handles to resize or turn a drawing, no Select
     more, and no rubber-band box (Atlas's select tool); while a wall's drawing is dragged down its wall, the preview can sink below the
     ground (the record written on release stops at the floor: `previewInkShift` in `board.ts` does not clamp); Text is item 23.
-2. **Walls tool** (W; Atlas 2D-only tool).
+2. **Wall tool, the rest** (W, Shift+W here; Walls mode is done on `feat/wall-tool`, 2026-11-30: point to point and freehand on the floor, wall ends, Atlas's wall menu with doors; spec `docs/superpowers/specs/2026-11-30-wall-tool-design.md`): Rooms mode (stage 2), lights, light zones, openings and explored memory; the finger's open-shape strip (Enter, Backspace) and a finger's chain taps; the wall's direction arrows on the board's marks; walls drawn on a raised shape's side.
 3. **Soundboard** (`S` in Atlas 0.18; left off the board since Shift+S is Silence there).
 4. **Sound tool** (S; Atlas 2D-only tool).
 5. **Widget keys** (1–5, + / −, and Space / R while a widget is held; 2026-11-20, user).

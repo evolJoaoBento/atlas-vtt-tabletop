@@ -3,8 +3,8 @@
  *
  * The board's camera keeps W/A/S/D/Q/E (the user's call, 2026-11-20), so an Atlas binding that is one of those letters
  * works with Shift added on the board (`boardBinding`): Shift+A opens the asset manager. Every other binding is Atlas's
- * as the GM set it. Atlas's tools that live only on its 2D map (text, walls, sound) have no action here
- * (docs/BACKLOG.md).
+ * as the GM set it (the Wall tool's W is Shift+W). Atlas's tools that live only on its 2D map (text, sound) have no action
+ * here (docs/BACKLOG.md).
  */
 import { matchesHotkey, type MapHotkeyId } from '../atlasPort/app/keyboard/mapHotkeys';
 import type { MeasureMode } from '../atlasPort/app/measure/measureTypes';
@@ -22,7 +22,7 @@ export function boardBinding(binding: string | null): string | null {
 /** What an Atlas shortcut does on the board. */
 export type BoardHotkeyAction =
   | 'help' | 'measure' | 'diceTray' | 'diceLog' | 'sceneSwitcher' | 'dashboard' | 'nextMood' | 'silence'
-  | 'fitMap' | 'fitToken' | 'levelUp' | 'levelDown' | 'selectAll' | 'delete' | 'copy' | 'cut' | 'paste' | 'duplicate' | 'fog' | 'pin' | 'draw' | 'erase' | 'brushSmaller' | 'brushLarger' | 'gmView' | 'peek';
+  | 'fitMap' | 'fitToken' | 'levelUp' | 'levelDown' | 'selectAll' | 'delete' | 'copy' | 'cut' | 'paste' | 'duplicate' | 'fog' | 'pin' | 'draw' | 'erase' | 'wall' | 'brushSmaller' | 'brushLarger' | 'gmView' | 'peek';
 
 /**
  * Atlas's shortcuts that do something on the board: these here, Atlas's tools the board opens (`atlasTools.ts`), undo and
@@ -39,6 +39,8 @@ const ON_BOARD: ReadonlySet<MapHotkeyId> = new Set<MapHotkeyId>([
   'pin',
   // Atlas's Draw tool and its eraser (Shift+E on the board: E turns the camera).
   'draw', 'erase',
+  // Atlas's Wall tool (Shift+W on the board: W moves the camera), Walls mode.
+  'wall',
   // The GM view switch (Atlas's D, Shift+D here): the board's players' look.
   'gmView',
   // The lighting peek (Atlas's H): held, the board shows the players' look; a button of the bar's end for a finger.
@@ -78,6 +80,13 @@ export const BOARD_OWN_KEYS: ReadonlyArray<{ heading: string; keys: ReadonlyArra
       { does: 'Draw tool: end a line placed click by click', keys: 'Enter', when: 'Line mode' },
       { does: "Draw tool: a line's next corner, or take its last back", keys: 'Space / Backspace', when: 'Line mode' },
       { does: 'Draw tool: drop the shape under way', keys: 'Escape' },
+      { does: 'Wall tool: place a wall end on a wall end close by (Snap)', keys: 'Alt', when: 'held, turns Snap around' },
+      { does: 'Wall tool: keep the chain going / continue from a wall end / split a wall', keys: 'Shift + click' },
+      { does: 'Wall tool: add a wall to the selection', keys: 'Ctrl/Cmd + click' },
+      { does: 'Wall tool: end the chain', keys: 'Enter / double click' },
+      { does: "Wall tool: take the chain's last corner back", keys: 'Backspace' },
+      { does: 'Wall tool: remove the selected walls', keys: 'Delete / Backspace' },
+      { does: 'Wall tool: drop the chain, then the selection', keys: 'Escape' },
       { does: 'Finish a shape', keys: 'Enter', when: 'Shapes tool' },
       { does: "Remove a shape's corner", keys: 'Delete / Backspace', when: 'Shapes tool' },
     ],
@@ -116,6 +125,7 @@ const ACTION_KEYS: ReadonlyArray<readonly [BoardHotkeyAction, MapHotkeyId]> = [
   ['pin', 'pin'],
   ['draw', 'draw'],
   ['erase', 'erase'],
+  ['wall', 'wall'],
   ['brushSmaller', 'drawSmaller'],
   ['brushLarger', 'drawLarger'],
   ['gmView', 'gmView'],

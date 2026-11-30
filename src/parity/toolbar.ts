@@ -7,7 +7,7 @@ export const ATLAS_TOOLBAR: readonly ParityRow[] = [
   { id: 'draw', status: 'not-yet', note: 'Drawing is a later round.' },
   { id: 'text', status: 'not-yet', note: 'Text is a later round. Atlas 0.16 took the tool off its toolbar.', droppedIn: '0.16.0' },
   { id: 'measure', status: 'native', note: "The board's Measure tool (line, circle, cone, in the theme's accent), and the token drag ruler." },
-  { id: 'wall', status: 'not-yet', note: 'Drawing walls and placing lights is a later round; the board has its lighting menu.' },
+  { id: 'wall', status: 'mapped', note: "The board's Wall tool (Edit mode, Shift+W): Atlas 0.21's Walls mode (point to point and freehand, wall ends, doors, Atlas's wall menu) on the floor. Rooms, lights, zones, openings and explored memory are not on the board yet; the board has its lighting menu." },
   { id: 'pin', status: 'not-yet', note: 'Placing note pins is a later round; the board shows them.' },
   { id: 'audio', status: 'not-yet', note: 'Ambient sound (off in Atlas 0.12.0) is a later round.' },
   { id: 'dice', status: 'native', note: "The board's own dice (Tabletop dice) and dice log." },

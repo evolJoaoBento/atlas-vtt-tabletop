@@ -1,0 +1,104 @@
+/**
+ * What the board's Wall tool finds under the pointer, and what it draws of the level's walls. Pure: no three.js, no DOM.
+ *
+ * Atlas hit-tests its walls on the 2D map in map pixels, with reaches given in screen pixels (`WallRenderer`: a wall's
+ * line 6 px, a wall's end 12 px). On the 3D board a map pixel is no fixed number of screen pixels, so the same tests are
+ * made where the walls are seen: each wall's foot is thrown onto the screen (`Project`) and the pointer's distance to
+ * it is measured there, with Atlas's own reaches and its own rules for what a press takes (`ReachPick`, copied): a
+ * mouse the first within reach, a finger the nearest.
+ */
+import { ReachPick, pointerReach } from '../atlasPort/app/pixi/utils/pointerReach';
+
+export interface Point { x: number; y: number }
+
+/** A wall as far as picking goes. */
+export interface WallLike { id: string; p1: Point; p2: Point }
+
+/** A place of the map on the screen (client pixels), null where it is behind the camera. */
+export type Project = (at: Point) => Point | null;
+
+/** Screen pixels: how near a wall's line a press is on it (Atlas's `HIT_TOLERANCE`). */
+export const WALL_HIT_PX = 6;
+/** Screen pixels: how near a wall's end a press is on it (Atlas's `VERTEX_HIT`). */
+export const VERTEX_HIT_PX = 12;
+
+/** Distance from `p` to the segment `a`-`b`. */
+export function distanceToSegment(p: Point, a: Point, b: Point): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const lengthSq = dx * dx + dy * dy;
+  if (lengthSq === 0) return Math.hypot(p.x - a.x, p.y - a.y);
+  const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / lengthSq));
+  return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+}
+
+/** The wall end at `client` on the screen: its wall and which end of it (Atlas's `hitTestVertices`), or null. */
+export function pickWallEnd(walls: readonly WallLike[], project: Project, client: Point): { wallId: string; vertex: 'p1' | 'p2' } | null {
+  const reach = pointerReach(VERTEX_HIT_PX);
+  const pick = new ReachPick<string>().begin(reach * reach, false);
+  let vertex: 'p1' | 'p2' = 'p1';
+  for (const wall of walls) {
+    const a = project(wall.p1);
+    const b = project(wall.p2);
+    if (a && pick.offer(wall.id, (client.x - a.x) ** 2 + (client.y - a.y) ** 2)) vertex = 'p1';
+    if (!pick.over && b && pick.offer(wall.id, (client.x - b.x) ** 2 + (client.y - b.y) ** 2)) vertex = 'p2';
+    if (pick.over) break;
+  }
+  const wallId = pick.taken;
+  return wallId === null ? null : { wallId, vertex };
+}
+
+/** The wall whose line is at `client` on the screen (Atlas's `hitTestWalls`), or null. */
+export function pickWallLine(walls: readonly WallLike[], project: Project, client: Point): string | null {
+  const pick = new ReachPick<string>().begin(pointerReach(WALL_HIT_PX), false);
+  for (const wall of walls) {
+    const a = project(wall.p1);
+    const b = project(wall.p2);
+    if (!a || !b) continue;
+    if (pick.offer(wall.id, distanceToSegment(client, a, b)) && pick.over) break;
+  }
+  return pick.taken;
+}
+
+/** One wall as the board marks it: its line at its foot, in the colours of Atlas's wall editor. */
+export interface WallMark {
+  id: string;
+  p1: Point;
+  p2: Point;
+  type: 'solid' | 'door' | 'secret-door';
+  selected: boolean;
+  /** A door that stands open. */
+  open: boolean;
+  /** A wall that stops one thing only, or a limited one: Atlas draws it dashed. */
+  dashed: boolean;
+}
+
+/** What the Wall tool has the board draw over the 3D view: every wall of the level, and what is being drawn. */
+export interface WallMarks {
+  walls: WallMark[];
+  /** Where the chain under way goes on from, and where the pointer is (`snapped`: on a wall end). */
+  anchor: Point | null;
+  cursor: { x: number; y: number; snapped: boolean } | null;
+  /** The freehand stroke under way. */
+  stroke: Point[];
+  /** The door being placed. */
+  door: { p1: Point; p2: Point; type: 'door' | 'secret-door' } | null;
+}
+
+/** A raw wall of Atlas's store as a mark; null for a record that is no wall. */
+export function markOf(wall: { id: string; type?: string; p1: Point; p2: Point; closed?: boolean; blocks?: unknown; limited?: boolean }, selected: ReadonlySet<string>): WallMark {
+  const type = wall.type === 'door' || wall.type === 'secret-door' ? wall.type : 'solid';
+  return {
+    id: wall.id, p1: wall.p1, p2: wall.p2, type,
+    selected: selected.has(wall.id),
+    open: type !== 'solid' && wall.closed === false,
+    dashed: type === 'solid' && (wall.blocks !== undefined && wall.blocks !== null || wall.limited === true),
+  };
+}
+
+/** The colour a wall is drawn in (Atlas's wall editor: grey wall, blue door, orange secret door; open doors green). */
+export function markColor(mark: WallMark, accent: string): string {
+  if (mark.selected) return accent;
+  if (mark.open) return '#44dd44';
+  return mark.type === 'door' ? '#44aaff' : mark.type === 'secret-door' ? '#ff8844' : '#aaaaaa';
+}

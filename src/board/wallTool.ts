@@ -1,0 +1,604 @@
+/**
+ * Atlas's Wall tool (W) on the GM's 3D board, Walls mode: Atlas 0.21's own chain and stroke (`WallTool`), the session that
+ * makes a chain one undo step (`WallDrawingSession`), the selection, joint drag and door placement of its walls
+ * (`WallInteraction`, `DoorPlacement`), its wall menu (`lightingMenus`), the wall ends it snaps to (`wallEnds`) and its
+ * bars (`wallToolBar.tsx`), all copied. What is not copied is Atlas's Pixi layer: `WallEditor`'s press handling (here, in the
+ * same order and with the same rules) and `WallRenderer` (here, `WallStandIn`, which the board draws as a screen overlay).
+ *
+ * - Walls are drawn on the floor: a press places a corner where the pointer's ray meets the ground (or a raised shape's top)
+ *   of the level shown. A press on a wall's end or line is found where the walls are seen, on the screen (`wallPick.ts`),
+ *   with Atlas's reaches in screen pixels.
+ * - Everything is written with Atlas's own store actions (`addObject('walls')`, `patchObject`, `removeObjects`, `editWalls`),
+ *   so Atlas's map, the board and the players see the same walls, and one chain, one drag or one split is one undo step.
+ * - The tool reads its map's store through a view: Atlas's map, with the board's tool, level and Walls mode, so taking up the
+ *   tool here changes nothing of Atlas's map's tool; what is written lands on the board's level.
+ */
+import type { StoreApi } from 'zustand';
+import { WallTool } from '../atlasPort/app/tools/WallTool';
+import { WallDrawingSession } from '../atlasPort/app/pixi/lighting/WallDrawingSession';
+import { WallInteraction } from '../atlasPort/app/pixi/vision/WallInteraction';
+import { DoorPlacement } from '../atlasPort/app/pixi/vision/DoorPlacement';
+import { showWallMenu, wallMenuAt } from '../atlasPort/app/pixi/lighting/lightingMenus';
+import { splitWall } from '../atlasPort/app/pixi/lighting/wallEdits';
+import { chainEndingAt, wallEndNear, wallEndReach } from '../atlasPort/app/pixi/lighting/wallEnds';
+import { DEFAULT_LIGHTING_TOOL } from '../atlasPort/app/lighting/lightingTool';
+import { placesFreely } from '../atlasPort/app/types/toolSwitches';
+import { levelObjects } from '../atlasPort/app/levels/levelObjects';
+import { hasLevels, resolveLevel, viewedLevelId, type LevelView } from '../atlasPort/app/levels/sceneLevels';
+import { EventEmitter } from '../atlasPort/app/utils/typedEmitter';
+import { wallList } from '../atlasPort/app/vision/wallList';
+import { abandonHistoryTransaction } from '../atlasPort/app/stores/history';
+import { markOf, pickWallEnd, pickWallLine, type Project, type WallLike, type WallMarks } from './wallPick';
+import type { Point3 } from './drawSurface';
+
+export type { WallMark, WallMarks } from './wallPick';
+
+interface Point { x: number; y: number }
+
+/** Atlas's store, as far as the Wall tool reads and writes it (any version that has the tool). */
+export type AtlasWallState = Record<string, any> & LevelView;
+type Listener = (state: AtlasWallState, previous: AtlasWallState) => void;
+
+/** What the tool asks of the board. */
+export interface WallToolBoard {
+  /** The place on the ground (or a raised shape's top) under the pointer, map pixels. */
+  floorHit(clientX: number, clientY: number): Point | null;
+  /** Screen pixels to a map pixel at `at`. */
+  zoomAt(at: Point3): number;
+  /** The height of the ground at a place of the map. */
+  groundAt(x: number, y: number): number;
+  /** Where places of the map show on the screen (client pixels), at their foot: null where one is behind the camera. */
+  projector(): Project;
+  /** Shows the walls' marks over the board (null: hides them). */
+  showWallMarks(marks: WallMarks | null): void;
+  notice(text: string): void;
+}
+
+export interface WallToolDeps {
+  /** The store of the Atlas view that holds the board's map; null while none does. */
+  store(): StoreApi<AtlasWallState> | null;
+  /** Whether the board shows the GM's view (not the players' look of session view). */
+  gmView(): boolean;
+  board(): WallToolBoard | null;
+  /** The level the board shows (null: the scene has none). */
+  level(): string | null;
+  /** The tool was put down or taken up from within: the board follows. */
+  changed(): void;
+}
+
+/** Keys held with the pointer. */
+export interface WallKeys {
+  shift: boolean;
+  ctrl: boolean;
+  alt: boolean;
+}
+
+const EMPTY: AtlasWallState = {};
+
+/** The walls of the level the state shows, by id. */
+const wallsOf = (state: AtlasWallState): Record<string, any> => (levelObjects(state as never) as { walls?: Record<string, any> }).walls ?? {};
+
+/**
+ * What Atlas's `WallRenderer` is to its wall editor and interaction, for the board: it finds the walls under the pointer
+ * (on the screen), keeps which are selected, and what is being drawn; the board draws it all (`marks`).
+ */
+class WallStandIn {
+  /** Screen pixels per map pixel where the pointer is: what the copies' reaches in map pixels are made with. */
+  zoom = 1;
+  /** Where the pointer is on the screen: what a press is looked for under. */
+  client: Point | null = null;
+  selected: ReadonlySet<string> = new Set();
+  anchor: Point | null = null;
+  cursor: { x: number; y: number; snapped: boolean } | null = null;
+  stroke: Point[] = [];
+  door: { p1: Point; p2: Point; type: 'door' | 'secret-door' } | null = null;
+
+  constructor(private readonly host: { walls(): readonly WallLike[]; project(): Project | null; changed(): void }) {}
+
+  hitTestWalls(_x: number, _y: number): string | null {
+    const project = this.host.project();
+    return this.client && project ? pickWallLine(this.host.walls(), project, this.client) : null;
+  }
+
+  hitTestVertices(_x: number, _y: number): { wallId: string; vertex: 'p1' | 'p2' } | null {
+    const project = this.host.project();
+    return this.client && project ? pickWallEnd(this.host.walls(), project, this.client) : null;
+  }
+
+  setSelectedWalls(ids: readonly string[]): void {
+    this.selected = new Set(ids);
+    this.host.changed();
+  }
+
+  forceRedraw(): void {
+    this.host.changed();
+  }
+
+  /** Atlas's `WallPreview`: the rubber line of the chain under way, the stroke, and the door being placed. */
+  readonly preview = {
+    setAnchor: (point: Point): void => { this.anchor = { x: point.x, y: point.y }; this.cursor = null; this.host.changed(); },
+    moveCursor: (x: number, y: number, snapped: boolean): void => { this.cursor = { x, y, snapped }; this.host.changed(); },
+    clear: (): void => { this.anchor = null; this.cursor = null; this.host.changed(); },
+    startStroke: (x: number, y: number): void => { this.stroke = [{ x, y }]; this.host.changed(); },
+    addStrokePoint: (x: number, y: number): void => { this.stroke.push({ x, y }); this.host.changed(); },
+    clearStroke: (): void => { this.stroke = []; this.host.changed(); },
+    showDoor: (p1: Point, p2: Point, type: 'door' | 'secret-door'): void => { this.door = { p1, p2, type }; this.host.changed(); },
+    clearDoor: (): void => { this.door = null; this.host.changed(); },
+  };
+}
+
+interface SegmentEvent { p1: Point; p2: Point; type: string; chainId: string }
+
+export class BoardWallTool {
+  private readonly listeners = new Set<Listener>();
+  /** The store view the bars and the copies are handed: Atlas's map, with the board's tool, level and Walls mode. */
+  readonly view: StoreApi<AtlasWallState>;
+  private on = false;
+  private readonly events = new EventEmitter();
+  private readonly tool = new WallTool(this.events);
+  private readonly drawing: WallDrawingSession;
+  private readonly walls: WallInteraction;
+  private readonly doors: DoorPlacement;
+  private readonly stand: WallStandIn;
+  /** Alt was held at the last pointer move: what is drawn lands where the pointer is, not on a wall end close by. */
+  private free = false;
+  /** The press that is down began the chain under way: lost, it takes the chain's first corner with it. */
+  private pressBeganChain = false;
+  /** A press is held (the tool took it): the pointer's moves are its own. */
+  private pressed = false;
+  private stopWatching: (() => void) | null = null;
+  private readonly forget: () => void;
+
+  constructor(private readonly deps: WallToolDeps) {
+    let shown: AtlasWallState | null = null;
+    let shownFrom: AtlasWallState | null = null;
+    const state = (real: AtlasWallState | null): AtlasWallState => {
+      const base = real ?? EMPTY;
+      const level = deps.level();
+      const shownLevel = level !== null && hasLevels(base.levels) ? { viewedLevel: level } : {};
+      // Atlas's store puts what it is handed on the level Atlas's view shows: on the board's instead.
+      const onLevel = this.boardLevel();
+      const placed = <T extends { levels?: unknown }>(data: T): T => (onLevel !== null && data.levels === undefined ? { ...data, levels: [onLevel] } : data);
+      return {
+        ...base,
+        ...shownLevel,
+        // The bars show the Walls mode whatever Atlas's map has chosen (its tool opens on Rooms): the board has no other yet.
+        lightingTool: { ...DEFAULT_LIGHTING_TOOL, ...base.lightingTool, mode: 'draw' },
+        setLightingTool: (changes: Record<string, unknown>) => {
+          const { mode: _mode, ...rest } = changes;
+          if (Object.keys(rest).length > 0) base.setLightingTool?.(rest);
+        },
+        addObject: (kind: string, data: Record<string, unknown>) => base.addObject(kind, kind === 'walls' ? placed(data) : data),
+        editWalls: (remove: readonly string[], add: readonly Record<string, unknown>[]) => base.editWalls(remove, add.map(placed)),
+        activeTool: this.on ? 'wall' : 'move',
+        isGMView: deps.gmView(),
+        isPlayerView: false,
+        isToolbarEditing: false,
+        isMapLoading: false,
+      };
+    };
+    // One object while nothing changed: React's external stores read it again and again.
+    const view = (): AtlasWallState => {
+      const real = deps.store()?.getState() ?? null;
+      if (shown === null || shownFrom !== real) { shownFrom = real; shown = state(real); }
+      return shown;
+    };
+    this.view = {
+      getState: view,
+      getInitialState: view,
+      setState: (partial, replace) => deps.store()?.setState(partial as never, replace as never),
+      subscribe: (listener: Listener) => {
+        this.listeners.add(listener);
+        const stop = deps.store()?.subscribe(() => { const previous = view(); shown = null; listener(view(), previous); });
+        return () => { this.listeners.delete(listener); stop?.(); };
+      },
+    } as StoreApi<AtlasWallState>;
+    // Atlas's undo history is the real store's.
+    Object.defineProperty(this.view, 'temporal', { get: () => (deps.store() as { temporal?: unknown } | null)?.temporal });
+    this.forget = () => { shown = null; };
+
+    this.stand = new WallStandIn({
+      walls: () => this.levelWalls(),
+      project: () => this.deps.board()?.projector() ?? null,
+      changed: () => this.pushMarks(),
+    });
+    this.drawing = new WallDrawingSession(this.view as never);
+    this.walls = new WallInteraction(this.view as never, this.stand as never);
+    this.doors = new DoorPlacement(this.view as never, this.stand as never, this.walls);
+    this.listen();
+  }
+
+  /** Reads the view again: the board's tool, level or view changed. */
+  refresh(): void {
+    const previous = this.view.getState();
+    this.forget();
+    const next = this.view.getState();
+    for (const listener of [...this.listeners]) listener(next, previous);
+    this.pushMarks();
+  }
+
+  get active(): boolean { return this.on; }
+
+  /**
+   * The board shows the players' look now (session view), or the GM's again: what is under way ends where it is, keeping the walls it placed
+   * (Atlas's editor does the same when its layer is hidden), and the marks and bars follow.
+   */
+  viewChanged(): void {
+    if (this.on && !this.deps.gmView()) {
+      this.walls.cancelDrag();
+      this.walls.handlePointerUp();
+      this.doors.cancel();
+      this.finishStroke();
+      this.tool.finishChain();
+      this.stand.preview.clearStroke();
+    }
+    this.refresh();
+  }
+
+  /** Whether the running Atlas has a Wall tool to drive: its store's tool choices and wall actions. */
+  available(): boolean {
+    const state = this.deps.store()?.getState();
+    return !!state?.lightingTool && typeof state.setLightingTool === 'function'
+      && ['addObject', 'patchObject', 'removeObjects', 'editWalls'].every((name) => typeof state[name] === 'function');
+  }
+
+  setOn(on: boolean): void {
+    const next = on && this.available();
+    if (next === this.on) return;
+    if (!next) this.stop();
+    this.on = next;
+    this.stopWatching?.();
+    this.stopWatching = null;
+    if (next) {
+      this.syncMode();
+      // The walls change under the tool (an undo, Atlas's own map, a door opened): its marks follow; so does a mode picked in the bars.
+      this.stopWatching = this.deps.store()?.subscribe((state, previous) => {
+        if (state.lightingTool !== previous.lightingTool) { this.syncMode(); this.deps.changed(); }
+        this.pushMarks();
+      }) ?? null;
+    }
+    this.refresh();
+  }
+
+  /** The mode the tool works in now; null while it is put down, or the board shows the players' look. */
+  mode(): 'draw' | null {
+    if (!this.on || !this.deps.gmView()) return null;
+    return 'draw';
+  }
+
+  /** A chain, a stroke, a joint or a door is under way: a press, the keys and the pointer are the tool's. */
+  get underWay(): boolean {
+    return this.tool.isCurrentlyDrawing() || this.walls.isDragging() || this.doors.active;
+  }
+
+  /** Atlas's wall selection holds walls. */
+  get hasSelection(): boolean {
+    return this.walls.hasSelection();
+  }
+
+  // ── The pointer ────────────────────────────────────────────────────────────
+
+  /** The primary button went down at the pointer: true when the tool took the press. */
+  down(clientX: number, clientY: number, keys: WallKeys): boolean {
+    const board = this.deps.board();
+    if (this.mode() === null || !board || !this.deps.store()) return false;
+    this.syncMode();
+    const point = this.aim(clientX, clientY);
+    if (!point) return true;
+    const alt = this.placesFreely(keys.alt);
+    if (this.doors.active) { this.doors.confirm(); this.pressed = true; this.pushMarks(); return true; }
+    this.pressed = true;
+    const { shift, ctrl } = keys;
+    // A chain under way takes every press, also on a wall or its end: that is where it joins them.
+    if (this.drawingChain && !ctrl) { this.placeCorner(point, shift, alt); this.pushMarks(); return true; }
+    if (shift && !ctrl && this.drawsChains) {
+      // Shift on a wall's end continues from it; Shift on a wall's line splits the wall there.
+      const end = this.vertexAt(point);
+      if (end) { this.startChainAt(end); this.pushMarks(); return true; }
+      const wallId = this.stand.hitTestWalls(point.x, point.y);
+      if (wallId) { this.split(wallId, point); this.pushMarks(); return true; }
+    }
+    // Without Shift (or with Ctrl to multi-select), existing walls take the click.
+    if ((!shift || ctrl) && this.walls.handlePointerDown(point.x, point.y, ctrl)) { this.stand.preview.clear(); this.pushMarks(); return true; }
+    if (this.tool.getSettings().mode === 'point-to-point') {
+      this.tool.addVertex(point.x, point.y, shift);
+      this.pressBeganChain = true;
+    } else {
+      const start = this.vertexAt(point) ?? point;
+      this.tool.startFreeform(start.x, start.y);
+      this.stand.preview.startStroke(start.x, start.y);
+    }
+    this.pushMarks();
+    return true;
+  }
+
+  /** The pointer moved. */
+  move(clientX: number, clientY: number, keys: WallKeys): void {
+    if (this.mode() === null) return;
+    const point = this.aim(clientX, clientY);
+    if (!point) return;
+    const alt = this.placesFreely(keys.alt);
+    this.free = alt;
+    if (this.doors.active) { this.doors.move(point); return; }
+    if (this.walls.isDragging()) { this.walls.handlePointerMove(point.x, point.y, alt); this.pushMarks(); return; }
+    if (!this.tool.isCurrentlyDrawing()) return;
+    if (this.tool.getSettings().mode === 'point-to-point') {
+      const end = alt ? null : this.wallEndNear(point);
+      this.stand.preview.moveCursor((end ?? point).x, (end ?? point).y, end !== null);
+    } else {
+      this.tool.addFreeformPoint(point.x, point.y);
+      this.stand.preview.addStrokePoint(point.x, point.y);
+    }
+  }
+
+  /** The button came up: a wall end clicked in place starts a chain there, joined to it; pressed and dragged, it moved. */
+  up(): void {
+    if (this.mode() === null) return;
+    this.pressBeganChain = false;
+    this.pressed = false;
+    const clicked = this.walls.handlePointerUp();
+    if (clicked && this.drawsChains && !this.tool.isCurrentlyDrawing()) {
+      this.walls.clearSelection();
+      this.startChainAt(clicked);
+    }
+    this.finishStroke();
+    this.pushMarks();
+  }
+
+  /**
+   * The press is lost (a second finger, a touch the system took): a stroke drawn freehand goes and a held joint goes back.
+   * A chain placed corner by corner stays, but for one this very press began: its first corner goes with it.
+   */
+  lose(): void {
+    this.walls.cancelDrag();
+    this.pressed = false;
+    const began = this.pressBeganChain;
+    this.pressBeganChain = false;
+    if (this.tool.isCurrentlyDrawing()) {
+      if (this.tool.getSettings().mode !== 'freeform') {
+        if (began && this.tool.getCurrentChain().length === 1) this.tool.cancelDrawing();
+      } else {
+        this.tool.cancelDrawing();
+        this.stand.preview.clearStroke();
+      }
+    }
+    this.pushMarks();
+  }
+
+  /** A double click ends the chain being drawn. */
+  doubleClick(): boolean {
+    if (this.mode() === null) return false;
+    this.tool.finishChain();
+    this.pushMarks();
+    return true;
+  }
+
+  /**
+   * The keys of the tool: Enter ends the chain, Backspace takes its last corner back, Delete (and Backspace without a chain)
+   * removes the selected walls, Escape drops the chain or the door being placed, then clears the selection. True when the tool took the key.
+   */
+  key(event: { key: string }): boolean {
+    if (this.mode() === null) return false;
+    const taken = ((): boolean => {
+      switch (event.key) {
+        case 'Escape':
+          if (this.doors.active) this.doors.cancel();
+          else if (this.tool.isCurrentlyDrawing()) this.tool.cancelDrawing();
+          else if (this.walls.hasSelection()) this.walls.clearSelection();
+          else return false;
+          return true;
+        case 'Enter':
+          if (!this.drawingChain) return false;
+          this.tool.finishChain();
+          return true;
+        case 'Backspace':
+        case 'Delete':
+          if (event.key === 'Backspace' && this.drawingChain) { this.tool.removeLastVertex(); return true; }
+          if (!this.walls.hasSelection()) return false;
+          this.walls.deleteSelected();
+          return true;
+        default:
+          return false;
+      }
+    })();
+    if (taken) this.pushMarks();
+    return taken;
+  }
+
+  /** Atlas's wall menu where a right-click landed: on a wall, a wall's end, or anywhere while walls are selected. */
+  menuTakes(clientX: number, clientY: number): boolean {
+    if (this.mode() === null) return false;
+    const point = this.aim(clientX, clientY);
+    return point !== null && wallMenuAt(this.menuContext(), point.x, point.y);
+  }
+
+  /** Opens Atlas's wall menu at a right-click (where `menuTakes` says it has one). */
+  menu(clientX: number, clientY: number): void {
+    const point = this.aim(clientX, clientY);
+    if (!point || this.mode() === null) return;
+    showWallMenu(this.menuContext(), point.x, point.y, clientX, clientY);
+    this.pushMarks();
+  }
+
+  /** The tool is put away, or the map changes under it: a chain or stroke under way is dropped with the walls it placed, a joint held goes back. */
+  stop(): void {
+    this.walls.cancelDrag();
+    this.walls.handlePointerUp();
+    this.doors.cancel();
+    this.tool.cancelDrawing();
+    this.walls.clearSelection();
+    this.stand.preview.clear();
+    this.stand.preview.clearStroke();
+    this.pressed = false;
+    this.pressBeganChain = false;
+    this.deps.board()?.showWallMarks(null);
+  }
+
+  /** The map is another now: nothing of the old one's chain, selection or marks is kept. */
+  reset(): void {
+    if (this.on) this.stop();
+    else this.forget();
+  }
+
+  // ── What the board draws ───────────────────────────────────────────────────
+
+  /** Every wall of the level shown, the selection, and what is being drawn; null while the tool is put down. */
+  marks(): WallMarks | null {
+    // The players' look has no marks of the GM's.
+    if (!this.on || !this.deps.gmView()) return null;
+    return {
+      walls: this.levelWalls().map((wall) => markOf(wall as never, this.stand.selected)),
+      anchor: this.stand.anchor,
+      cursor: this.stand.cursor,
+      stroke: [...this.stand.stroke],
+      door: this.stand.door,
+    };
+  }
+
+  private pushMarks(): void {
+    if (!this.on) return;
+    this.deps.board()?.showWallMarks(this.marks());
+  }
+
+  // ── Atlas's WallEditor, on the board ───────────────────────────────────────
+
+  /** The walls of the level shown. */
+  private levelWalls(): readonly WallLike[] {
+    const state = this.view.getState();
+    return state.objects ? wallList(wallsOf(state)) : [];
+  }
+
+  /** The point of the floor under the pointer, with the pointer's place and the zoom there handed to what is copied; null off the board. */
+  private aim(clientX: number, clientY: number): Point | null {
+    const board = this.deps.board();
+    if (!board) return null;
+    this.stand.client = { x: clientX, y: clientY };
+    const point = board.floorHit(clientX, clientY);
+    if (point) this.stand.zoom = board.zoomAt({ x: point.x, y: point.y, h: board.groundAt(point.x, point.y) });
+    return point;
+  }
+
+  private syncMode(): void {
+    const drawMode = this.view.getState().lightingTool?.drawMode;
+    if (drawMode === 'point-to-point' || drawMode === 'freeform') this.tool.setMode(drawMode);
+  }
+
+  /** The tool draws walls corner by corner. */
+  private get drawsChains(): boolean {
+    return this.tool.getSettings().mode === 'point-to-point';
+  }
+
+  /** A chain waits for its next corner: every press places one, and nothing is dragged meanwhile. */
+  private get drawingChain(): boolean {
+    return this.drawsChains && this.tool.isCurrentlyDrawing();
+  }
+
+  /** Whether a press lands where it is: the tool's Snap switch is off, or Alt turns it around. */
+  private placesFreely(altHeld: boolean): boolean {
+    return placesFreely(this.view.getState() as never, 'lightingSnap', altHeld);
+  }
+
+  private wallEndNear(point: Point, also: readonly Point[] = []): Point | null {
+    return wallEndNear(point, wallsOf(this.view.getState()), this.stand.zoom, { also });
+  }
+
+  private vertexAt(point: Point): Point | null {
+    const hit = this.stand.hitTestVertices(point.x, point.y);
+    return hit ? (wallsOf(this.view.getState())[hit.wallId] as { p1: Point; p2: Point } | undefined)?.[hit.vertex] ?? null : null;
+  }
+
+  /**
+   * The chain's next corner, on the wall end close by unless `free`. A click on its last corner adds nothing, and one that
+   * closes the chain on its first ends it.
+   */
+  private placeCorner(point: Point, shift: boolean, free: boolean): void {
+    const at = free ? point : this.wallEndNear(point) ?? point;
+    const chain = this.tool.getCurrentChain();
+    const same = (other: Point | undefined): boolean => !!other && other.x === at.x && other.y === at.y;
+    if (same(chain[chain.length - 1])) return;
+    this.tool.addVertex(at.x, at.y, shift && !same(chain[0]));
+  }
+
+  /** Starts a chain at a wall end; it continues the chain of the one wall ending there. */
+  private startChainAt(point: Point): void {
+    this.tool.continueFromEndpoint(point.x, point.y, chainEndingAt(point, wallsOf(this.view.getState())));
+  }
+
+  /** Ends the stroke being drawn, on a wall end close to where it stopped (or its own start) unless Alt was held. */
+  private finishStroke(): void {
+    if (!this.tool.isCurrentlyDrawing() || this.tool.getSettings().mode !== 'freeform') return;
+    const stroke = this.tool.getCurrentChain();
+    const last = stroke[stroke.length - 1];
+    const end = last && !this.free ? this.wallEndNear(last, stroke.slice(0, 1)) : null;
+    if (end) this.tool.addFreeformPoint(end.x, end.y);
+    // A stroke's segments arrive together; one session makes them one undo step.
+    this.drawing.start();
+    this.tool.finishFreeform();
+    this.drawing.finish();
+    this.stand.preview.clearStroke();
+  }
+
+  private split(wallId: string, at: Point): void {
+    const state = this.view.getState();
+    const wall = wallsOf(state)[wallId];
+    const halves = wall ? splitWall(wall as never, at) : null;
+    if (!halves) return;
+    state.editWalls([wallId], halves);
+  }
+
+  private menuContext(): Parameters<typeof showWallMenu>[0] {
+    return { store: this.view as never, walls: this.walls, doors: this.doors, wallRenderer: this.stand as never, lightAt: () => null };
+  }
+
+  /** The tool's chain and stroke events: Atlas's `WallEditor.listen`, into the session that makes a chain one undo step. */
+  private listen(): void {
+    const on = <Args extends unknown[]>(event: string, handler: (...args: Args) => void): void => { this.events.on(event, handler); };
+    on('wall-chain-start', (point: Point) => {
+      this.drawing.start();
+      this.stand.preview.setAnchor(point);
+    });
+    on('wall-segment-created', ({ p1, p2, type, chainId }: SegmentEvent) => {
+      this.drawing.add({ type, p1, p2, chainId, closed: true } as never);
+      if (this.tool.isCurrentlyDrawing()) this.stand.preview.setAnchor(p2);
+    });
+    on('wall-segment-removed', (anchor: Point) => {
+      this.drawing.removeLast();
+      this.stand.preview.setAnchor(anchor);
+    });
+    on('wall-chain-finish', () => {
+      this.drawing.finish();
+      this.stand.preview.clear();
+    });
+    on('wall-drawing-cancelled', () => {
+      this.drawing.cancel();
+      this.stand.preview.clear();
+      this.stand.preview.clearStroke();
+    });
+  }
+
+  /** The level the board shows where Atlas's view shows another: where what is drawn here goes. Null: Atlas's own. */
+  private boardLevel(): string | null {
+    const real = this.deps.store()?.getState();
+    const level = this.deps.level();
+    if (!real || level === null || !hasLevels(real.levels)) return null;
+    const wanted = resolveLevel(real.levels, level);
+    return wanted === null || wanted === viewedLevelId(real) ? null : wanted;
+  }
+
+  /** Drops what a held joint or an open chain left open in Atlas's history (the board's map changed under it). */
+  abandon(): void {
+    const store = this.deps.store();
+    if (store) abandonHistoryTransaction(store as never);
+  }
+
+  dispose(): void {
+    this.stop();
+    this.stopWatching?.();
+    this.stopWatching = null;
+    this.walls.destroy();
+    this.listeners.clear();
+  }
+}
+
+/** The reach of a wall end in map pixels at a zoom (Atlas's `wallEndReach`), for the board's marks to size handles by. */
+export { wallEndReach };
