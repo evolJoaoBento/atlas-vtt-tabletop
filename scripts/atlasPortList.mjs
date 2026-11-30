@@ -296,6 +296,11 @@ export const NEWER_ENTRIES = [
   // finds the surface under the pointer and draws the strokes (`src/board/drawTool.ts`).
   'packages/components/toolbar/DrawToolBar.tsx',
   'pixi/annotations/drawGesture.ts',
+  // Drawings selected on the board: Atlas's actions for them (its menu and the buttons of the bar above a selection), the
+  // rows that change their look, and the menu they are drawn in (`src/board/drawSelection.ts`).
+  'selection/annotationActionList.ts',
+  'selection/selectionMenu.tsx',
+  'packages/components/toolbar/selectionMenuStyles.tsx',
   'annotations/madeDrawing.ts',
   'annotations/eraseSweep.ts',
   'annotations/annotationHit.ts',

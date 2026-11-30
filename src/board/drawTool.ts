@@ -32,6 +32,7 @@ import { fillsCells } from '../atlasPort/app/annotations/cellsMode';
 import { orderOnTop } from '../atlasPort/app/annotations/annotationStack';
 import { drawCell, eraserRadius, stampSize, steppedSize } from '../atlasPort/app/annotations/drawSizes';
 import { snapDrawPoint, snapStampPoint } from '../atlasPort/app/annotations/drawSnap';
+import { isHexGridType } from '../atlasPort/app/grid/hexGeometry';
 import { isClosedPath } from '../atlasPort/app/annotations/annotationFit';
 import { eraserOrBack } from '../atlasPort/app/packages/components/toolbar/drawToolChoices';
 import { levelObjects } from '../atlasPort/app/levels/levelObjects';
@@ -39,7 +40,7 @@ import { hasLevels, resolveLevel, viewedLevelId, type LevelView } from '../atlas
 import { abandonHistoryTransaction, beginHistoryTransaction, endHistoryTransaction, runHistoryTransaction } from '../atlasPort/app/stores/history';
 import { placesFreely, switchApplies } from '../atlasPort/app/types/toolSwitches';
 import { drawingInFrame, drawingOnWall, FLOOR_FACING, onSameFace, readDrawExtra, toFrame, type Point, type Point3 } from './drawSurface';
-import { FACE_SLACK, project, projectedDrawings, surfaceOf, type DrawHit, type Surface } from './drawProjection';
+import { FACE_SLACK, flatten, project, projectedDrawings, surfaceOf, unflatten, type DrawHit, type Flat, type Surface } from './drawProjection';
 import type { BoardInk } from './mapModel';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -359,10 +360,37 @@ export class BoardDrawTool {
     board?.showScreenInk(null);
   }
 
-  /** The pointer as the gesture on the screen takes it: client pixels, the screen's own (no grid: it lies on no surface yet). */
+  /**
+   * The pointer as the gesture on the screen takes it: client pixels. A line's, a rectangle's or an ellipse's points are
+   * placed where Atlas's Snap places them on what is under the pointer, shown on the screen there.
+   */
   private onScreen(client: Point, keys: DrawKeys): DrawPointer {
-    const constrain = switchApplies(this.view.getState() as never, 'drawConstrain', keys.shift);
-    return { raw: client, placed: client, screen: client, zoom: 1, constrain };
+    const state = this.view.getState();
+    const constrain = switchApplies(state as never, 'drawConstrain', keys.shift);
+    const snaps = state.drawTool?.mode !== 'pen' && !placesFreely(state as never, 'drawSnap', keys.alt);
+    return { raw: client, placed: snaps ? this.snapped(client) : client, screen: client, zoom: 1, constrain };
+  }
+
+  /**
+   * Where a shape's point under the screen's `client` snaps, on the screen: on the ground or a wall's top where Atlas's
+   * grid places it (a cell's corners, middle and edges' middles); up a face by half cells, and along it to where the
+   * grid's lines and the cells' middles cross it. Unmoved without a grid that snaps, or over nothing.
+   */
+  private snapped(client: Point): Point {
+    const board = this.deps.board();
+    const grid = this.snapGrid();
+    if (!board || !grid) return client;
+    const hit = board.drawHit(client.x, client.y);
+    if (!hit) return client;
+    let at: Point3;
+    if (hit.floor || !hit.normal) {
+      const point = snapDrawPoint(grid, { x: hit.at.x, y: hit.at.y }, false);
+      at = { ...point, h: hit.top ? hit.at.h : board.groundAt(point.x, point.y) };
+    } else {
+      const half = grid.size / 2;
+      at = { ...alongFace(grid, hit.at, hit.normal), h: Math.max(0, Math.round(hit.at.h / half) * half) };
+    }
+    return board.toClient(at) ?? client;
   }
 
   /** Where the pointer is on the ground, as the Cells mode takes it. */
@@ -485,7 +513,11 @@ export class BoardDrawTool {
       const at = snapStampPoint(this.snapGrid(), { x: hit.at.x, y: hit.at.y }, placesFreely(state as never, 'drawSnap', keys.alt), stampSize(state.drawTool.size as never, cell));
       drawing = madeStamp(at, state.drawTool as never, cell) as DrawingInput;
     } else {
-      drawing = drawingOnWall(madeStamp(toFrame(surface.frame, hit.at), state.drawTool as never, cell) as DrawingInput, surface.frame);
+      // On a face standing in it, on a wall's top lying on it.
+      const board = this.deps.board();
+      const flat = board ? flatten([hit.at], surface, board) : null;
+      if (!flat) return;
+      drawing = unflatten(madeStamp(flat.points[0]!, state.drawTool as never, cell) as DrawingInput, flat);
     }
     this.add([drawing]);
   }
@@ -577,14 +609,14 @@ export class BoardDrawTool {
     const board = this.deps.board();
     if (!board) return;
     for (const run of project(path, false, board).runs) {
-      const surface = run.surface;
-      const onIt = run.points.map((point) => (surface.kind === 'wall' ? toFrame(surface.frame, point) : { x: point.x, y: point.y }));
-      this.swept(onIt.length === 1 ? [onIt[0]!, onIt[0]!] : onIt, surface);
+      const flat = flatten(run.points, run.surface, board);
+      if (flat) this.swept(flat.points.length === 1 ? { ...flat, points: [flat.points[0]!, flat.points[0]!] } : flat);
     }
   }
 
-  /** The eraser passed along `path` on `surface` (the ground's map pixels, or the face's plane). */
-  private swept(path: readonly Point[], surface: Surface): void {
+  /** The eraser passed along `flat`'s points on its surface (the ground's map pixels, a top's, or the face's plane). */
+  private swept(flat: Flat): void {
+    const { surface, points: path } = flat;
     const store = this.deps.store();
     if (!store) return;
     const state = this.view.getState();
@@ -602,17 +634,22 @@ export class BoardDrawTool {
       change = sweepChange(annotationIndex(list), { points: path, radius }, whole);
       added = (change?.added ?? []) as DrawingInput[];
     } else {
-      // On a face it reaches what is painted on that face, worked in the face's plane, then taken back to it.
-      const frame = surface.frame;
+      // On a wall's top it reaches what lies on that top; on a face what is painted on that face (a door's leaf: on that
+      // leaf), worked in the face's plane. What is left is taken back to where it lies.
       const drawings: Record<string, any> = {};
       for (const [id, record] of Object.entries(objects.drawings)) {
         const extra = readDrawExtra(record);
-        if (extra && onSameFace(record.points, extra, frame, FACE_SLACK)) drawings[id] = drawingInFrame(record, extra, frame);
+        if (!extra) continue;
+        if (surface.kind === 'top') {
+          if (extra.top && Math.abs((extra.heights[0] ?? 0) - surface.h) <= 1) drawings[id] = record;
+        } else if (surface.kind === 'wall' && flat.frame && !extra.top && extra.door === surface.door && onSameFace(record.points, extra, flat.frame, FACE_SLACK)) {
+          drawings[id] = drawingInFrame(record, extra, flat.frame);
+        }
       }
       const list = annotationList({ drawings, texts: {} } as never);
       if (list.length === 0) return;
       change = sweepChange(annotationIndex(list), { points: path, radius }, whole);
-      added = ((change?.added ?? []) as DrawingInput[]).map((piece) => drawingOnWall(piece, frame));
+      added = ((change?.added ?? []) as DrawingInput[]).map((piece) => unflatten(piece, flat));
     }
     if (!change) return;
     if (added.length - change.removed.length > (annotationRoom(objects as never) as { drawings: number }).drawings) {
@@ -691,6 +728,27 @@ export class BoardDrawTool {
     this.setOn(false);
     this.listeners.clear();
   }
+}
+
+/**
+ * The place along the upright face through `at` (looking along `normal`) nearest it where one of the grid's lines, or a
+ * line through its cells' middles, crosses the face; `at` itself on a hex grid, or where none crosses near.
+ */
+function alongFace(grid: { type: string; size: number; offsetX: number; offsetY: number }, at: Point, normal: Point): Point {
+  if (isHexGridType(grid.type)) return { x: at.x, y: at.y };
+  const length = Math.hypot(normal.x, normal.y) || 1;
+  const along = { x: normal.y / length, y: -normal.x / length };
+  const half = grid.size / 2;
+  let best: number | null = null;
+  for (const [axis, offset] of [['x', grid.offsetX], ['y', grid.offsetY]] as const) {
+    const d = along[axis];
+    if (Math.abs(d) < 0.05) continue;
+    const line = offset + Math.round((at[axis] - offset) / half) * half;
+    const s = (line - at[axis]) / d;
+    if (best === null || Math.abs(s) < Math.abs(best)) best = s;
+  }
+  if (best === null || Math.abs(best) > grid.size) return { x: at.x, y: at.y };
+  return { x: at.x + along.x * best, y: at.y + along.y * best };
 }
 
 function isShapeMode(mode: string): mode is 'pen' | 'line' | 'rectangle' | 'ellipse' {

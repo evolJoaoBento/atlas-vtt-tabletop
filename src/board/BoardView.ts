@@ -53,6 +53,8 @@ import { tokenMenuEntries } from './tokenMenu';
 import { pinMenuEntries } from './pinMenu';
 import { AtlasPinTool } from './pinTool';
 import { BoardDrawTool } from './drawTool';
+import { BoardDrawSelection } from './drawSelection';
+import { BoardDrawSelectionBar } from './drawSelectionBar';
 import { BoardDrawBars } from './drawToolBar';
 import { presentToEntry } from './sessionMenus';
 import { SpellAskModal } from '../spellAskModal';
@@ -298,6 +300,8 @@ export class BoardView extends ItemView {
   private pinTool: AtlasPinTool | null = null;
   /** Atlas's Draw tool (B) on this board (`drawTool.ts`), and its bars above the toolbar (`drawToolBar.tsx`). */
   private drawTool: BoardDrawTool | null = null;
+  /** The drawings selected on this board with the Move tool (`drawSelection.ts`). */
+  private drawSelection: BoardDrawSelection | null = null;
   private drawBars: BoardDrawBars | null = null;
   /**
    * Instantaneous spells going off on this board (the GM's own, and players' sent by Connect): among the map's spells
@@ -562,6 +566,8 @@ export class BoardView extends ItemView {
     this.drawBars = null;
     this.drawTool?.dispose();
     this.drawTool = null;
+    this.drawSelection?.dispose();
+    this.drawSelection = null;
     this.releaseHost?.();
     this.releaseHost = null;
     this.initiative?.dispose();
@@ -1165,6 +1171,9 @@ export class BoardView extends ItemView {
     this.map = map;
     if (levelChanged) this.services.levelShown?.(path);
     this.atlasTools?.setMap(path);
+    // Another map: nothing of it is selected, and its store is watched.
+    this.drawSelection?.clear();
+    this.drawSelection?.attach();
     await board.load(map, shiftY, carry);
     this.menu?.refresh();
     this.watchAtlas();
@@ -1952,6 +1961,10 @@ export class BoardView extends ItemView {
         this.drawBars = new BoardDrawBars(slot, this.app, this.drawToolOf());
       },
       drawHotkey: () => { const key = new AtlasBridge(this.app).hotkey('draw'); return key ? formatHotkey(key) : null; },
+      // Drawings selected with the Move tool: Atlas's actions for them, its menu and the bar under them.
+      drawSelection: this.drawSelectionOf(),
+      drawSelectionBar: (parent) => new BoardDrawSelectionBar(parent, this.app, this.drawSelectionOf(), (entries, at) => this.openAtMenu(entries, at)),
+      drawSelectionMenu: (entries, at) => this.openAtMenu(entries, at),
       // The board is as light as Atlas's scene (daylight while Atlas's lighting is off), tinted as Atlas tints it; the
       // slider and the picker set Atlas's own scene lighting.
       ambient: () => (this.map?.lighting.enabled ? this.map.lighting.ambient : 1),
@@ -2208,6 +2221,26 @@ export class BoardView extends ItemView {
   }
 
   /** A wall's or door's menu: a door opens, shuts, locks; any wall can lose its paint; a door can be a prop instead. */
+  /** The drawings selected on this board, made once. */
+  private drawSelectionOf(): BoardDrawSelection {
+    if (!this.drawSelection) {
+      this.drawSelection = new BoardDrawSelection({
+        store: () => (this.path ? this.services.writer.holder(this.path)?.atlasStore ?? null : null) as never,
+        board: () => this.board,
+        level: () => this.map?.level ?? null,
+        changed: () => undefined,
+      });
+      this.drawSelection.attach();
+    }
+    return this.drawSelection;
+  }
+
+  /** Atlas's menu of rows read anew after each choice, at a point of the window. */
+  private openAtMenu(entries: () => MenuEntry[], at: { x: number; y: number }): void {
+    this.menu?.close();
+    this.menu = new AtlasMenu(this.contentEl.ownerDocument, entries, at, (element, name) => setIcon(element, name), () => { this.menu = null; });
+  }
+
   /** Atlas's Draw tool on this board, made once. */
   private drawToolOf(): BoardDrawTool {
     this.drawTool ??= new BoardDrawTool({

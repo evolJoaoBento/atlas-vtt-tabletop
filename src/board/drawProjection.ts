@@ -23,6 +23,10 @@ export interface DrawHit {
   floor: boolean;
   /** An upright face's normal on the map (not `floor`). */
   normal: Point | null;
+  /** Faces up on something the ground's ink does not know of (a wall's top): paint lies flat there at its height. */
+  top?: boolean;
+  /** On a door's leaf: the door's id. */
+  door?: string;
 }
 
 /** What the projector asks of the board. */
@@ -33,10 +37,12 @@ export interface ProjectorBoard {
   zoomAt(at: Point3): number;
   /** The height of the ground the ink lies on at a place of the map (a raised shape's top there). */
   groundAt(x: number, y: number): number;
+  /** Where a place on a door's leaf as it stands now lies when the door is shut; null where there is no such door. */
+  doorShut?(door: string, at: Point3): Point3 | null;
 }
 
-/** A surface paint lands on: the ground (and the raised tops over it), or one upright face. */
-export type Surface = { kind: 'floor' } | { kind: 'wall'; frame: WallFrame };
+/** A surface paint lands on: the ground (and the raised tops over it), a wall's top at height `h`, or one upright face (a door's leaf's, `door`). */
+export type Surface = { kind: 'floor' } | { kind: 'top'; h: number } | { kind: 'wall'; frame: WallFrame; door?: string };
 
 /** How far off its face a drawing painted on it may lie and still be its (map pixels): a wall's face and a door's. */
 export const FACE_SLACK = 2;
@@ -56,14 +62,19 @@ const GROUND_SLACK = 2;
 
 /** The surface a hit lies on: the ground (a top), or the upright face it struck. */
 export function surfaceOf(hit: DrawHit): Surface {
+  if (hit.top) return { kind: 'top', h: hit.at.h };
   if (hit.floor || !hit.normal) return { kind: 'floor' };
   const frame = wallFrame({ x: hit.at.x, y: hit.at.y }, hit.normal);
-  return frame ? { kind: 'wall', frame } : { kind: 'floor' };
+  if (!frame) return { kind: 'floor' };
+  return hit.door ? { kind: 'wall', frame, door: hit.door } : { kind: 'wall', frame };
 }
 
 /** Whether two surfaces are one: the ground, or the same face (facing the same way, in one plane). */
 export function sameSurface(a: Surface, b: Surface): boolean {
-  if (a.kind === 'floor' || b.kind === 'floor') return a.kind === b.kind;
+  if (a.kind !== b.kind) return false;
+  if (a.kind === 'floor') return true;
+  if (a.kind === 'top') return Math.abs(a.h - (b as { h: number }).h) <= 1;
+  if (b.kind !== 'wall' || a.door !== b.door) return false;
   const na = a.frame.normal, nb = b.frame.normal;
   if (na.x * nb.x + na.y * nb.y < 0.995) return false;
   return Math.abs((b.frame.origin.x - a.frame.origin.x) * na.x + (b.frame.origin.y - a.frame.origin.y) * na.y) <= FACE_SLACK;
@@ -97,7 +108,7 @@ function look(board: ProjectorBoard, screen: Point): Sample | null {
   if (!hit) return null;
   // The ground's ink lies at the height of what is under it on the map: a place on a top the ink does not know of (or
   // a top's edge seen from below it) takes none.
-  if (hit.floor && Math.abs(board.groundAt(hit.at.x, hit.at.y) - hit.at.h) > GROUND_SLACK) return null;
+  if (hit.floor && !hit.top && Math.abs(board.groundAt(hit.at.x, hit.at.y) - hit.at.h) > GROUND_SLACK) return null;
   return { screen, at: hit.at, surface: surfaceOf(hit), zoom: Math.max(1e-6, board.zoomAt(hit.at)) };
 }
 
@@ -211,16 +222,56 @@ function thinnedAt(points: readonly Point[], zoom: number): Point[] {
   return kept;
 }
 
+/** A stretch of a surface as a drawing there is made: its points on the map (the ground, a top) or in its face's plane. */
+export interface Flat {
+  surface: Surface;
+  points: Point[];
+  /** A face's plane, where the face stands (a door's: where its leaf stands shut). */
+  frame: WallFrame | null;
+}
+
+/** Places on `surface` as a drawing there takes them; null where a door's leaf is gone. */
+export function flatten(points: readonly Point3[], surface: Surface, board: ProjectorBoard): Flat | null {
+  if (surface.kind !== 'wall') return { surface, points: points.map(({ x, y }) => ({ x, y })), frame: null };
+  let placed: readonly Point3[] = points;
+  let frame = surface.frame;
+  if (surface.door) {
+    // A door's paint is kept where its leaf stands shut: taken there from where the leaf stands now.
+    const shut = (at: Point3): Point3 | null => board.doorShut?.(surface.door!, at) ?? null;
+    const moved = points.map(shut);
+    const origin = shut({ ...frame.origin, h: points[0]?.h ?? 0 });
+    const out = shut({ x: frame.origin.x + frame.normal.x, y: frame.origin.y + frame.normal.y, h: points[0]?.h ?? 0 });
+    if (moved.some((at) => !at) || !origin || !out) return null;
+    const turned = wallFrame(origin, { x: out.x - origin.x, y: out.y - origin.y });
+    if (!turned) return null;
+    placed = moved as Point3[];
+    frame = turned;
+  }
+  return { surface, points: placed.map((point) => toFrame(frame, point)), frame };
+}
+
+/** A drawing made in a flat's terms, as its record keeps it: on a face with its heights and normal, on a top at its height. */
+export function unflatten(drawing: DrawingInput, flat: Flat): DrawingInput {
+  const { surface } = flat;
+  if (surface.kind === 'top') return { ...drawing, tabletop: { heights: drawing.points.map(() => surface.h), top: true } };
+  if (surface.kind !== 'wall' || !flat.frame) return drawing;
+  const placed = drawingOnWall(drawing, flat.frame) as DrawingInput & { tabletop: Record<string, unknown> };
+  if (surface.door) placed.tabletop = { ...placed.tabletop, door: surface.door };
+  return placed;
+}
+
 /** A piece's drawing: its points on its surface (closed: back to its first), in `look`. */
 function piece(points: readonly Point3[], surface: Surface, closed: boolean, look: Record<string, any>, board: ProjectorBoard): DrawingInput | null {
   const first = points[0];
   if (!first) return null;
-  const flat = surface.kind === 'wall' ? points.map((point) => toFrame(surface.frame, point)) : points.map(({ x, y }) => ({ x, y }));
+  const flatOf = flatten(points, surface, board);
+  if (!flatOf) return null;
+  const flat = flatOf.points;
   if (closed && flat.length >= 3) flat.push({ ...flat[0]! });
   const kept = flat.length > 1 ? thinnedAt(flat, board.zoomAt(first)) : flat;
   const drawing: DrawingInput = { ...look, points: kept };
   if (!closed || kept.length < 4) delete drawing.fill;
-  return surface.kind === 'wall' ? drawingOnWall(drawing, surface.frame) : drawing;
+  return unflatten(drawing, flatOf);
 }
 
 /**
@@ -255,7 +306,7 @@ export function projectedDrawings(drawing: DrawingInput, closed: boolean, board:
     const faces: Run[] = [];
     for (const run of runs) {
       if (run.points.length < 2) continue;
-      if (run.surface.kind === 'floor') { const one = piece(run.points, run.surface, true, base, board); if (one) out.push(one); continue; }
+      if (run.surface.kind !== 'wall') { const one = piece(run.points, run.surface, true, base, board); if (one) out.push(one); continue; }
       const same = faces.find((face) => sameSurface(face.surface, run.surface));
       if (same) same.points.push(...run.points);
       else faces.push({ surface: run.surface, points: [...run.points] });

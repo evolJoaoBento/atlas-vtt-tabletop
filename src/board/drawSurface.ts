@@ -35,6 +35,13 @@ export interface DrawExtra {
   normal: Point;
   /** The heights of the points of each hole cut out of its fill, ring by ring. */
   holes?: number[][];
+  /**
+   * It lies flat on top of something the ground's ink does not know of (a wall's top), at `heights` (all one). Its
+   * `normal` is then none (0, 0): it stands in no face.
+   */
+  top?: true;
+  /** It is painted on this door's leaf, where the leaf stands shut: it turns with the leaf as the door opens. */
+  door?: string;
 }
 
 /** A face turned more than this far from upright (the cosine of its normal with the sky) is a floor the ink drapes over. */
@@ -79,10 +86,12 @@ export function readDrawExtra(record: unknown): DrawExtra | null {
   const heights = raw.heights;
   const normal = raw.normal;
   if (!Array.isArray(heights) || heights.length !== points.length || !heights.every(finite)) return null;
+  if (raw.top === true) return { heights: [...heights], normal: { x: 0, y: 0 }, top: true };
   if (!isObj(normal) || !finite(normal.x) || !finite(normal.y)) return null;
   const length = Math.hypot(normal.x, normal.y);
   if (!(length > 1e-6)) return null;
   const extra: DrawExtra = { heights: [...heights], normal: { x: normal.x / length, y: normal.y / length } };
+  if (typeof raw.door === 'string' && raw.door !== '') extra.door = raw.door;
   const holes = (record as { holes?: unknown }).holes;
   if (Array.isArray(raw.holes) && Array.isArray(holes) && raw.holes.length === holes.length
     && raw.holes.every((ring, index) => Array.isArray(ring) && Array.isArray(holes[index]) && ring.length === (holes[index] as unknown[]).length && ring.every(finite))) {

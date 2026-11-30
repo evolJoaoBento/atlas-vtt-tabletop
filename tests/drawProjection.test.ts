@@ -107,3 +107,32 @@ test('a click is a dot where it landed', () => {
   assert.equal(drawings[0]!.points.length, 1);
   assert.ok(Math.abs(readDrawExtra(drawings[0])!.heights[0]! - 50) < 1e-9);
 });
+
+test("a stroke onto a wall's top lies flat there at its height, kept as a top in the record", () => {
+  const board: ProjectorBoard = {
+    drawHit: (x, y) => (x >= 200 ? { at: { x, y: y - 100, h: 80 }, floor: true, normal: null, top: true } : { at: { x, y: y - 100, h: 0 }, floor: true, normal: null }),
+    zoomAt: () => 1,
+    groundAt: () => 0,
+  };
+  const drawings = projectedDrawings({ type: 'pen', points: [{ x: 100, y: 150 }, { x: 300, y: 150 }], color: '#fff', width: 4 }, false, board);
+  assert.equal(drawings.length, 2);
+  assert.equal(drawings[0]!.tabletop, undefined);
+  const extra = readDrawExtra(drawings[1]);
+  assert.ok(extra?.top === true && extra.heights.every((h) => h === 80), JSON.stringify(drawings[1]));
+});
+
+test("paint on a door's leaf is kept where the leaf stands shut, naming the door", () => {
+  // The leaf stands open 10 to the right of where it stands shut.
+  const base = scene();
+  const board: ProjectorBoard = {
+    ...base,
+    drawHit: (x, y) => { const hit = base.drawHit(x, y); return hit && !hit.floor ? { ...hit, door: 'door-1' } : hit; },
+    doorShut: (_door, at) => ({ x: at.x - 10, y: at.y, h: at.h }),
+  };
+  const drawings = projectedDrawings({ type: 'pen', points: [{ x: 50, y: 80 }, { x: 70, y: 60 }], color: '#fff', width: 4 }, false, board);
+  assert.equal(drawings.length, 1);
+  const extra = readDrawExtra(drawings[0]);
+  assert.equal(extra?.door, 'door-1');
+  assert.ok(Math.abs(drawings[0]!.points[0]!.x - 40) < 0.01 && Math.abs(drawings[0]!.points.at(-1)!.x - 60) < 0.01, JSON.stringify(drawings[0]!.points));
+  assert.ok(Math.abs(extra!.heights[0]! - 20) < 0.01 && Math.abs(extra!.heights.at(-1)! - 40) < 0.01);
+});

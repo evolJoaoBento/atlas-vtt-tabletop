@@ -696,7 +696,9 @@ export class IconPiece {
   constructor(readonly icon: BoardIcon, onReady: () => void, ground = 0) {
     const material = new THREE.MeshBasicMaterial({ transparent: true, opacity: icon.opacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, side: THREE.DoubleSide });
     const wall = icon.wall;
-    if (wall) {
+    // On a wall's top it lies flat at the top's height.
+    if (wall?.top) ground = wall.heights[0] ?? 0;
+    if (wall && !wall.top) {
       // Stamped on an upright face: standing in it, just off it, upright as drawn there (its turn about the face's normal).
       this.object3d = new THREE.Mesh(new THREE.PlaneGeometry(icon.size, icon.size), material);
       this.object3d.position.set(icon.x + wall.normal.x * 0.6, wall.heights[0] ?? 0, icon.y + wall.normal.y * 0.6);
@@ -791,6 +793,13 @@ export class TextPiece {
   }
 }
 
+/** The stencil numbers see-through ink takes in turn (`InkPiece`). */
+let inkStencil = 1;
+function nextInkStencil(): number {
+  inkStencil = inkStencil >= 255 ? 2 : inkStencil + 1;
+  return inkStencil;
+}
+
 /** Ink lies just over the map and the grid, under texts (Atlas draws its texts above its drawings). */
 const INK_LIFT = 0.55;
 
@@ -813,6 +822,15 @@ export class InkPiece {
     const material = new THREE.MeshBasicMaterial({
       color: ink.color, opacity: ink.opacity, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3,
     });
+    // See-through ink is drawn once over each pixel, as Atlas draws it: where the line crosses itself (a pen's scribble,
+    // a corner's two caps) it is no darker. Each such line marks the pixels it drew in the stencil with a number of its
+    // own (2 to 255; 1 is the pieces' and dice's outlines) and draws nowhere already marked with it.
+    if (ink.opacity < 1) {
+      Object.assign(material, {
+        stencilWrite: true, stencilRef: nextInkStencil(), stencilFunc: THREE.NotEqualStencilFunc,
+        stencilZPass: THREE.ReplaceStencilOp, stencilFail: THREE.KeepStencilOp, stencilZFail: THREE.KeepStencilOp,
+      });
+    }
     this.object3d = new THREE.Mesh(geometry, material);
     // In Atlas 0.16's one order of drawings, texts and stamps (`rank`), after the map.
     this.object3d.renderOrder = 2 + ink.rank * 1e-4;

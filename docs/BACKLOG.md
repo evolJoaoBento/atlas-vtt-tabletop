@@ -8,13 +8,11 @@ Shortcut tasks: each needs the board feature first; then add its id to `ON_BOARD
 since the camera keeps W/A/S/D/Q/E) do nothing for now; for each, decide what it does on the board (a board stand-in, or
 opening Atlas's 2D map with the tool chosen).
 
-1. **Draw tool, the rest** (Atlas 0.21's Draw tool is on the board: its bars, pen, line, rectangle, ellipse, stamp, Cells and eraser
-    on the ground and raised shapes, and painted on walls and shapes' sides, B and Shift+E; Text is item 23): a door's leaf is not
-    painted (paint on it would stay in the air when it opens: it would need to swing with the leaf); a wall's top is no surface of its
-    own (a stroke there goes on the ground beyond); on a wall nothing snaps (Atlas's Snap is the map's grid, which a wall has none of);
-    the board selects no drawings (Atlas's selection handles, moving, turning, the bar under a selection); a drawing changed in Atlas
-    (moved, cut by Atlas's eraser) loses its wall and lies on the ground again; see-through ink is darker where it crosses itself
-    (Atlas draws its outline); Connect's 2D player page draws a wall's drawing as Atlas does, a line along the wall's foot.
+1. **Draw tool, the rest** (drawn on the screen and projected onto every surface, walls' tops and doors' leaves too, snap, the eraser
+    across surfaces, see-through ink, and selection with the Move tool, its menu and bar are done): Atlas's eraser on its 2D map cuts a
+    wall's drawing into pieces whose heights no longer fit, which then lie on the ground on the board; Connect's 2D player page draws a
+    wall's drawing as Atlas does, a line along the wall's foot; the selection has no handles to resize or turn a drawing, no Select
+    more, and no rubber-band box (Atlas's select tool); Text is item 23.
 2. **Walls tool** (W; Atlas 2D-only tool).
 3. **Soundboard** (`S` in Atlas 0.18; left off the board since Shift+S is Silence there).
 4. **Sound tool** (S; Atlas 2D-only tool).

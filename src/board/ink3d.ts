@@ -183,6 +183,13 @@ function onFace(flat: Float32Array, extra: DrawExtra, frame: NonNullable<ReturnT
 
 /** A drawing's triangles on the board. */
 export function inkTriangles3d(ink: InkShape, ground: InkGround): InkTriangles {
+  if (ink.wall?.top) {
+    // Flat on a wall's top, at its height.
+    const lift = ground.lift + (ink.wall.heights[0] ?? 0);
+    const line = anchoredLine(ink.points, ink.width, ink.closed, ink.dash, ink.ends);
+    const fill = ink.closed && ink.fill ? selfAnchored(fillTriangles(ink.points, ink.holes)) : new Float32Array(0);
+    return { line: onGround(line, { height: null, step: 0, lift }), fill: onGround(fill, { height: null, step: 0, lift: lift - ground.lift * 0.1 }) };
+  }
   const frame = ink.wall ? frameOfExtra(ink.points, ink.wall) : null;
   if (ink.wall && frame) {
     const inFrame = drawingInFrame({ points: ink.points, holes: ink.holes }, ink.wall, frame);

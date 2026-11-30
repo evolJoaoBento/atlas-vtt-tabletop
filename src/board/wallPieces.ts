@@ -562,6 +562,24 @@ export class WallSet {
     return this.meshes.map((entry) => entry.mesh).filter((mesh) => mesh.visible);
   }
 
+  /** The doors' leaves that show: what the Draw tool paints on a door (each of their meshes names its door, `doorId`). */
+  get doorLeaves(): THREE.Object3D[] {
+    return [...this.doors.values()].filter((door) => door.pivot.visible).map((door) => door.leaf);
+  }
+
+  /**
+   * A door's hinge, and where it stands when the door is shut (its place in the world): paint kept where the leaf stands
+   * shut is hung on the hinge by this, and so turns with the leaf. Null where there is no such door.
+   */
+  doorHinge(id: string): { pivot: THREE.Object3D; shut: THREE.Matrix4 } | null {
+    const door = this.doors.get(id);
+    if (!door) return null;
+    door.pivot.updateWorldMatrix(true, false);
+    const local = new THREE.Matrix4().compose(door.pivot.position, new THREE.Quaternion().setFromEuler(new THREE.Euler(0, -leafHeading(door.wall, 0, door.flip), 0)), door.pivot.scale);
+    const parent = door.pivot.parent ? door.pivot.parent.matrixWorld : new THREE.Matrix4();
+    return { pivot: door.pivot, shut: parent.clone().multiply(local) };
+  }
+
   /** The wall or door a ray hits first, by id. */
   wallAt(raycaster: THREE.Raycaster): string | null {
     const targets = [...this.meshes.map((entry) => entry.mesh), ...[...this.doors.values()].map((door) => door.pivot)];

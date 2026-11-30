@@ -44,6 +44,7 @@ import { isDefeated, resourceUpdate, withCurrent, type ResourceValue } from './r
 import { IconPiece, InkPiece, PIN_LIFT, PinPiece, PropPiece, TextPiece, TokenPiece, type PoseContext } from './pieces';
 import type { BoardPinTool, PinCell, PinPreview } from './pinPlacing';
 import { rayTargets, sourceOf } from './rayChunks';
+import type { BoardDrawSelection } from './drawSelection';
 import { facesUp, type BoardDrawTool, type DrawHit, type DrawToolBoard, type ScreenInk } from './drawTool';
 import type { Point3, WallFrame } from './drawSurface';
 import { PaintDepth } from './paintDepth';
@@ -451,6 +452,12 @@ export interface BoardHost {
   drawTool?: BoardDrawTool;
   /** Puts Atlas's Draw tool bars (`drawToolBar.tsx`) in the slot the toolbar gives them. */
   drawBars?(slot: HTMLElement): void;
+  /** Drawings selected on the GM's board with the Move tool (`drawSelection.ts`): click, Shift, drag, Delete, Atlas's menu. */
+  drawSelection?: BoardDrawSelection;
+  /** Makes the bar of the selected drawings (`drawSelectionBar.tsx`) in `parent`; the board stands it under them. */
+  drawSelectionBar?(parent: HTMLElement): { place(box: { left: number; right: number; bottom: number } | null, within: DOMRect): void; dispose(): void };
+  /** Opens Atlas's menu of the selected drawings at a point of the window. */
+  drawSelectionMenu?(entries: () => MenuEntry[], at: { x: number; y: number }): void;
   /** Atlas's keys for the Draw tool and its eraser, as the shortcut help writes them. */
   drawHotkey?(): string | null;
   /** The fog menu (Reveal, Hide, Delete) opened at a right-click, in Atlas's menu style; `onClose` once it has closed, however. */
@@ -653,10 +660,16 @@ type Press =
   | {
     kind: 'camera'; button: number; x: number; y: number; lastX: number; lastY: number; moved: boolean;
     token: string | null; prop: string | null; pin: string | null; door: string | null; light: string | null;
+    /** A right-click on a drawing: Atlas's menu of drawings. */
+    ink?: string | null;
     /** The pin tool is on and the press fell on the ground: a click places a pin there (a drag still turns the camera). */
     placePin?: true;
     /** The spot of the board a pan holds under the pointer. */
     grab: { x: number; y: number } | null;
+  }
+  | {
+    /** A drawing pressed with the Move tool: a click selects it (Shift: adds it or takes it out), a drag moves the selection. */
+    kind: 'ink'; id: string; x: number; y: number; moved: boolean; toggle: boolean;
   }
   | {
     kind: 'token'; id: string; x: number; y: number; moved: boolean; grab: { dx: number; dy: number };
@@ -1892,6 +1905,7 @@ export class Board {
       return piece;
     });
     for (const piece of keptInks.values()) piece.dispose();
+    this.hangDoorPaint();
   }
 
   /** The ground the drawings lie on: the raised shapes' surface (none: flat), cut a quarter cell fine; `key` changes with it. */
@@ -2403,6 +2417,7 @@ export class Board {
     } else {
       this.renderer.render(this.scene, this.view);
     }
+    this.placeInkSelection();
   }
 
   /** On a player's board: the GM's 3D view to glide to (the GM view button); null when there is none. */
@@ -3522,6 +3537,8 @@ export class Board {
       edge: EDGE_SHARE[this.quality.edges],
       cuts: this.quality.displaceCuts,
     });
+    // Doors built again: the paint on them is hung on their new hinges.
+    this.hangDoorPaint();
   }
 
   /** A wall's height as it stands now, in squares: its own, else the fog's (half for a low wall). */
@@ -4521,6 +4538,12 @@ export class Board {
         this.wake(true);
         return;
       }
+      // A drawing, as Atlas's Move tool selects one (the GM's; a pin over it keeps its own press).
+      const ink = !id && event.button === 0 && this.selectsInk() && !this.pinAt(x, y) ? this.inkAt(x, y) : null;
+      if (ink) {
+        this.press = { kind: 'ink', id: ink, x, y, moved: false, toggle: event.shiftKey };
+        return;
+      }
     }
     const token = event.button === 2 ? this.tokenAt(x, y) : null;
     const prop = event.button === 2 && !token ? this.propAt(x, y) : null;
@@ -4528,11 +4551,17 @@ export class Board {
     const pin = event.button === 0 || (event.button === 2 && !token && !prop && this.host.pinMenu) ? this.pinAt(x, y) : null;
     // A right-click on a light's bulb opens its menu; a click opens a door; a right-click on any wall opens its menu.
     const light = event.button === 2 && !token && !prop && !pin ? this.lightAt(x, y) : null;
-    const door = event.button === 0 && !pin ? this.doorAt(x, y) : event.button === 2 && !token && !prop && !light && !pin ? this.wallAt(x, y) : null;
+    const ink = event.button === 2 && !token && !prop && !pin && !light && this.selectsInk() ? this.inkAt(x, y) : null;
+    const door = event.button === 0 && !pin ? this.doorAt(x, y) : event.button === 2 && !token && !prop && !light && !pin && !ink ? this.wallAt(x, y) : null;
     const grab = event.button === 2 ? this.boardPoint(x, y) : null;
     // The pin tool's click on the ground (a token, a pin, a door or a light keep their own press, as in Atlas).
     const placePin = event.button === 0 && this.pinToolOn && this.host.pinTool !== undefined && !pin && !door && !this.lightAt(x, y);
-    this.press = { kind: 'camera', button: event.button, x, y, lastX: x, lastY: y, moved: false, token, prop, pin, door, light, grab, ...(placePin && { placePin: true as const }) };
+    this.press = { kind: 'camera', button: event.button, x, y, lastX: x, lastY: y, moved: false, token, prop, pin, door, light, ink, grab, ...(placePin && { placePin: true as const }) };
+  }
+
+  /** Whether a press may select drawings now: the GM's board, with no other tool in hand. */
+  private selectsInk(): boolean {
+    return this.audience === 'gm' && this.host.drawSelection !== undefined && !this.drawToolOn && !this.pinToolOn && !this.painting && !this.waterTool && !this.placing && this.fogTool?.on !== true;
   }
 
   /**
@@ -5086,6 +5115,17 @@ export class Board {
     if (press?.kind === 'draw') return;
     if (this.pinToolOn && (!press || (press.kind === 'camera' && !press.moved))) this.host.pinTool?.pointer(this.standPoint(event.clientX, event.clientY), event.shiftKey);
     if (press?.kind === 'pin') { this.dragPin(press, event.clientX, event.clientY); return; }
+    if (press?.kind === 'ink') {
+      const selection = this.host.drawSelection;
+      if (!selection) return;
+      if (!press.moved) {
+        if (Math.hypot(event.clientX - press.x, event.clientY - press.y) < DRAG_PX) return;
+        press.moved = selection.beginDrag(press.id, press.x, press.y);
+        if (!press.moved) return;
+      }
+      selection.dragTo(event.clientX, event.clientY);
+      return;
+    }
     if (press?.kind === 'gizmo') {
       this.dragGizmo(press, event.clientX, event.clientY, { shift: event.shiftKey, ctrl: event.ctrlKey || event.metaKey, alt: event.altKey });
       return;
@@ -5248,6 +5288,11 @@ export class Board {
     if (press?.kind === 'fog') { this.fogTool?.up(event.clientX, event.clientY, { shift: event.shiftKey, ctrl: event.ctrlKey || event.metaKey }, event.altKey); return; }
     if (press?.kind === 'draw') { this.host.drawTool?.up(event.clientX, event.clientY, { x: event.clientX, y: event.clientY }, { shift: event.shiftKey, alt: event.altKey }); return; }
     if (press?.kind === 'pin') { this.dropPin(press, event.clientX, event.clientY); return; }
+    if (press?.kind === 'ink') {
+      if (press.moved) this.host.drawSelection?.endDrag();
+      else this.host.drawSelection?.click(press.id, press.toggle);
+      return;
+    }
     // A handle let go: the table's new place is saved.
     if (press?.kind === 'gizmo') {
       if (this.tablePlacing) { const table = this.placedTable(); if (table) this.host.tablePlaced?.(table); }
@@ -5468,7 +5513,7 @@ export class Board {
     if (press.moved) return;
     // The fog tool owns a right-click on fog (and on the ground of fog revealed from it), as in Atlas, where only a door's badge and a pin lie
     // above it; a token stays the token's (the board keeps tokens live under the tool), and a prop, a light or a plain wall give way to the fog.
-    const beaten = press.token !== null || press.pin !== null || this.map?.walls.some((wall) => wall.id === press.door && isDoor(wall)) === true;
+    const beaten = press.token !== null || press.pin !== null || !!press.ink || this.map?.walls.some((wall) => wall.id === press.door && isDoor(wall)) === true;
     if (press.button === 2 && !beaten && this.openFogMenu(event)) return;
     if (press.button === 0 && press.door) {
       this.toggleDoor(press.door);
@@ -5479,11 +5524,17 @@ export class Board {
       if (at) this.host.pinTool?.click(at, event.shiftKey);
       return;
     }
-    if (press.button === 0 && !press.pin) { this.clearGroup(); this.select(null); }
+    if (press.button === 0 && !press.pin) { this.clearGroup(); this.select(null); this.host.drawSelection?.clear(); }
     if (press.button === 2 && press.token) this.host.tokenMenu(press.token, event);
     else if (press.button === 2 && press.prop) this.host.propMenu(press.prop, event);
     else if (press.button === 2 && press.pin) this.host.pinMenu?.(press.pin, event);
     else if (press.button === 2 && press.light) this.host.lightMenu(press.light, event);
+    else if (press.button === 2 && press.ink && this.host.drawSelection) {
+      const selection = this.host.drawSelection;
+      const id = press.ink;
+      if (!selection.ids.includes(id)) selection.click(id, false);
+      this.host.drawSelectionMenu?.(() => selection.menu(), { x: event.clientX, y: event.clientY });
+    }
     else if (press.button === 2 && press.door) this.host.wallMenu(press.door, event);
     else if (press.button === 0 && press.pin) {
       const pin = this.pins.find((piece) => piece.pin.id === press.pin);
@@ -5599,7 +5650,7 @@ export class Board {
     this.ray(clientX, clientY);
     // A projection looks under many points at once: the targets are placed (and the walls cut for rays) once a task.
     if (!this.drawTargets) {
-      const sources: THREE.Object3D[] = [...this.shapesView.pickables, ...this.walls.paintables];
+      const sources: THREE.Object3D[] = [...this.shapesView.pickables, ...this.walls.paintables, ...this.walls.doorLeaves];
       for (const target of sources) target.updateWorldMatrix(true, true);
       this.drawTargets = rayTargets(sources);
       queueMicrotask(() => { this.drawTargets = null; });
@@ -5619,9 +5670,16 @@ export class Board {
     // The side the pointer sees (a face drawn from both sides).
     if (normal.dot(this.raycaster.ray.direction) > 0) normal.negate();
     const at = { x: hit.point.x, y: hit.point.z, h: hit.point.y };
-    // A wall's top is no surface of its own (a drawing lies on the ground, or stands in a face): the pen skips it.
-    if (facesUp(normal.y) && this.walls.paintables.includes(sourceOf(hit.object))) return null;
-    return facesUp(normal.y) ? { at, floor: true, normal: null } : { at, floor: false, normal: { x: normal.x, y: normal.z } };
+    const source = sourceOf(hit.object);
+    let door: string | undefined;
+    for (let node: THREE.Object3D | null = source; node && !door; node = node.parent) door = node.userData.doorId as string | undefined;
+    if (facesUp(normal.y)) {
+      // A door's top: no surface. A wall's top: paint lies flat there, at its height.
+      if (door) return null;
+      if (this.walls.paintables.includes(source)) return { at, floor: true, normal: null, top: true };
+      return { at, floor: true, normal: null };
+    }
+    return { at, floor: false, normal: { x: normal.x, y: normal.z }, ...(door && { door }) };
   }
 
   /**
@@ -5639,6 +5697,129 @@ export class Board {
       return this.paintDepth.hidden(this.scene, this.view, (clientX - rect.left) / rect.width, (clientY - rect.top) / rect.height, distance, `${this.mapsLaid}|${this.propsVersion}|${this.layerViews.size}`);
     } finally {
       this.renderer.shadowMap.autoUpdate = shadows;
+    }
+  }
+
+  // ── Drawings selected with the Move tool (`DrawSelectionBoard`) ────────────
+
+  /** The drawings shown selected, by id. */
+  private inkSelection: string[] = [];
+  /** A box round each, in the theme's accent. */
+  private inkSelectionMarks: THREE.Box3Helper[] = [];
+  private inkSelectionBar: { place(box: { left: number; right: number; bottom: number } | null, within: DOMRect): void; dispose(): void } | null = null;
+
+  /** The pieces that draw drawing `id` (a stroke and its fill, or a stamp). */
+  private inkObjects(id: string): THREE.Object3D[] {
+    return [...this.inks.filter((piece) => piece.ink.id === id), ...this.icons.filter((piece) => piece.icon.id === id)].map((piece) => piece.object3d);
+  }
+
+  /** The drawing under the pointer, by id; a few pixels round it too, since a line is thin. */
+  inkAt(clientX: number, clientY: number): string | null {
+    const targets: THREE.Object3D[] = [];
+    const ids = new Map<THREE.Object3D, string>();
+    for (const piece of this.inks) if (piece.object3d.visible) { targets.push(piece.object3d); ids.set(piece.object3d, piece.ink.id); }
+    for (const piece of this.icons) if (piece.object3d.visible) { targets.push(piece.object3d); ids.set(piece.object3d, piece.icon.id); }
+    if (targets.length === 0) return null;
+    const idOf = (object: THREE.Object3D): string | null => {
+      for (let node: THREE.Object3D | null = object; node; node = node.parent) { const id = ids.get(node); if (id) return id; }
+      return null;
+    };
+    for (const [dx, dy] of [[0, 0], [4, 0], [-4, 0], [0, 4], [0, -4], [3, 3], [-3, -3], [3, -3], [-3, 3]] as const) {
+      this.ray(clientX + dx, clientY + dy);
+      const hit = this.raycaster.intersectObjects(targets, true)[0];
+      const id = hit ? idOf(hit.object) : null;
+      if (id) return id;
+    }
+    return null;
+  }
+
+  /** Shows these drawings as selected: a box round each, and the bar under them. */
+  showInkSelection(ids: readonly string[]): void {
+    this.inkSelection = [...ids];
+    if (ids.length > 0 && !this.inkSelectionBar) this.inkSelectionBar = this.host.drawSelectionBar?.(this.container) ?? null;
+    this.placeInkSelection();
+    this.wake();
+  }
+
+  /** Keeps the selection's boxes round its drawings and its bar under them, as the camera and the drawings move. */
+  private placeInkSelection(): void {
+    const ids = this.inkSelection;
+    if (ids.length === 0 && this.inkSelectionMarks.length === 0) { this.inkSelectionBar?.place(null, this.container.getBoundingClientRect()); return; }
+    const boxes = ids.map((id) => {
+      const box = new THREE.Box3();
+      for (const object of this.inkObjects(id)) box.expandByObject(object);
+      return box;
+    }).filter((box) => !box.isEmpty());
+    while (this.inkSelectionMarks.length > boxes.length) this.inkSelectionMarks.pop()!.removeFromParent();
+    const color = accent(this.container);
+    while (this.inkSelectionMarks.length < boxes.length) {
+      const mark = new THREE.Box3Helper(new THREE.Box3(), color);
+      const material = mark.material as THREE.LineBasicMaterial;
+      material.depthTest = false;
+      material.transparent = true;
+      mark.renderOrder = 11;
+      this.scene.add(mark);
+      this.inkSelectionMarks.push(mark);
+    }
+    boxes.forEach((box, index) => { this.inkSelectionMarks[index]!.box.copy(box.expandByScalar(3)); });
+    // The bar under what is selected, on the screen.
+    let screen: { left: number; right: number; bottom: number } | null = null;
+    for (const box of boxes) {
+      for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) {
+        const at = this.toClient({ x, y: z, h: y });
+        if (!at) continue;
+        screen = screen ? { left: Math.min(screen.left, at.x), right: Math.max(screen.right, at.x), bottom: Math.max(screen.bottom, at.y) } : { left: at.x, right: at.x, bottom: at.y };
+      }
+    }
+    this.inkSelectionBar?.place(screen, this.container.getBoundingClientRect());
+  }
+
+  /** Where the pointer's ray meets the level plane `h` above the floor. */
+  levelHit(clientX: number, clientY: number, h: number): { x: number; y: number } | null {
+    this.ray(clientX, clientY);
+    const at = this.raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -h), new THREE.Vector3());
+    return at ? { x: at.x, y: at.z } : null;
+  }
+
+  /** Where the pointer's ray meets the upright plane of `frame`. */
+  faceHit(clientX: number, clientY: number, frame: WallFrame): Point3 | null {
+    this.ray(clientX, clientY);
+    const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(new THREE.Vector3(frame.normal.x, 0, frame.normal.y), new THREE.Vector3(frame.origin.x, 0, frame.origin.y));
+    const at = this.raycaster.ray.intersectPlane(plane, new THREE.Vector3());
+    return at ? { x: at.x, y: at.z, h: at.y } : null;
+  }
+
+  /** Paint on a door the board does not stand: kept, never shown. */
+  private readonly unhungPaint = Object.assign(new THREE.Group(), { visible: false });
+
+  /** Where a place on a door's leaf as it stands now lies when the door is shut. */
+  doorShut(door: string, at: Point3): Point3 | null {
+    const hinge = this.walls.doorHinge(door);
+    if (!hinge) return null;
+    const point = new THREE.Vector3(at.x, at.h, at.y).applyMatrix4(hinge.pivot.matrixWorld.clone().invert()).applyMatrix4(hinge.shut);
+    return { x: point.x, y: point.z, h: point.y };
+  }
+
+  /**
+   * Hangs the paint on doors on their hinges (again where the doors were built again): kept where a leaf stands shut, it
+   * turns with the leaf, and shows where the door shows. Paint on a door the board does not stand is not shown.
+   */
+  private hangDoorPaint(): void {
+    const pieces: { object3d: THREE.Object3D; door: string }[] = [];
+    for (const piece of this.inks) if (piece.ink.wall?.door) pieces.push({ object3d: piece.object3d, door: piece.ink.wall.door });
+    for (const piece of this.icons) if (piece.icon.wall?.door) pieces.push({ object3d: piece.object3d, door: piece.icon.wall.door });
+    for (const { object3d, door } of pieces) {
+      const hinge = this.walls.doorHinge(door);
+      // A door the board does not stand (one kept from the players): its paint is not shown either.
+      if (!hinge && !this.unhungPaint.parent) this.scene.add(this.unhungPaint);
+      const parent = hinge ? hinge.pivot : this.unhungPaint;
+      if (object3d.parent === parent) continue;
+      // Where it stands on the map, as made (its own place and turn).
+      if (object3d.userData.placed === undefined) { object3d.updateMatrix(); object3d.userData.placed = object3d.matrix.clone(); }
+      const placed = object3d.userData.placed as THREE.Matrix4;
+      object3d.matrixAutoUpdate = false;
+      object3d.matrix.copy(hinge ? hinge.shut.clone().invert().multiply(placed) : placed);
+      parent.add(object3d);
     }
   }
 
@@ -5819,6 +6000,7 @@ export class Board {
     // A second finger or a cancelled pointer: a polygon keeps the corners it has (Atlas's `dropDrag`).
     if (press?.kind === 'fog') { this.fogTool?.dropPress(); return; }
     if (press?.kind === 'draw') { this.host.drawTool?.lose(); return; }
+    if (press?.kind === 'ink') { if (press.moved) this.host.drawSelection?.endDrag(); return; }
     if (press?.kind === 'measureHandle') { this.endMeasureHandle(press, false); return; }
     if (press?.kind === 'tool') {
       this.tools.cancel();
@@ -7006,9 +7188,11 @@ export class Board {
   deleteSelection(): boolean {
     // A kept measurement under the pointer, or whose popover is open, goes before anything selected does (Atlas).
     if (this.deleteMeasureByKey()) return true;
-    if (this.audience !== 'gm' || !this.host.removeTokens) return false;
+    // The drawings selected go with the tokens selected, as Atlas's Delete takes both.
+    const drawings = this.audience === 'gm' && this.host.drawSelection?.remove() === true;
+    if (this.audience !== 'gm' || !this.host.removeTokens) return drawings;
     const ids = this.selectedTokenIds();
-    if (ids.length === 0) return false;
+    if (ids.length === 0) return drawings;
     this.clearGroup();
     this.select(null);
     this.host.removeTokens(ids);
@@ -9009,6 +9193,7 @@ export class Board {
     } finally {
       this.paintDepth?.dispose();
       this.screenInk?.remove();
+      this.inkSelectionBar?.dispose();
       this.renderer.dispose();
       this.renderer.forceContextLoss();
       this.canvas.remove();

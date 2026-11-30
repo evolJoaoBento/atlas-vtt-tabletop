@@ -10612,11 +10612,11 @@ feature('draw tool', async ({ page, shot }) => {
   // A rectangle dragged on the ground; a stamp on a wall stands in it.
   await tool(() => window.boardTest.pinStore.getState().setDrawTool({ mode: 'rectangle', size: 'm' }));
   await wait(100);
-  const r1 = await at(700, 600), r2 = await at(760, 640);
+  const r1 = await at(700, 600), r2 = await at(770, 630);
   await drag([r1, { x: (r1.x + r2.x) / 2, y: (r1.y + r2.y) / 2 }, r2]);
   const rect = (await drawings()).find((d) => d.type === 'line' && d.points.length >= 5);
-  const near = (p, x, y) => Math.hypot(p.x - x, p.y - y) < 3;
-  check('draw tool: a rectangle dragged on the screen lands on the ground as a closed outline through its corners there', !!rect && !rect.tabletop && rect.points.length <= 7 && near(rect.points[0], 700, 600) && near(rect.points.at(-1), 700, 600) && rect.points.some((p) => near(p, 760, 640)), JSON.stringify(rect));
+  const near = (p, x, y) => Math.hypot(p.x - x, p.y - y) < 6;
+  check('draw tool: a rectangle dragged on the screen lands on the ground as a closed outline through its corners there, snapped to the grid', !!rect && !rect.tabletop && rect.points.length <= 7 && near(rect.points[0], 700, 600) && near(rect.points.at(-1), 700, 600) && rect.points.some((p) => near(p, 770, 630)), JSON.stringify(rect));
   // The Cells mode fills the grid's squares a drag passes on the ground, in one fill.
   const cellErrors = [];
   page.on('pageerror', (error) => cellErrors.push(String(error).slice(0, 300)));
@@ -10688,6 +10688,116 @@ feature('draw tool', async ({ page, shot }) => {
   await wait(150);
   check('draw tool: Escape puts it down, B takes it up, Shift+E is its eraser', down === false && upAgain === true && eraser === 'eraser', JSON.stringify([down, upAgain, eraser]));
   await tool(() => { const { pinStore } = window.boardTest; pinStore.setState({ objects: { ...pinStore.getState().objects, drawings: {}, texts: {} } }); pinStore.getState().setDrawTool({ mode: 'pen', size: 'm' }); });
+});
+
+// ── Drawings selected on the board with the Move tool; the Draw tool on walls' tops and doors, see-through ink ────────
+feature('draw selection', async ({ page, shot }) => {
+  const tool = (call, arg) => page.evaluate(call, arg);
+  const at = (x, y, h = 0) => tool(([x, y, h]) => window.boardTest.project(x, y, h), [x, y, h]);
+  const drawings = () => tool(() => Object.values(window.boardTest.pinStore.getState().objects.drawings));
+  const drag = async (points) => {
+    await page.mouse.move(points[0].x, points[0].y);
+    await page.mouse.down();
+    for (const point of points.slice(1)) { await page.mouse.move(point.x, point.y, { steps: 6 }); }
+    await page.mouse.up();
+    await wait(300);
+  };
+  const click = async (p, options = {}) => { await page.mouse.click(p.x, p.y, options); await wait(250); };
+  await tool(() => { const { board, modes, pinStore } = window.boardTest; modes.on = true; modes.mode = 'edit'; pinStore.setState({ objects: { ...pinStore.getState().objects, drawings: {}, texts: {} } }); pinStore.getState().setDrawTool({ mode: 'pen', size: 'm', seeThrough: false }); board.camera.goal.yaw = 0; board.camera.goal.pitch = 0.9; board.camera.goal.target.x = 560; board.camera.goal.target.z = 760; board.camera.goal.distance = 1100; board.camera.snap(); board.wake(true); board.setDrawTool(true); });
+  await wait(1000);
+  // A stroke on the ground, then the tool put down: the Move tool selects it.
+  await drag([await at(400, 700), await at(450, 700), await at(500, 700)]);
+  await tool(() => window.boardTest.board.setDrawTool(false));
+  await wait(150);
+  const [stroke] = await drawings();
+  await click(await at(450, 700));
+  const picked = await tool(() => ({ ids: [...window.boardTest.drawSelection.ids], bar: (() => { const bar = document.querySelector('.atlas-tabletop-draw-selection'); return bar && bar.style.display !== 'none' ? bar.querySelectorAll('button').length : 0; })(), marks: window.boardTest.board.inkSelectionMarks.length }));
+  check('draw selection: a click on a drawing with the Move tool selects it, boxed, with Atlas\'s bar under it', !!stroke && picked.ids.length === 1 && picked.ids[0] === stroke.id && picked.bar >= 2 && picked.marks === 1, JSON.stringify(picked));
+  await shot('draw-selection');
+  // A drag moves it over the ground.
+  await drag([await at(450, 700), await at(485, 700), await at(520, 700)]);
+  const moved = (await drawings()).find((d) => d.id === stroke.id);
+  check('draw selection: a drag moves the selected drawing over the ground', !!moved && Math.abs(moved.points[0].x - stroke.points[0].x - 70) < 6 && Math.abs(moved.points[0].y - stroke.points[0].y) < 6, JSON.stringify([stroke.points[0], moved?.points[0]]));
+  // A right-click opens Atlas's menu of drawings.
+  const there = await at(520, 700);
+  await page.mouse.click(there.x, there.y, { button: 'right' });
+  await wait(300);
+  const rows = await tool(() => [...document.querySelectorAll('.atlas-ctx-menu .atlas-ctx-item')].map((row) => row.textContent.trim()));
+  await page.keyboard.press('Escape');
+  await wait(150);
+  check('draw selection: a right-click on a drawing opens Atlas\'s menu of drawings', rows.length >= 4 && rows.some((row) => /delete/i.test(row)) && rows.some((row) => /colou?r/i.test(row)), JSON.stringify(rows));
+  // Delete removes it.
+  await click(there);
+  const gone = await tool(() => { const removed = window.boardTest.board.deleteSelection(); return { removed, left: Object.keys(window.boardTest.pinStore.getState().objects.drawings).length, ids: window.boardTest.drawSelection.ids.length }; });
+  check('draw selection: Delete removes the selected drawing', gone.removed && gone.left === 0 && gone.ids === 0, JSON.stringify(gone));
+  // A stroke on a wall, selected and dragged up it: its heights go up, its points stay on the wall.
+  const wallSpot = await tool(() => {
+    const { board, project } = window.boardTest;
+    const height = board.map.grid.size * 2;
+    for (const [x, y] of [[630, 840], [560, 840], [490, 840], [665, 900], [455, 900]]) for (const side of [-8, 8]) for (const h of [height * 0.3, height * 0.5]) {
+      const v = y === 840 ? [x, y + side] : [x + side, y];
+      const p = project(v[0], v[1], h);
+      const hit = board.drawHit(p.x, p.y);
+      if (hit && !hit.floor && !hit.door) return { p, hit };
+    }
+    return null;
+  });
+  if (wallSpot) {
+    await tool(() => window.boardTest.board.setDrawTool(true));
+    await drag([wallSpot.p, { x: wallSpot.p.x + 20, y: wallSpot.p.y }, { x: wallSpot.p.x + 40, y: wallSpot.p.y }]);
+    await tool(() => window.boardTest.board.setDrawTool(false));
+    const [painted] = await drawings();
+    await click({ x: wallSpot.p.x + 20, y: wallSpot.p.y });
+    await drag([{ x: wallSpot.p.x + 20, y: wallSpot.p.y }, { x: wallSpot.p.x + 20, y: wallSpot.p.y - 15 }, { x: wallSpot.p.x + 20, y: wallSpot.p.y - 30 }]);
+    const raised = (await drawings()).find((d) => d.id === painted?.id);
+    const before = painted?.tabletop?.heights ?? [];
+    const after = raised?.tabletop?.heights ?? [];
+    check('draw selection: a drawing on a wall dragged up the wall goes up it, still on the wall', before.length > 0 && after.length === before.length && after[0] - before[0] > 10 && Math.abs((raised.points[0].x - painted.points[0].x) * painted.tabletop.normal.x + (raised.points[0].y - painted.points[0].y) * painted.tabletop.normal.y) < 1,
+      JSON.stringify([before.map(Math.round), after.map(Math.round)]));
+    await tool(() => { window.boardTest.drawSelection.clear(); const { pinStore } = window.boardTest; pinStore.setState({ objects: { ...pinStore.getState().objects, drawings: {} } }); });
+    // A wall's top: a stamp lies flat on it, at its height.
+    const top = await tool((p) => {
+      const { board } = window.boardTest;
+      for (let up = 0; up < 200; up += 2) { const hit = board.drawHit(p.x, p.y - up); if (hit?.top) return { x: p.x, y: p.y - up, h: hit.at.h }; }
+      return null;
+    }, wallSpot.p);
+    if (top) {
+      await tool(() => { window.boardTest.board.setDrawTool(true); window.boardTest.pinStore.getState().setDrawTool({ mode: 'stamp' }); });
+      await click(top);
+      const stamp = (await drawings()).find((d) => d.type === 'icon');
+      check('draw tool: a stamp on a wall\'s top lies flat on it at its height', !!stamp && stamp.tabletop?.top === true && Math.abs(stamp.tabletop.heights[0] - top.h) < 1, JSON.stringify([stamp, top]));
+      await tool(() => window.boardTest.pinStore.getState().setDrawTool({ mode: 'pen' }));
+    } else {
+      check('draw tool: a wall\'s top under the pointer is found', false, JSON.stringify(top));
+    }
+  }
+  // A door's leaf: paint on it names the door and turns with the leaf when the door opens.
+  await tool(() => window.boardTest.board.setDrawTool(true));
+  const doorSpot = await tool(() => {
+    const { board } = window.boardTest;
+    const r = board.canvas.getBoundingClientRect();
+    for (let y = r.top + 40; y < r.bottom - 40; y += 6) for (let x = r.left + 40; x < r.right - 40; x += 6) { const hit = board.drawHit(x, y); if (hit?.door && !hit.floor && hit.at.h > 15) return { x, y, door: hit.door }; }
+    return null;
+  });
+  if (doorSpot) {
+    await drag([doorSpot, { x: doorSpot.x + 3, y: doorSpot.y + 3 }, { x: doorSpot.x + 6, y: doorSpot.y }]);
+    const onDoor = (await drawings()).find((d) => d.tabletop?.door === doorSpot.door);
+    const box = () => tool(() => { const piece = window.boardTest.board.inks.find((one) => one.ink.wall?.door); if (!piece) return null; const b = new window.boardTest.Box3().setFromObject(piece.object3d); return [b.min.x, b.min.z]; });
+    const before = await box();
+    await tool((id) => { window.boardTest.board.walls.setOpen(id, true); window.boardTest.board.wake(true); }, doorSpot.door);
+    await wait(900);
+    const after = await box();
+    await tool((id) => { window.boardTest.board.walls.setOpen(id, false); window.boardTest.board.wake(true); }, doorSpot.door);
+    check('draw tool: paint on a door\'s leaf names the door and turns with the leaf when it opens', !!onDoor && !!before && !!after && Math.hypot(after[0] - before[0], after[1] - before[1]) > 5, JSON.stringify([onDoor?.tabletop, before, after]));
+  } else {
+    check('draw tool: a door\'s leaf under the pointer is found', false);
+  }
+  // See-through ink is drawn once over each pixel (the stencil): no darker where it crosses itself.
+  await tool(() => window.boardTest.pinStore.getState().setDrawTool({ mode: 'pen', seeThrough: true }));
+  await drag([await at(300, 500), await at(380, 540), await at(300, 560), await at(360, 480)]);
+  const stencil = await tool(() => { const piece = window.boardTest.board.inks.find((one) => one.ink.opacity < 1); return piece ? { write: piece.object3d.material.stencilWrite, func: piece.object3d.material.stencilFunc } : null; });
+  check('draw tool: see-through ink is drawn once over each pixel where it crosses itself', !!stencil && stencil.write === true && stencil.func === 517, JSON.stringify(stencil));
+  await tool(() => { const { board, pinStore } = window.boardTest; board.setDrawTool(false); window.boardTest.drawSelection.clear(); pinStore.setState({ objects: { ...pinStore.getState().objects, drawings: {}, texts: {} } }); pinStore.getState().setDrawTool({ mode: 'pen', size: 'm', seeThrough: false }); });
 });
 
 // ── The fog tool's right-click menu: Reveal / Delete on fog, Hide / Delete on revealed ground ───────────────────────────
