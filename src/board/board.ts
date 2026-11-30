@@ -5899,6 +5899,8 @@ export class Board {
       return;
     }
     this.landing = null;
+    // A fade still under way ends first: its drawings at their own opacity, read as such below.
+    if (this.inkFade) { this.inkFade.done(); this.screenInk.style.display = 'block'; }
     const materials: { material: THREE.Material; opacity: number }[] = [];
     for (const object of objects) object.traverse((node) => {
       const material = (node as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
@@ -5925,7 +5927,6 @@ export class Board {
       set(t * t * (3 - 2 * t));
       this.inkFade = { frame: win.requestAnimationFrame(step), done };
     };
-    this.inkFade?.done();
     set(0);
     if (!win) { done(); return; }
     this.inkFade = { frame: win.requestAnimationFrame(step), done };

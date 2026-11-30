@@ -44,3 +44,22 @@ test("Atlas's own undo and redo, and a transaction's writes, are no new steps; a
   store.temporal.getState().transaction(() => { store.getState().draw('b', 1); store.getState().draw('b', 5); });
   assert.equal((history as any).past.length, 2);
 });
+
+test("a writer's change watched too is still one step: the writer records its own, the watch passes it over", async () => {
+  const { recordAtlasWrites } = await import('../src/board/undoRecorders');
+  const { TokenWriter } = await import('../src/board/tokenWriter');
+  const history = new UndoHistory();
+  const store = createStore(withHistory({ objects: 1 })((set: any) => ({
+    mapPath: 'm', mapLoaded: true,
+    objects: { tokens: { t: { id: 't', x: 0, y: 0 } } as Record<string, { id: string; x: number; y: number }> },
+    updateToken: (id: string, change: object) => set((state: any) => ({ objects: { tokens: { ...state.objects.tokens, [id]: { ...state.objects.tokens[id], ...change } } } })),
+  }))) as any;
+  const writer = new TokenWriter({ views: () => [{ viewId: 'v', atlasStore: store } as never], held: async () => null });
+  recordAtlasWrites(history, writer);
+  watchAtlasHistory(history, 'm', store);
+  await writer.move('m', 't', 70, 0);
+  assert.equal((history as any).past.length, 1);
+  await history.undo(['m']);
+  assert.equal(store.getState().objects.tokens.t.x, 0);
+  assert.equal((history as any).past.length, 0);
+});
