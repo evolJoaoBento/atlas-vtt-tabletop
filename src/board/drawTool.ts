@@ -3,23 +3,23 @@
  * worked on the board's surfaces. Everything is drawn with Atlas's own store actions, so Atlas's map and the board show,
  * undo and erase the same drawings.
  *
- * - On the ground, or the top of a raised shape, a press works as on Atlas's map: the place under the pointer is the
- *   drawing's point, and what is drawn is Atlas's drawing as it is; the board lays it over what stands under it.
- * - On an upright face (a wall, a door, a raised shape's side) the gesture is worked in the face's own plane
- *   (`drawSurface.ts`): Atlas's gesture, shapes and eraser work there as on the map, and what they make is taken back to
- *   the map with the heights of its points in its record's `tabletop` field. A line, a rectangle, an ellipse and a stamp
- *   stay in the face their press began on; a pen stroke that passes onto another surface goes on there as a new stroke,
- *   as a spray goes on over what it meets.
+ * - The pen, a line, a rectangle and an ellipse are drawn on the screen, as on a pane of glass over the board: a flat
+ *   line follows the pointer (Atlas's own gesture, in screen pixels). When the shape is done it is thrown along the
+ *   camera's sight onto whatever it covers (`drawProjection.ts`): a drawing on each surface it lands on, the ground's
+ *   as Atlas has it, a face's with its points' heights in its record's `tabletop` field (`drawSurface.ts`), all of it
+ *   one undo step. A shape lands as the camera sees it (a rectangle seen aslant lies skewed on the ground), so it is
+ *   Atlas's line through its points there; it takes no grid.
+ * - A stamp stands where it is pressed: on the ground as Atlas places it, in a face upright.
  * - The Cells mode fills the grid's cells on the ground (a face has no cells).
- * - The eraser cuts what it passes on the surface under it: on the ground the drawings there, on a face the drawings
- *   painted on it.
+ * - The eraser cuts what it passes on whatever surface is under it, from one onto the next: on the ground the
+ *   drawings there, on a face the drawings painted on it.
  *
  * The tool reads its map's store through a view: Atlas's map, with the board's tool, view and level, so taking up the
  * tool here does not change Atlas's map's, and a drawing made on the board is on the level the board shows. The bars
  * (`drawToolBar.tsx`) read the same view.
  */
 import type { StoreApi } from 'zustand';
-import { DrawGesture, sweeps, type DrawPointer, type GestureMode } from '../atlasPort/app/pixi/annotations/drawGesture';
+import { DrawGesture, type DrawPointer } from '../atlasPort/app/pixi/annotations/drawGesture';
 import { madeDrawing, madeStamp, liveDrawing, type MadeShape } from '../atlasPort/app/annotations/madeDrawing';
 import { sweepChange } from '../atlasPort/app/annotations/eraseSweep';
 import { annotationIndex } from '../atlasPort/app/annotations/annotationHit';
@@ -38,7 +38,8 @@ import { levelObjects } from '../atlasPort/app/levels/levelObjects';
 import { hasLevels, resolveLevel, viewedLevelId, type LevelView } from '../atlasPort/app/levels/sceneLevels';
 import { abandonHistoryTransaction, beginHistoryTransaction, endHistoryTransaction, runHistoryTransaction } from '../atlasPort/app/stores/history';
 import { placesFreely, switchApplies } from '../atlasPort/app/types/toolSwitches';
-import { drawingInFrame, drawingOnWall, FLOOR_FACING, onSameFace, readDrawExtra, toFrame, wallFrame, type Point, type Point3, type WallFrame } from './drawSurface';
+import { drawingInFrame, drawingOnWall, FLOOR_FACING, onSameFace, readDrawExtra, toFrame, type Point, type Point3 } from './drawSurface';
+import { FACE_SLACK, project, projectedDrawings, surfaceOf, type DrawHit, type Surface } from './drawProjection';
 import type { BoardInk } from './mapModel';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -61,29 +62,38 @@ export type AtlasDrawState = Record<string, any> & LevelView & {
 };
 type Listener = (state: AtlasDrawState, previous: AtlasDrawState) => void;
 
-/** What lies under the pointer on the board: where (`at`), and whether it faces up (the ground, a top) or is upright. */
-export interface DrawHit {
-  at: Point3;
-  /** Faces up: the ground or a raised shape's top, which the ink lies over as Atlas's map has it. */
-  floor: boolean;
-  /** An upright face's normal on the map (not `floor`). */
-  normal: Point | null;
+export type { DrawHit } from './drawProjection';
+
+/** The drawing under way, flat on the screen: client pixels. */
+export interface ScreenInk {
+  points: Point[];
+  color: string;
+  /** Screen pixels. */
+  width: number;
+  opacity: number;
+  closed: boolean;
+  fill: boolean;
+  dash: 'dashed' | 'dotted' | null;
 }
 
 /** What the tool asks of the board. */
 export interface DrawToolBoard {
   /** The surface under the pointer: the ground, a raised shape (its top or side), a wall or a door; null off the board. */
   drawHit(clientX: number, clientY: number): DrawHit | null;
-  /** Where the pointer's ray meets the upright plane of `frame`; null where it runs along it or away. */
-  faceHit(clientX: number, clientY: number, frame: WallFrame): Point3 | null;
   /** The place on the ground (or a raised shape's top) under the pointer, map pixels. */
   floorHit(clientX: number, clientY: number): Point | null;
   /** Screen pixels to a map pixel at `at`. */
   zoomAt(at: Point3): number;
   /** The height of the ground the ink lies on at a place of the map (a raised shape's top there). */
   groundAt(x: number, y: number): number;
-  /** Shows the drawing under way (null: none). */
+  /** Shows the Cells mode's cells under way (none: hides them). */
   showDrawing(inks: readonly BoardInk[]): void;
+  /** Shows the drawing under way flat on the screen, as it is drawn (null: hides it). */
+  showScreenInk(ink: ScreenInk | null): void;
+  /** Where a place of the board shows on the screen, client pixels; null where it is behind the camera. */
+  toClient(at: Point3): Point | null;
+  /** Names where the camera is and how it looks: it changes when the camera moves. */
+  viewKey(): string;
   /** Shows the eraser's ring at `hit`, `radius` map pixels (null: hides it). */
   showEraser(hit: DrawHit | null, radius: number): void;
   /** The map's rectangle, at whose edge a filled cell ends; null without one. */
@@ -103,14 +113,6 @@ export interface DrawToolDeps {
   changed(): void;
 }
 
-/** The surface a gesture works on: the ground (and the raised tops over it), or one upright face. */
-type Surface = { kind: 'floor' } | { kind: 'wall'; frame: WallFrame };
-
-/** How far off its face a drawing painted on it may lie and still be its (map pixels): a wall's face and a door's. */
-const FACE_SLACK = 2;
-
-/** How near the pen two surfaces must meet, in screen pixels, for a stroke passing from one to the other to join there. */
-const REACH_PIXELS = 40;
 
 const EMPTY: AtlasDrawState = {};
 
@@ -126,16 +128,20 @@ export class BoardDrawTool {
   readonly view: StoreApi<AtlasDrawState>;
   private on = false;
   private readonly gesture = new DrawGesture();
-  /** The surface the gesture under way works on. */
-  private surface: Surface | null = null;
   /** An eraser's sweep, or the Cells mode's, is under way: its undo step is open. */
   private sweeping = false;
   private beforeSweep: AnnotationsBefore | null = null;
   private toldFull = false;
   /** The Cells mode's drag: the cells it passed. */
   private cells: { grid: CellGrid; cells: Map<string, GridCell>; unfill: boolean } | null = null;
-  /** The pen's strokes made so far in the gesture under way, as it passed from surface to surface. */
-  private penIds: string[] = [];
+  /** The eraser's press is under way: where on the screen it last was. */
+  private erasingFrom: Point | null = null;
+  /** Where each point of the shape under way lay on the board when it was made (null: on nothing). */
+  private anchors = new WeakMap<Point, Point3 | null>();
+  /** The camera as it was when the shape under way began (`DrawToolBoard.viewKey`). */
+  private viewAtPress = '';
+  /** Screen pixels to a map pixel where the press began: the width the shape under way shows with. */
+  private pressZoom = 1;
 
   constructor(private readonly deps: DrawToolDeps) {
     const state = (): AtlasDrawState => {
@@ -256,27 +262,39 @@ export class BoardDrawTool {
     const mode = this.mode();
     const board = this.deps.board();
     if (mode === null || !board || !this.deps.store()) return false;
+    const client = { x: clientX, y: clientY };
     // A line waiting for its next click takes the press wherever it lands.
-    if (this.gesture.active && this.surface) {
-      const at = this.pointer(clientX, clientY, screen, keys, this.surface);
-      if (at) this.apply(this.gesture.press(at));
+    if (this.gesture.active) {
+      if (this.gesture.mode !== 'cells') this.apply(this.gesture.press(this.onScreen(client, keys)));
       return true;
     }
+    if (mode === 'eraser') {
+      this.beginSweep();
+      this.erasingFrom = client;
+      this.erase([client]);
+      return true;
+    }
+    if (mode === 'stamp') {
+      const hit = board.drawHit(clientX, clientY);
+      if (hit) this.stamp(hit, surfaceOf(hit), keys);
+      return true;
+    }
+    if (mode === 'cells') {
+      const hit = board.drawHit(clientX, clientY);
+      if (!hit || !hit.floor || !this.beginCells()) return true;
+      const at = this.floorPointer(clientX, clientY, screen, keys);
+      if (!at) { this.cells = null; return true; }
+      this.beginSweep();
+      this.apply(this.gesture.begin('cells', at));
+      return true;
+    }
+    if (!isShapeMode(mode)) return true;
+    // The pen and the shapes are drawn on the screen, as on glass, and thrown onto the board when they are done.
     const hit = board.drawHit(clientX, clientY);
-    if (!hit) return true;
-    const surface = surfaceOf(hit);
-    if (mode === 'stamp') { this.stamp(hit, surface, keys); return true; }
-    if (mode === 'cells' && surface.kind !== 'floor') return true;
-    if (!isGestureMode(mode)) return true;
-    if (mode === 'cells' && !this.beginCells()) return true;
-    this.surface = surface;
-    this.penIds = [];
-    const at = this.pointer(clientX, clientY, screen, keys, surface);
-    if (!at) { this.surface = null; return true; }
-    if (sweeps(mode)) this.beginSweep();
-    // A pen stroke may go on over several surfaces, a drawing each: all of it is one undo step, as Atlas's stroke is.
-    if (mode === 'pen') { this.beginStroke(); this.lastAt = hit.at; }
-    this.apply(this.gesture.begin(mode, at));
+    if (hit) this.pressZoom = board.zoomAt(hit.at);
+    this.anchors = new WeakMap();
+    this.viewAtPress = board.viewKey();
+    this.apply(this.gesture.begin(mode, this.onScreen(client, keys)));
     return true;
   }
 
@@ -284,56 +302,37 @@ export class BoardDrawTool {
   move(clientX: number, clientY: number, screen: Point, keys: DrawKeys): void {
     this.lastHover = { clientX, clientY };
     this.hovered(this.lastHover);
-    if (!this.gesture.active || !this.surface) return;
-    // A pen stroke passing onto another surface goes on there as a new stroke. The two meet at the edge: the stroke
-    // ends where the pointer now is, taken onto its own surface (on a face, at the height of what the pointer met; on
-    // the ground, at its place there), and the new one begins where the last left off, taken onto the new surface.
-    // Atlas's pen trails the pointer to steady it; at an edge it must not, or a gap is left there.
-    if (this.gesture.mode === 'pen') {
-      const hit = this.deps.board()?.drawHit(clientX, clientY);
-      // Over nothing the pen paints (off the board, or behind something drawn in front): no point; the stroke goes on
-      // from where the surface shows again.
-      if (!hit) return;
-      const next = surfaceOf(hit);
-      if (!sameSurface(next, this.surface)) {
-        const board = this.deps.board()!;
-        const from = this.surface;
-        const zoom = board.zoomAt(hit.at);
-        const pointerAt = (raw: Point): DrawPointer => ({ raw, placed: raw, screen, zoom, constrain: false });
-        // Where the two surfaces meet near the pen (a face's foot on the ground, a gable under its roof, two walls at a
-        // corner), the pieces end and begin on one point of that edge; where they do not (the pen went over a wall's
-        // top onto the ground far behind it), each piece ends and begins where the pen was on it.
-        const start = this.lastAt ?? hit.at;
-        // Near the pen: about a quick pointer move on screen there (a step of the pointer seldom goes further), at most
-        // most of a cell.
-        const reach = Math.min(drawCell(this.view.getState().grid as never) * 0.75, REACH_PIXELS / Math.max(1e-6, zoom));
-        const edge = meeting(from, next, start, hit.at, board, reach, drawCell(this.view.getState().grid as never));
-        const ended = this.gesture.release(pointerAt(onSurface(from, edge?.old ?? start)));
-        if (ended.kind === 'finish' && ended.made && ended.made.points.length > 1) this.write(ended.made, from, true);
-        this.gesture.cancel();
-        this.surface = next;
-        this.apply(this.gesture.begin('pen', pointerAt(onSurface(next, edge?.fresh ?? hit.at))));
-        if (edge) this.apply(this.gesture.move(pointerAt(onSurface(next, hit.at))));
-        this.lastAt = hit.at;
-        return;
-      }
-      this.lastAt = hit.at;
+    if (this.erasingFrom) {
+      // The eraser cuts what it passes on whatever surface is under it, from the ground onto a wall and on.
+      const now = { x: clientX, y: clientY };
+      this.erase([this.erasingFrom, now]);
+      this.erasingFrom = now;
+      return;
     }
-    const at = this.pointer(clientX, clientY, screen, keys, this.surface);
-    if (at) this.apply(this.gesture.move(at));
+    if (!this.gesture.active) return;
+    if (this.gesture.mode === 'cells') {
+      const at = this.floorPointer(clientX, clientY, screen, keys);
+      if (at) this.apply(this.gesture.move(at));
+      return;
+    }
+    this.apply(this.gesture.move(this.onScreen({ x: clientX, y: clientY }, keys)));
   }
 
   /** The button came up. */
   up(clientX: number, clientY: number, screen: Point, keys: DrawKeys): void {
-    if (!this.gesture.active || !this.surface) { this.endSweep(); this.endStroke(); return; }
-    const at = this.pointer(clientX, clientY, screen, keys, this.surface);
-    if (at) this.apply(this.gesture.release(at));
-    else this.apply(this.gesture.stop());
+    if (this.erasingFrom) { this.erasingFrom = null; this.endSweep(); return; }
+    if (!this.gesture.active) { this.endSweep(); return; }
+    if (this.gesture.mode === 'cells') {
+      const at = this.floorPointer(clientX, clientY, screen, keys);
+      this.apply(at ? this.gesture.release(at) : this.gesture.stop());
+      return;
+    }
+    this.apply(this.gesture.release(this.onScreen({ x: clientX, y: clientY }, keys)));
   }
 
   /** The press was lost (a second finger, a cancelled pointer): a stroke, a dragged shape or a sweep is dropped with what it did. */
   lose(): void {
-    if (this.sweeping && this.gesture.mode === 'eraser') this.putBackSweep();
+    if (this.erasingFrom) { this.erasingFrom = null; this.putBackSweep(); return; }
     this.apply(this.gesture.lose());
   }
 
@@ -352,29 +351,29 @@ export class BoardDrawTool {
   /** The work ends by something else than its own keys: a shape under way is dropped, a sweep ends where it is. */
   stop(): void {
     if (this.gesture.active) this.apply(this.gesture.stop());
+    this.erasingFrom = null;
     this.endSweep();
-    this.endStroke();
     this.cells = null;
-    this.surface = null;
-    this.deps.board()?.showDrawing([]);
+    const board = this.deps.board();
+    board?.showDrawing([]);
+    board?.showScreenInk(null);
   }
 
-  /** Where the pointer is, as the gesture takes it, on `surface`: the map's point on the ground, the face's plane on a face. */
-  private pointer(clientX: number, clientY: number, screen: Point, keys: DrawKeys, surface: Surface): DrawPointer | null {
+  /** The pointer as the gesture on the screen takes it: client pixels, the screen's own (no grid: it lies on no surface yet). */
+  private onScreen(client: Point, keys: DrawKeys): DrawPointer {
+    const constrain = switchApplies(this.view.getState() as never, 'drawConstrain', keys.shift);
+    return { raw: client, placed: client, screen: client, zoom: 1, constrain };
+  }
+
+  /** Where the pointer is on the ground, as the Cells mode takes it. */
+  private floorPointer(clientX: number, clientY: number, screen: Point, keys: DrawKeys): DrawPointer | null {
     const board = this.deps.board();
     const state = this.view.getState();
     if (!board) return null;
-    const constrain = switchApplies(state as never, 'drawConstrain', keys.shift);
-    if (surface.kind === 'floor') {
-      const raw = board.floorHit(clientX, clientY);
-      if (!raw) return null;
-      const placed = snapDrawPoint(this.snapGrid(), raw, placesFreely(state as never, 'drawSnap', keys.alt));
-      return { raw, placed, screen, zoom: board.zoomAt({ ...raw, h: 0 }), constrain };
-    }
-    const at = board.faceHit(clientX, clientY, surface.frame);
-    if (!at) return null;
-    const raw = toFrame(surface.frame, at);
-    return { raw, placed: raw, screen, zoom: board.zoomAt(at), constrain };
+    const raw = board.floorHit(clientX, clientY);
+    if (!raw) return null;
+    const placed = snapDrawPoint(this.snapGrid(), raw, placesFreely(state as never, 'drawSnap', keys.alt));
+    return { raw, placed, screen, zoom: board.zoomAt({ ...raw, h: 0 }), constrain: switchApplies(state as never, 'drawConstrain', keys.shift) };
   }
 
   /** The grid points snap to; null without a grid, or where Atlas's grid says not to snap. */
@@ -393,56 +392,87 @@ export class BoardDrawTool {
     board.showEraser(hit, eraserRadius(state.drawTool!.size as never, drawCell(state.grid as never)));
   }
 
-  /** What a step of the gesture does: the shape under way shown, a sweep worked, a shape written. */
+  /** What a step of the gesture does: the shape under way shown, the Cells mode's sweep worked, a shape thrown onto the board. */
   private apply(result: ReturnType<DrawGesture['move']>): void {
     const board = this.deps.board();
     switch (result.kind) {
       case 'none': return;
       case 'live': this.showLive(); return;
-      case 'sweep': this.swept([result.from, result.to]); return;
+      case 'sweep': if (this.cells) this.sweepCells([result.from, result.to]); return;
       case 'cancel':
         board?.showDrawing([]);
+        board?.showScreenInk(null);
+        this.cells = null;
         this.endSweep();
-        this.endStroke();
-        this.surface = null;
         return;
       case 'finish':
         if (this.cells) this.finishCells();
-        else if (result.made && this.surface) this.write(result.made, this.surface, false);
+        else if (result.made) this.land(result.made);
         this.endSweep();
-        this.endStroke();
-        this.surface = null;
-        this.penIds = [];
         board?.showDrawing([]);
+        board?.showScreenInk(null);
     }
   }
 
+  /** The shape under way, flat on the screen as it is drawn, in the tool's look (its width as it will be where the press began). */
   private showLive(): void {
     const shape = this.gesture.shape;
-    const surface = this.surface;
     const board = this.deps.board();
     if (!board) return;
     const state = this.view.getState();
-    if (!shape || !surface || !state.drawTool) { board.showDrawing([]); return; }
-    const drawing = liveDrawing(shape, state.drawTool as never, drawCell(state.grid as never));
-    board.showDrawing(drawing ? [inkOf({ ...drawing, points: [...drawing.points] } as DrawingInput, surface)] : []);
+    if (!shape || !state.drawTool) { board.showScreenInk(null); return; }
+    this.anchor(shape.points);
+    const drawing = liveDrawing({ ...shape, points: this.placed(shape.points) }, state.drawTool as never, drawCell(state.grid as never));
+    if (!drawing) { board.showScreenInk(null); return; }
+    const points = drawing.points.map(({ x, y }) => ({ x, y }));
+    const closed = isClosedPath(points);
+    board.showScreenInk({
+      points,
+      color: drawing.color ?? '#ffffff',
+      width: Math.max(1, (drawing.width ?? 0) * this.pressZoom),
+      opacity: drawing.opacity ?? 1,
+      closed,
+      fill: closed && !!drawing.fill,
+      dash: (drawing.dash as ScreenInk['dash']) ?? null,
+    });
+  }
+
+  /** Keeps where each new point of the shape under way lies on the board, while the camera is as it was when it was made. */
+  private anchor(points: readonly Point[]): void {
+    const board = this.deps.board();
+    if (!board || board.viewKey() !== this.viewAtPress) return;
+    for (const point of points) {
+      if (this.anchors.has(point)) continue;
+      this.anchors.set(point, board.drawHit(point.x, point.y)?.at ?? null);
+    }
+  }
+
+  /** A shape's points where they show now: where the camera moved since they were made, where what they lay on shows. */
+  private placed(points: readonly Point[]): Point[] {
+    const board = this.deps.board();
+    if (!board || board.viewKey() === this.viewAtPress) return points as Point[];
+    return points.map((point) => {
+      const at = this.anchors.get(point);
+      return (at && board.toClient(at)) ?? point;
+    });
   }
 
   // ── Writing ────────────────────────────────────────────────────────────────
 
-  /** Writes what a gesture made on `surface`; `going` while the pen goes on onto another surface. */
-  private write(made: MadeShape, surface: Surface, _going: boolean): void {
+  /** What a gesture made on the screen, thrown onto what is under it on the board: a drawing for each surface it covers, one undo step. */
+  private land(made: MadeShape): void {
     const state = this.view.getState();
     const board = this.deps.board();
     if (!state.drawTool || !board) return;
-    // The pen's points are thinned to what its line needs on screen where it was drawn.
-    const first = made.points[0] ?? { x: 0, y: 0 };
-    const zoom = board.zoomAt(surface.kind === 'wall' ? { x: surface.frame.origin.x, y: surface.frame.origin.y, h: -first.y } : { ...first, h: 0 });
-    const drawing = madeDrawing(made, state.drawTool as never, drawCell(state.grid as never), zoom) as DrawingInput | null;
-    if (!drawing || !this.hasRoom()) return;
-    const placed = surface.kind === 'wall' ? drawingOnWall(drawing, surface.frame) : drawing;
-    const [id] = this.add([placed]);
-    if (id && made.mode === 'pen') this.penIds.push(id);
+    const shape: MadeShape = { ...made, points: this.placed(made.points) };
+    // Screen pixels: the pen's points thinned as it was drawn.
+    const drawing = madeDrawing(shape, state.drawTool as never, drawCell(state.grid as never), 1) as DrawingInput | null;
+    if (!drawing) return;
+    const pieces = projectedDrawings(drawing, isClosedPath(drawing.points), board);
+    if (pieces.length === 0) return;
+    const objects = levelObjects(state as never) as never;
+    if ((annotationRoom(objects) as { drawings: number }).drawings < pieces.length) { this.full(); return; }
+    this.add(pieces);
   }
 
   /** A stamp of the tool's symbol at `hit`: on the ground as Atlas places it, on a face standing in it. */
@@ -512,26 +542,6 @@ export class BoardDrawTool {
 
   // ── The eraser and the Cells mode ──────────────────────────────────────────
 
-  /** Where the pen last was on the board (3D): where a stroke passing onto another surface begins again. */
-  private lastAt: Point3 | null = null;
-
-  /** A pen stroke's undo step is open while it goes on. */
-  private stroking = false;
-
-  private beginStroke(): void {
-    const store = this.deps.store();
-    if (!store || this.stroking) return;
-    this.stroking = true;
-    beginHistoryTransaction(store as never);
-  }
-
-  private endStroke(): void {
-    if (!this.stroking) return;
-    this.stroking = false;
-    const store = this.deps.store();
-    if (store) endHistoryTransaction(store as never);
-  }
-
   private beginSweep(): void {
     const store = this.deps.store();
     if (!store || this.sweeping) return;
@@ -562,12 +572,21 @@ export class BoardDrawTool {
     abandonHistoryTransaction(store as never);
   }
 
-  /** The eraser, or the Cells mode, passed along `path` on the gesture's surface. */
-  private swept(path: readonly Point[]): void {
-    if (this.cells) { this.sweepCells(path); return; }
-    const surface = this.surface;
+  /** The eraser passed along the screen's line through `path`: it cuts what it passes on each surface it covers there. */
+  private erase(path: readonly Point[]): void {
+    const board = this.deps.board();
+    if (!board) return;
+    for (const run of project(path, false, board).runs) {
+      const surface = run.surface;
+      const onIt = run.points.map((point) => (surface.kind === 'wall' ? toFrame(surface.frame, point) : { x: point.x, y: point.y }));
+      this.swept(onIt.length === 1 ? [onIt[0]!, onIt[0]!] : onIt, surface);
+    }
+  }
+
+  /** The eraser passed along `path` on `surface` (the ground's map pixels, or the face's plane). */
+  private swept(path: readonly Point[], surface: Surface): void {
     const store = this.deps.store();
-    if (!surface || !store) return;
+    if (!store) return;
     const state = this.view.getState();
     if (!state.drawTool) return;
     const objects = levelObjects(state as never) as { drawings: Record<string, any>; texts: Record<string, any> };
@@ -674,90 +693,8 @@ export class BoardDrawTool {
   }
 }
 
-function isGestureMode(mode: string): mode is GestureMode {
-  return mode === 'pen' || mode === 'line' || mode === 'rectangle' || mode === 'ellipse' || mode === 'cells' || mode === 'eraser';
-}
-
-/** The surface a hit lies on: the ground (a top), or the upright face it struck. */
-function surfaceOf(hit: DrawHit): Surface {
-  if (hit.floor || !hit.normal) return { kind: 'floor' };
-  const frame = wallFrame({ x: hit.at.x, y: hit.at.y }, hit.normal);
-  return frame ? { kind: 'wall', frame } : { kind: 'floor' };
-}
-
-/** A point of the board taken onto a surface, as the gesture there takes it: its place on the ground, or in the face's plane. */
-function onSurface(surface: Surface, at: Point3): Point {
-  return surface.kind === 'floor' ? { x: at.x, y: at.y } : toFrame(surface.frame, at);
-}
-
-/**
- * Where a pen stroke passing from surface `from` (last at `last`) onto `next` (now at `now`) crosses the edge between
- * them, as each piece takes it (`old` for the piece that ends, `fresh` for the one that begins); null where the two do
- * not meet within `reach` of the pen. A face and the ground (or a raised top) meet on the face's foot line, at the
- * height of what lies against the face there; the ground's piece takes it a step off the face, on that side, so it
- * lies on what is there, and the face's piece never stands up past the edge into what lies behind. Two faces meet
- * where their planes cross.
- */
-function meeting(from: Surface, next: Surface, last: Point3, now: Point3, board: DrawToolBoard, reach: number, cell: number): { old: Point3; fresh: Point3 } | null {
-  if (from.kind === 'wall' && next.kind === 'wall') {
-    const a = from.frame, b = next.frame;
-    const det = a.along.x * b.along.y - a.along.y * b.along.x;
-    if (Math.abs(det) < 0.1) return null;
-    const t = ((b.origin.x - a.origin.x) * b.along.y - (b.origin.y - a.origin.y) * b.along.x) / det;
-    const corner = { x: a.origin.x + a.along.x * t, y: a.origin.y + a.along.y * t };
-    if (Math.hypot(corner.x - last.x, corner.y - last.y) > reach || Math.hypot(corner.x - now.x, corner.y - now.y) > reach) return null;
-    const at = { ...corner, h: (last.h + now.h) / 2 };
-    return { old: at, fresh: at };
-  }
-  const face = from.kind === 'wall' ? from.frame : next.kind === 'wall' ? next.frame : null;
-  if (!face) return null;
-  const ground = from.kind === 'floor' ? last : now;
-  const onFace = from.kind === 'wall' ? last : now;
-  const off = (ground.x - face.origin.x) * face.normal.x + (ground.y - face.origin.y) * face.normal.y;
-  if (Math.abs(off) > reach) return null;
-  const foot = { x: ground.x - face.normal.x * off, y: ground.y - face.normal.y * off };
-  // The side of the face the ground lies on; where the pen was on the face itself, the side whose ground is at its height.
-  const sides = (off > 1e-6 ? [1] : off < -1e-6 ? [-1] : [1, -1]).map((side) => ({ x: foot.x + face.normal.x * side, y: foot.y + face.normal.y * side }));
-  const side = sides.reduce((best, one) => (Math.abs(board.groundAt(one.x, one.y) - ground.h) < Math.abs(board.groundAt(best.x, best.y) - ground.h) ? one : best));
-  const h = board.groundAt(side.x, side.y);
-  // The pen on the face must have been near that edge along it. Before the face (the side it looks to, the pointer's)
-  // the ground meets it at its foot, which the pen came down to. Behind it, what the pen passed onto meets the face
-  // only where it reaches up to where the pen was (a roof over its gable); the ground far behind a wall's top does not.
-  if (Math.hypot(onFace.x - foot.x, onFace.y - foot.y) > reach) return null;
-  if (off >= 0 ? onFace.h - h > reach : h < onFace.h - Math.min(reach, cell / 4)) return null;
-  const onEdge = { ...foot, h }, offEdge = { ...side, h };
-  return from.kind === 'floor' ? { old: offEdge, fresh: onEdge } : { old: onEdge, fresh: offEdge };
-}
-
-/** Whether two surfaces are one: the ground, or the same face (facing the same way, in one plane). */
-function sameSurface(a: Surface, b: Surface): boolean {
-  if (a.kind === 'floor' || b.kind === 'floor') return a.kind === b.kind;
-  const na = a.frame.normal, nb = b.frame.normal;
-  if (na.x * nb.x + na.y * nb.y < 0.995) return false;
-  return Math.abs((b.frame.origin.x - a.frame.origin.x) * na.x + (b.frame.origin.y - a.frame.origin.y) * na.y) <= FACE_SLACK;
-}
-
-/** A drawing under way as the board draws it: on the ground, or (worked in a face's plane) taken to its face. */
-function inkOf(drawing: DrawingInput, surface: Surface): BoardInk {
-  const placed = surface.kind === 'wall' ? drawingOnWall(drawing, surface.frame) : drawing;
-  const points = placed.points.map(({ x, y }: Point) => ({ x, y }));
-  const closed = isClosedPath(points);
-  return {
-    id: 'drawing-under-way',
-    points,
-    color: placed.color ?? '#ffffff',
-    width: placed.width ?? 0,
-    opacity: placed.opacity ?? 1,
-    closed,
-    fill: closed && (placed.fill === 'solid' || placed.fill === 'soft') ? placed.fill : null,
-    holes: [],
-    hidden: false,
-    rank: 1e5,
-    layer: 'above',
-    dash: placed.dash ?? null,
-    ends: !closed ? placed.ends ?? null : null,
-    wall: readDrawExtra(placed),
-  };
+function isShapeMode(mode: string): mode is 'pen' | 'line' | 'rectangle' | 'ellipse' {
+  return mode === 'pen' || mode === 'line' || mode === 'rectangle' || mode === 'ellipse';
 }
 
 /** A cell the Cells mode passed, shown as it will be filled (or, clearing, marked). */

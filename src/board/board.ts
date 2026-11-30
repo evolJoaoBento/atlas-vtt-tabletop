@@ -43,7 +43,8 @@ import { ResourceControls, openValueEditor, type ControlSpec, type EditorAnchor,
 import { isDefeated, resourceUpdate, withCurrent, type ResourceValue } from './resources';
 import { IconPiece, InkPiece, PIN_LIFT, PinPiece, PropPiece, TextPiece, TokenPiece, type PoseContext } from './pieces';
 import type { BoardPinTool, PinCell, PinPreview } from './pinPlacing';
-import { facesUp, type BoardDrawTool, type DrawHit, type DrawToolBoard } from './drawTool';
+import { rayTargets, sourceOf } from './rayChunks';
+import { facesUp, type BoardDrawTool, type DrawHit, type DrawToolBoard, type ScreenInk } from './drawTool';
 import type { Point3, WallFrame } from './drawSurface';
 import { PaintDepth } from './paintDepth';
 import { disposePinCell, pinCellMesh } from './pinCellMesh';
@@ -845,6 +846,10 @@ export class Board {
   private drawToolOn = false;
   /** The drawing under way, and the eraser's ring, as the Draw tool shows them. */
   private drawLive: InkPiece[] = [];
+  /** The Draw tool's drawing under way, flat on the screen over the board. */
+  private screenInk: SVGSVGElement | null = null;
+  /** What the Draw tool's rays are tried against in this task (null: to be gathered). */
+  private drawTargets: THREE.Object3D[] | null = null;
   private eraserRing: THREE.Mesh | null = null;
   /** What the pen can see: the picture of how far the solid things are (`paintDepth.ts`), made when first asked. */
   private paintDepth: PaintDepth | null = null;
@@ -5592,9 +5597,17 @@ export class Board {
   /** The surface under the pointer: a raised shape (its top or its side) or a wall, else the ground. */
   drawHit(clientX: number, clientY: number): DrawHit | null {
     this.ray(clientX, clientY);
-    const targets: THREE.Object3D[] = [...this.shapesView.pickables, ...this.walls.paintables];
-    for (const target of targets) target.updateWorldMatrix(true, true);
-    const hit = this.raycaster.intersectObjects(targets, true).find((candidate) => candidate.face && candidate.object.visible && (candidate.object as THREE.Mesh).isMesh && candidate.object.userData.gmOnly !== true);
+    // A projection looks under many points at once: the targets are placed (and the walls cut for rays) once a task.
+    if (!this.drawTargets) {
+      const sources: THREE.Object3D[] = [...this.shapesView.pickables, ...this.walls.paintables];
+      for (const target of sources) target.updateWorldMatrix(true, true);
+      this.drawTargets = rayTargets(sources);
+      queueMicrotask(() => { this.drawTargets = null; });
+    }
+    const hit = this.raycaster.intersectObjects(this.drawTargets, false).find((candidate) => {
+      const source = sourceOf(candidate.object);
+      return candidate.face && source.visible && (source as THREE.Mesh).isMesh && source.userData.gmOnly !== true;
+    });
     if (!hit || !hit.face) {
       const ground = this.raycaster.ray.intersectPlane(this.plane, new THREE.Vector3());
       if (!ground || this.paintHidden(clientX, clientY, this.raycaster.ray.origin.distanceTo(ground))) return null;
@@ -5607,7 +5620,7 @@ export class Board {
     if (normal.dot(this.raycaster.ray.direction) > 0) normal.negate();
     const at = { x: hit.point.x, y: hit.point.z, h: hit.point.y };
     // A wall's top is no surface of its own (a drawing lies on the ground, or stands in a face): the pen skips it.
-    if (facesUp(normal.y) && this.walls.paintables.includes(hit.object)) return null;
+    if (facesUp(normal.y) && this.walls.paintables.includes(sourceOf(hit.object))) return null;
     return facesUp(normal.y) ? { at, floor: true, normal: null } : { at, floor: false, normal: { x: normal.x, y: normal.z } };
   }
 
@@ -5629,12 +5642,57 @@ export class Board {
     }
   }
 
-  /** Where the pointer's ray meets the upright plane of `frame`. */
-  faceHit(clientX: number, clientY: number, frame: WallFrame): Point3 | null {
-    this.ray(clientX, clientY);
-    const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(new THREE.Vector3(frame.normal.x, 0, frame.normal.y), new THREE.Vector3(frame.origin.x, 0, frame.origin.y));
-    const at = this.raycaster.ray.intersectPlane(plane, new THREE.Vector3());
-    return at ? { x: at.x, y: at.z, h: at.y } : null;
+  /** Where a place of the board shows on the screen, client pixels; null behind the camera. */
+  toClient(at: Point3): { x: number; y: number } | null {
+    const rect = this.canvas.getBoundingClientRect();
+    this.view.updateMatrixWorld();
+    const point = new THREE.Vector3(at.x, at.h, at.y).project(this.view);
+    if (!(point.z < 1)) return null;
+    return { x: rect.left + ((point.x + 1) / 2) * rect.width, y: rect.top + ((1 - point.y) / 2) * rect.height };
+  }
+
+  /** Names where the camera is and how it looks. */
+  viewKey(): string {
+    this.view.updateMatrixWorld();
+    const rect = this.canvas.getBoundingClientRect();
+    return `${this.view.matrixWorld.elements.join(',')}|${this.view.projectionMatrix.elements.join(',')}|${rect.left},${rect.top},${rect.width},${rect.height}`;
+  }
+
+  /** The Draw tool's drawing under way, flat on the screen over the board, clipped to it (null: hidden). */
+  showScreenInk(ink: ScreenInk | null): void {
+    if (!ink || ink.points.length === 0) {
+      if (this.screenInk) this.screenInk.style.display = 'none';
+      return;
+    }
+    const doc = this.canvas.ownerDocument;
+    const NS = 'http://www.w3.org/2000/svg';
+    if (!this.screenInk) {
+      this.screenInk = doc.createElementNS(NS, 'svg');
+      this.screenInk.classList.add('atlas-tabletop-screen-ink');
+      Object.assign(this.screenInk.style, { position: 'fixed', pointerEvents: 'none', overflow: 'hidden', zIndex: '5' });
+      doc.body.appendChild(this.screenInk);
+    }
+    const svg = this.screenInk;
+    const rect = this.canvas.getBoundingClientRect();
+    Object.assign(svg.style, { display: 'block', left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${rect.height}px` });
+    svg.setAttribute('viewBox', `${rect.left} ${rect.top} ${Math.max(1, rect.width)} ${Math.max(1, rect.height)}`);
+    const width = Math.max(1, ink.width);
+    let shape = svg.firstElementChild as SVGElement | null;
+    if (!shape) { shape = doc.createElementNS(NS, 'path'); svg.appendChild(shape); }
+    const [first, ...rest] = ink.points;
+    // One point: a dot.
+    const d = rest.length === 0 ? `M${first!.x},${first!.y}l0.01,0` : `M${first!.x},${first!.y}${rest.map((point) => `L${point.x},${point.y}`).join('')}${ink.closed ? 'Z' : ''}`;
+    shape.setAttribute('d', d);
+    shape.setAttribute('fill', ink.fill ? ink.color : 'none');
+    shape.setAttribute('fill-opacity', ink.fill ? String(0.5 * ink.opacity) : '0');
+    shape.setAttribute('stroke', ink.color);
+    shape.setAttribute('stroke-opacity', String(ink.opacity));
+    shape.setAttribute('stroke-width', String(width));
+    shape.setAttribute('stroke-linecap', ink.dash === 'dotted' ? 'round' : ink.dash ? 'butt' : 'round');
+    shape.setAttribute('stroke-linejoin', 'round');
+    if (ink.dash === 'dashed') shape.setAttribute('stroke-dasharray', `${width * 3} ${width * 2}`);
+    else if (ink.dash === 'dotted') shape.setAttribute('stroke-dasharray', `0.01 ${width * 2}`);
+    else shape.removeAttribute('stroke-dasharray');
   }
 
   /** The place on the ground or a raised shape's top under the pointer. */
@@ -8950,6 +9008,7 @@ export class Board {
     this.tilt?.dispose();
     } finally {
       this.paintDepth?.dispose();
+      this.screenInk?.remove();
       this.renderer.dispose();
       this.renderer.forceContextLoss();
       this.canvas.remove();

@@ -10495,7 +10495,15 @@ feature('draw tool', async ({ page, shot }) => {
   check('draw tool: one tool in use at a time: Move is not lit while it is', await tool(() => document.querySelector('button[aria-label="Move/Select"]')?.classList.contains('is-active') !== true));
   // A pen stroke on the ground: Atlas's drawing as it is, with no extra, shown on the board.
   const a = await at(400, 700), b = await at(450, 720), c = await at(500, 700);
-  await drag([a, b, c]);
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.mouse.move(b.x, b.y, { steps: 4 });
+  const midway = await tool(() => { const svg = document.querySelector('.atlas-tabletop-screen-ink'); return { shown: !!svg && svg.style.display !== 'none' && (svg.querySelector('path')?.getAttribute('d') ?? '').includes('L'), written: Object.keys(window.boardTest.pinStore.getState().objects.drawings).length, live: window.boardTest.board.drawLive.length }; });
+  await page.mouse.move(c.x, c.y, { steps: 4 });
+  await page.mouse.up();
+  await wait(250);
+  const after = await tool(() => document.querySelector('.atlas-tabletop-screen-ink')?.style.display);
+  check('draw tool: a stroke is drawn flat on the screen while it lasts, and only lands on the board when it is done', midway.shown && midway.written === 0 && midway.live === 0 && after === 'none', JSON.stringify([midway, after]));
   const ground = await drawings();
   const inks = await tool(() => window.boardTest.board.inks.length);
   check('draw tool: a pen stroke on the ground is Atlas\'s drawing, with nothing of the board\'s, and shows on the board', ground.length === 1 && ground[0].type === 'pen' && ground[0].tabletop === undefined && ground[0].points.length >= 2 && Math.abs(ground[0].points[0].x - 400) < 3 && inks === 1, JSON.stringify([ground, inks]));
@@ -10574,6 +10582,16 @@ feature('draw tool', async ({ page, shot }) => {
     const faceGap = end ? Math.abs((end.x - wallSpot.hit.at.x) * normal.x + (end.y - wallSpot.hit.at.y) * normal.y) : null;
     check('draw tool: a stroke from the ground up a wall meets at the wall\'s foot: no gap at the edge', made.length === 2 && faceGap !== null && faceGap < 3 && wallPiece.tabletop.heights[0] < 3 && Math.max(...wallPiece.tabletop.heights) > 10,
       JSON.stringify([made.map((d) => [d.points.length, d.tabletop?.heights]), faceGap]));
+    // The eraser dragged the same way, from the ground up onto the wall, cuts both pieces.
+    await tool(() => window.boardTest.pinStore.getState().setDrawTool({ mode: 'eraser', size: 'l' }));
+    await wait(100);
+    await drag([front, foot, wallSpot.p]);
+    const left = (await drawings()).map((d) => d.id);
+    check('draw tool: the eraser passes from the ground onto a wall, cutting what is on each', made.length === 2 && made.every((d) => !left.includes(d.id)), JSON.stringify([made.map((d) => d.id), left]));
+    await tool(() => window.boardTest.pinStore.getState().setDrawTool({ mode: 'pen', size: 'm' }));
+    await wait(100);
+    // The wall's stroke again, for the eraser's checks below.
+    await drag([wallSpot.p, { x: wallSpot.p.x + 12, y: wallSpot.p.y + 10 }, { x: wallSpot.p.x + 24, y: wallSpot.p.y }]);
   }
   // The eraser on the ground cuts the ground's stroke and leaves the wall's alone.
   await tool(() => window.boardTest.pinStore.getState().setDrawTool({ mode: 'eraser', size: 'xl' }));
@@ -10594,10 +10612,11 @@ feature('draw tool', async ({ page, shot }) => {
   // A rectangle dragged on the ground; a stamp on a wall stands in it.
   await tool(() => window.boardTest.pinStore.getState().setDrawTool({ mode: 'rectangle', size: 'm' }));
   await wait(100);
-  const r1 = await at(300, 600), r2 = await at(380, 660);
+  const r1 = await at(700, 600), r2 = await at(760, 640);
   await drag([r1, { x: (r1.x + r2.x) / 2, y: (r1.y + r2.y) / 2 }, r2]);
-  const rect = (await drawings()).find((d) => d.type === 'rectangle');
-  check('draw tool: a rectangle dragged on the ground is Atlas\'s rectangle', !!rect && rect.points.length === 5 && !rect.tabletop, JSON.stringify(rect));
+  const rect = (await drawings()).find((d) => d.type === 'line' && d.points.length >= 5);
+  const near = (p, x, y) => Math.hypot(p.x - x, p.y - y) < 3;
+  check('draw tool: a rectangle dragged on the screen lands on the ground as a closed outline through its corners there', !!rect && !rect.tabletop && rect.points.length <= 7 && near(rect.points[0], 700, 600) && near(rect.points.at(-1), 700, 600) && rect.points.some((p) => near(p, 760, 640)), JSON.stringify(rect));
   // The Cells mode fills the grid's squares a drag passes on the ground, in one fill.
   const cellErrors = [];
   page.on('pageerror', (error) => cellErrors.push(String(error).slice(0, 300)));
