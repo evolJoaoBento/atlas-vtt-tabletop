@@ -313,6 +313,22 @@ export const NEWER_ENTRIES = [
   'annotations/annotationStack.ts',
   // Atlas's own drawing actions (the store's annotations slice), which the harness's stand-in store runs.
   'stores/annotationsSlice.ts',
+  // Atlas 0.21's Wall tool (W) on the 3D board, Walls mode: the tool's chain and stroke, the session that makes a chain one undo
+  // step, the wall ends and joints it snaps and drags, the selection, drag and door placement of its walls, its menu, and the
+  // choices and Snap switch of its bar. The Pixi renderer and editor are not copied: the board draws the marks and takes the
+  // press itself (`src/board/wallTool.ts`).
+  'tools/WallTool.ts',
+  'pixi/lighting/WallDrawingSession.ts',
+  'pixi/lighting/wallEnds.ts',
+  'pixi/lighting/wallJoints.ts',
+  'pixi/lighting/wallEdits.ts',
+  'pixi/vision/WallInteraction.ts',
+  'pixi/vision/DoorPlacement.ts',
+  'pixi/lighting/lightingMenus.ts',
+  'lighting/lightingTool.ts',
+  'packages/components/toolbar/lightingToolChoices.ts',
+  'packages/components/toolbar/ToolSwitchButton.tsx',
+  'pixi/utils/openShape.ts',
   // Atlas 0.19: dice sets that offer advantage only where they have a rule for it (a Plain d20 for a collection without a system).
   'gameSystems/builtInDiceSets.ts',
   'gameSystems/diceSetResolution.ts',
