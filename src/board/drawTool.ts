@@ -109,6 +109,9 @@ type Surface = { kind: 'floor' } | { kind: 'wall'; frame: WallFrame };
 /** How far off its face a drawing painted on it may lie and still be its (map pixels): a wall's face and a door's. */
 const FACE_SLACK = 2;
 
+/** How near the pen two surfaces must meet, in screen pixels, for a stroke passing from one to the other to join there. */
+const REACH_PIXELS = 40;
+
 const EMPTY: AtlasDrawState = {};
 
 /** Keys held with the pointer. */
@@ -297,30 +300,20 @@ export class BoardDrawTool {
         const from = this.surface;
         const zoom = board.zoomAt(hit.at);
         const pointerAt = (raw: Point): DrawPointer => ({ raw, placed: raw, screen, zoom, constrain: false });
-        // Between a face and the ground (or a raised top) the two pieces meet on the edge where they join: the point
-        // of the face's foot under the pen, at the height of what lies against the face there (the ground at a wall's
-        // foot, a roof over a gable). The ground's piece takes it a step off the face, on that side, so it lies on what
-        // is there; the face's piece takes it as it is, so it never stands up past the edge into what lies behind.
+        // Where the two surfaces meet near the pen (a face's foot on the ground, a gable under its roof, two walls at a
+        // corner), the pieces end and begin on one point of that edge; where they do not (the pen went over a wall's
+        // top onto the ground far behind it), each piece ends and begins where the pen was on it.
         const start = this.lastAt ?? hit.at;
-        const face = from.kind === 'wall' ? from.frame : next.kind === 'wall' ? next.frame : null;
-        const ground = from.kind === 'floor' ? start : next.kind === 'floor' ? hit.at : null;
-        let edge: { onFace: Point3; onGround: Point3 } | null = null;
-        if (face && ground) {
-          const off = (ground.x - face.origin.x) * face.normal.x + (ground.y - face.origin.y) * face.normal.y;
-          const foot = { x: ground.x - face.normal.x * off, y: ground.y - face.normal.y * off };
-          // The side of the face the ground lies on; where the pen was on the face itself, the side whose ground is at its height.
-          const sides = (off > 1e-6 ? [1] : off < -1e-6 ? [-1] : [1, -1]).map((side) => ({ x: foot.x + face.normal.x * side, y: foot.y + face.normal.y * side }));
-          const side = sides.reduce((best, one) => (Math.abs(board.groundAt(one.x, one.y) - ground.h) < Math.abs(board.groundAt(best.x, best.y) - ground.h) ? one : best));
-          const h = board.groundAt(side.x, side.y);
-          edge = { onFace: { ...foot, h }, onGround: { ...side, h } };
-        }
-        const meet = (surface: Surface): Point3 | null => (edge ? (surface.kind === 'floor' ? edge.onGround : edge.onFace) : null);
-        const ended = this.gesture.release(pointerAt(onSurface(from, meet(from) ?? hit.at)));
+        // Near the pen: about a quick pointer move on screen there (a step of the pointer seldom goes further), at most
+        // most of a cell.
+        const reach = Math.min(drawCell(this.view.getState().grid as never) * 0.75, REACH_PIXELS / Math.max(1e-6, zoom));
+        const edge = meeting(from, next, start, hit.at, board, reach, drawCell(this.view.getState().grid as never));
+        const ended = this.gesture.release(pointerAt(onSurface(from, edge?.old ?? start)));
         if (ended.kind === 'finish' && ended.made && ended.made.points.length > 1) this.write(ended.made, from, true);
         this.gesture.cancel();
         this.surface = next;
-        this.apply(this.gesture.begin('pen', pointerAt(onSurface(next, meet(next) ?? start))));
-        this.apply(this.gesture.move(pointerAt(onSurface(next, hit.at))));
+        this.apply(this.gesture.begin('pen', pointerAt(onSurface(next, edge?.fresh ?? hit.at))));
+        if (edge) this.apply(this.gesture.move(pointerAt(onSurface(next, hit.at))));
         this.lastAt = hit.at;
         return;
       }
@@ -695,6 +688,45 @@ function surfaceOf(hit: DrawHit): Surface {
 /** A point of the board taken onto a surface, as the gesture there takes it: its place on the ground, or in the face's plane. */
 function onSurface(surface: Surface, at: Point3): Point {
   return surface.kind === 'floor' ? { x: at.x, y: at.y } : toFrame(surface.frame, at);
+}
+
+/**
+ * Where a pen stroke passing from surface `from` (last at `last`) onto `next` (now at `now`) crosses the edge between
+ * them, as each piece takes it (`old` for the piece that ends, `fresh` for the one that begins); null where the two do
+ * not meet within `reach` of the pen. A face and the ground (or a raised top) meet on the face's foot line, at the
+ * height of what lies against the face there; the ground's piece takes it a step off the face, on that side, so it
+ * lies on what is there, and the face's piece never stands up past the edge into what lies behind. Two faces meet
+ * where their planes cross.
+ */
+function meeting(from: Surface, next: Surface, last: Point3, now: Point3, board: DrawToolBoard, reach: number, cell: number): { old: Point3; fresh: Point3 } | null {
+  if (from.kind === 'wall' && next.kind === 'wall') {
+    const a = from.frame, b = next.frame;
+    const det = a.along.x * b.along.y - a.along.y * b.along.x;
+    if (Math.abs(det) < 0.1) return null;
+    const t = ((b.origin.x - a.origin.x) * b.along.y - (b.origin.y - a.origin.y) * b.along.x) / det;
+    const corner = { x: a.origin.x + a.along.x * t, y: a.origin.y + a.along.y * t };
+    if (Math.hypot(corner.x - last.x, corner.y - last.y) > reach || Math.hypot(corner.x - now.x, corner.y - now.y) > reach) return null;
+    const at = { ...corner, h: (last.h + now.h) / 2 };
+    return { old: at, fresh: at };
+  }
+  const face = from.kind === 'wall' ? from.frame : next.kind === 'wall' ? next.frame : null;
+  if (!face) return null;
+  const ground = from.kind === 'floor' ? last : now;
+  const onFace = from.kind === 'wall' ? last : now;
+  const off = (ground.x - face.origin.x) * face.normal.x + (ground.y - face.origin.y) * face.normal.y;
+  if (Math.abs(off) > reach) return null;
+  const foot = { x: ground.x - face.normal.x * off, y: ground.y - face.normal.y * off };
+  // The side of the face the ground lies on; where the pen was on the face itself, the side whose ground is at its height.
+  const sides = (off > 1e-6 ? [1] : off < -1e-6 ? [-1] : [1, -1]).map((side) => ({ x: foot.x + face.normal.x * side, y: foot.y + face.normal.y * side }));
+  const side = sides.reduce((best, one) => (Math.abs(board.groundAt(one.x, one.y) - ground.h) < Math.abs(board.groundAt(best.x, best.y) - ground.h) ? one : best));
+  const h = board.groundAt(side.x, side.y);
+  // The pen on the face must have been near that edge along it. Before the face (the side it looks to, the pointer's)
+  // the ground meets it at its foot, which the pen came down to. Behind it, what the pen passed onto meets the face
+  // only where it reaches up to where the pen was (a roof over its gable); the ground far behind a wall's top does not.
+  if (Math.hypot(onFace.x - foot.x, onFace.y - foot.y) > reach) return null;
+  if (off >= 0 ? onFace.h - h > reach : h < onFace.h - Math.min(reach, cell / 4)) return null;
+  const onEdge = { ...foot, h }, offEdge = { ...side, h };
+  return from.kind === 'floor' ? { old: offEdge, fresh: onEdge } : { old: onEdge, fresh: offEdge };
 }
 
 /** Whether two surfaces are one: the ground, or the same face (facing the same way, in one plane). */

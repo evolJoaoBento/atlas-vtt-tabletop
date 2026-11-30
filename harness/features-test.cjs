@@ -10549,6 +10549,19 @@ feature('draw tool', async ({ page, shot }) => {
       return { covered, seeThrough: !!seeThrough, clear: !!clear };
     }, wallSpot.p);
     check('draw tool: where something solid stands in front, the pen paints nothing; something see-through hides nothing', hidden.covered === null && hidden.seeThrough && hidden.clear, JSON.stringify(hidden));
+    // A stroke up the wall and over its top onto the ground far behind: the two do not meet there, so the wall's piece
+    // ends where the pen left it (not dragged down to its foot).
+    {
+      const before = new Set((await drawings()).map((d) => d.id));
+      const path = [];
+      for (let k = 0; k <= 12; k++) path.push({ x: wallSpot.p.x, y: wallSpot.p.y - k * 10 });
+      await drag(path);
+      const made = (await drawings()).filter((d) => !before.has(d.id));
+      const up = made.find((d) => d.tabletop);
+      const heights = up ? up.tabletop.heights : [];
+      check('draw tool: a stroke over a wall\'s top onto the ground beyond leaves the wall\'s piece where the pen left it', !!up && heights.at(-1) >= Math.max(...heights) - 15 && Math.min(...heights) > 5,
+        JSON.stringify(made.map((d) => [d.points.length, d.tabletop?.heights.map(Math.round)])));
+    }
     // A stroke from the ground up the wall: the ground's piece ends at the wall's foot, the wall's begins there, no gap.
     const before = new Set((await drawings()).map((d) => d.id));
     const { normal } = wallSpot.hit;

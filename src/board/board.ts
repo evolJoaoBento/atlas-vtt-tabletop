@@ -5606,6 +5606,8 @@ export class Board {
     // The side the pointer sees (a face drawn from both sides).
     if (normal.dot(this.raycaster.ray.direction) > 0) normal.negate();
     const at = { x: hit.point.x, y: hit.point.z, h: hit.point.y };
+    // A wall's top is no surface of its own (a drawing lies on the ground, or stands in a face): the pen skips it.
+    if (facesUp(normal.y) && this.walls.paintables.includes(hit.object)) return null;
     return facesUp(normal.y) ? { at, floor: true, normal: null } : { at, floor: false, normal: { x: normal.x, y: normal.z } };
   }
 
