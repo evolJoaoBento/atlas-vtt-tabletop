@@ -288,31 +288,43 @@ export class BoardDrawTool {
     // Atlas's pen trails the pointer to steady it; at an edge it must not, or a gap is left there.
     if (this.gesture.mode === 'pen') {
       const hit = this.deps.board()?.drawHit(clientX, clientY);
-      const next = hit ? surfaceOf(hit) : null;
-      if (hit && next && !sameSurface(next, this.surface)) {
+      // Over nothing the pen paints (off the board, or behind something drawn in front): no point; the stroke goes on
+      // from where the surface shows again.
+      if (!hit) return;
+      const next = surfaceOf(hit);
+      if (!sameSurface(next, this.surface)) {
         const board = this.deps.board()!;
         const from = this.surface;
         const zoom = board.zoomAt(hit.at);
         const pointerAt = (raw: Point): DrawPointer => ({ raw, placed: raw, screen, zoom, constrain: false });
-        // The ground's end of it lies off the face, on the side whose ground is at the height the pen was at there.
+        // Between a face and the ground (or a raised top) the two pieces meet on the edge where they join: the point
+        // of the face's foot under the pen, at the height of what lies against the face there (the ground at a wall's
+        // foot, a roof over a gable). The ground's piece takes it a step off the face, on that side, so it lies on what
+        // is there; the face's piece takes it as it is, so it never stands up past the edge into what lies behind.
+        const start = this.lastAt ?? hit.at;
         const face = from.kind === 'wall' ? from.frame : next.kind === 'wall' ? next.frame : null;
-        const offFace = (at: Point3): Point3 => {
-          if (!face) return at;
-          const sides = [1, -1].map((side) => ({ x: at.x + face.normal.x * side, y: at.y + face.normal.y * side, h: at.h }));
-          return sides.reduce((best, one) => (Math.abs(board.groundAt(one.x, one.y) - at.h) < Math.abs(board.groundAt(best.x, best.y) - at.h) ? one : best));
-        };
-        const onto = (surface: Surface, at: Point3): Point => onSurface(surface, surface.kind === 'floor' ? offFace(at) : at);
-        const ended = this.gesture.release(pointerAt(onto(from, hit.at)));
+        const ground = from.kind === 'floor' ? start : next.kind === 'floor' ? hit.at : null;
+        let edge: { onFace: Point3; onGround: Point3 } | null = null;
+        if (face && ground) {
+          const off = (ground.x - face.origin.x) * face.normal.x + (ground.y - face.origin.y) * face.normal.y;
+          const foot = { x: ground.x - face.normal.x * off, y: ground.y - face.normal.y * off };
+          // The side of the face the ground lies on; where the pen was on the face itself, the side whose ground is at its height.
+          const sides = (off > 1e-6 ? [1] : off < -1e-6 ? [-1] : [1, -1]).map((side) => ({ x: foot.x + face.normal.x * side, y: foot.y + face.normal.y * side }));
+          const side = sides.reduce((best, one) => (Math.abs(board.groundAt(one.x, one.y) - ground.h) < Math.abs(board.groundAt(best.x, best.y) - ground.h) ? one : best));
+          const h = board.groundAt(side.x, side.y);
+          edge = { onFace: { ...foot, h }, onGround: { ...side, h } };
+        }
+        const meet = (surface: Surface): Point3 | null => (edge ? (surface.kind === 'floor' ? edge.onGround : edge.onFace) : null);
+        const ended = this.gesture.release(pointerAt(onSurface(from, meet(from) ?? hit.at)));
         if (ended.kind === 'finish' && ended.made && ended.made.points.length > 1) this.write(ended.made, from, true);
         this.gesture.cancel();
         this.surface = next;
-        const start = this.lastAt ?? hit.at;
-        this.apply(this.gesture.begin('pen', pointerAt(onto(next, start))));
-        this.apply(this.gesture.move(pointerAt(onto(next, hit.at))));
+        this.apply(this.gesture.begin('pen', pointerAt(onSurface(next, meet(next) ?? start))));
+        this.apply(this.gesture.move(pointerAt(onSurface(next, hit.at))));
         this.lastAt = hit.at;
         return;
       }
-      if (hit && next) this.lastAt = hit.at;
+      this.lastAt = hit.at;
     }
     const at = this.pointer(clientX, clientY, screen, keys, this.surface);
     if (at) this.apply(this.gesture.move(at));

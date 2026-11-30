@@ -5591,13 +5591,37 @@ export class Board {
     const hit = this.raycaster.intersectObjects(targets, true).find((candidate) => candidate.face && candidate.object.visible && (candidate.object as THREE.Mesh).isMesh && candidate.object.userData.gmOnly !== true);
     if (!hit || !hit.face) {
       const ground = this.raycaster.ray.intersectPlane(this.plane, new THREE.Vector3());
-      return ground ? { at: { x: ground.x, y: ground.z, h: 0 }, floor: true, normal: null } : null;
+      if (!ground || this.paintHidden(this.raycaster.ray.origin.distanceTo(ground))) return null;
+      return { at: { x: ground.x, y: ground.z, h: 0 }, floor: true, normal: null };
     }
+    // Something drawn in front of it that takes no paint (another level's floor, a prop, a token): the pen paints nothing here.
+    if (this.paintHidden(hit.distance)) return null;
     const normal = hit.face.normal.clone().applyMatrix3(new THREE.Matrix3().getNormalMatrix(hit.object.matrixWorld)).normalize();
     // The side the pointer sees (a face drawn from both sides).
     if (normal.dot(this.raycaster.ray.direction) > 0) normal.negate();
     const at = { x: hit.point.x, y: hit.point.z, h: hit.point.y };
     return facesUp(normal.y) ? { at, floor: true, normal: null } : { at, floor: false, normal: { x: normal.x, y: normal.z } };
+  }
+
+  /**
+   * Whether something solid is drawn in front of the place `distance` along the pointer's ray: an opaque mesh that shows
+   * (another level's floor or roof, a prop, a token's figure). Ink, water, fog and the tool's marks are see-through and
+   * never hide what is under them. The ray is the one `ray` set last.
+   */
+  private paintHidden(distance: number): boolean {
+    const shows = (object: THREE.Object3D): boolean => {
+      for (let node: THREE.Object3D | null = object; node; node = node.parent) if (!node.visible) return false;
+      return true;
+    };
+    for (const hit of this.raycaster.intersectObjects(this.scene.children, true)) {
+      if (hit.distance >= distance - 1) return false;
+      const mesh = hit.object as THREE.Mesh;
+      if (!mesh.isMesh || mesh.userData.gmOnly === true) continue;
+      const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      if (materials.every((material) => !material || material.transparent || material.depthWrite === false || !material.visible)) continue;
+      if (shows(mesh)) return true;
+    }
+    return false;
   }
 
   /** Where the pointer's ray meets the upright plane of `frame`. */

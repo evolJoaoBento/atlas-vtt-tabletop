@@ -10525,6 +10525,27 @@ feature('draw tool', async ({ page, shot }) => {
     const wallInk = await tool(() => { const piece = window.boardTest.board.inks.find((one) => one.ink.wall); if (!piece) return null; const box = new window.boardTest.Box3().setFromObject(piece.object3d); return { minY: box.min.y, maxY: box.max.y }; });
     check('draw tool: the board draws the wall\'s stroke standing in the wall, off the floor', !!wallInk && wallInk.minY > 5, JSON.stringify(wallInk));
     await shot('draw-wall');
+    // Something solid drawn in front of the wall (another level's floor, a prop): the pen paints nothing through it; see-through things hide nothing.
+    const hidden = await tool((p) => {
+      const { board, Vector3 } = window.boardTest;
+      board.drawHit(p.x, p.y);
+      const at = board.raycaster.ray.at(40, new Vector3());
+      // A solid triangle (a wall's own opaque material) across the ray, just in front of the camera.
+      const proto = board.walls.paintables[0];
+      const geometry = new proto.geometry.constructor();
+      const Attribute = proto.geometry.attributes.position.constructor;
+      geometry.setAttribute('position', new Attribute(new Float32Array([at.x - 50, at.y - 50, at.z, at.x + 50, at.y - 50, at.z, at.x, at.y + 60, at.z, at.x, at.y - 50, at.z - 50, at.x, at.y - 50, at.z + 50, at.x, at.y + 60, at.z]), 3));
+      const solid = new proto.constructor(geometry, proto.material);
+      board.scene.add(solid);
+      solid.updateMatrixWorld(true);
+      const covered = board.drawHit(p.x, p.y);
+      solid.material = solid.material.clone(); solid.material.transparent = true;
+      const seeThrough = board.drawHit(p.x, p.y);
+      board.scene.remove(solid);
+      const clear = board.drawHit(p.x, p.y);
+      return { covered, seeThrough: !!seeThrough, clear: !!clear };
+    }, wallSpot.p);
+    check('draw tool: where something solid stands in front, the pen paints nothing; something see-through hides nothing', hidden.covered === null && hidden.seeThrough && hidden.clear, JSON.stringify(hidden));
     // A stroke from the ground up the wall: the ground's piece ends at the wall's foot, the wall's begins there, no gap.
     const before = new Set((await drawings()).map((d) => d.id));
     const { normal } = wallSpot.hit;
@@ -10582,6 +10603,34 @@ feature('draw tool', async ({ page, shot }) => {
     const icon = await tool(() => { const piece = window.boardTest.board.icons.find((one) => one.icon.wall); return piece ? { y: piece.object3d.position.y, rx: piece.object3d.rotation.x } : null; });
     check('draw tool: a stamp on a wall stands in it at the height pressed', !!stamp && stamp.tabletop?.heights.length === 1 && !!icon && icon.y > 5 && Math.abs(icon.rx) < 1e-6, JSON.stringify([stamp, icon]));
   }
+  // A raised shape like a roof: its south side a wall a square high, its top sloping up to the north. A stroke up the side
+  // and on up the roof: the side's piece ends on the edge where the roof meets it, never up past it into the roof.
+  await tool(() => window.boardTest.pinStore.getState().setDrawTool({ mode: 'pen', size: 'm' }));
+  await tool(() => { const { board, shapes } = window.boardTest; shapes.splice(0, shapes.length, { id: 'roof', outline: [{ x: 140, y: 560, h: 1 }, { x: 420, y: 560, h: 1 }, { x: 420, y: 380, h: 2.5 }, { x: 140, y: 380, h: 2.5 }], inner: [], sides: true }); board.drawShapes(); board.wake(true); });
+  await wait(300);
+  const roofPlan = await tool(() => {
+    const { board, project } = window.boardTest;
+    const side = project(280, 561, 25);
+    const hit = board.drawHit(side.x, side.y);
+    let top = null;
+    for (let up = 4; up < 300 && !top; up += 4) { const above = board.drawHit(side.x, side.y - up); if (above && above.floor && above.at.h > 75) top = { x: side.x, y: side.y - up }; }
+    return { side, hit, top };
+  });
+  if (roofPlan.hit && !roofPlan.hit.floor && roofPlan.top) {
+    const before = new Set((await drawings()).map((d) => d.id));
+    const path = [];
+    for (let t = 0; t <= 1.0001; t += 0.1) path.push({ x: roofPlan.side.x, y: roofPlan.side.y + (roofPlan.top.y - 30 - roofPlan.side.y) * t });
+    await drag(path);
+    const made = (await drawings()).filter((d) => !before.has(d.id));
+    const onSide = made.find((d) => d.tabletop);
+    const onRoof = made.find((d) => !d.tabletop);
+    check('draw tool: a stroke up a raised shape\'s side and onto its roof meets the roof at the edge, not past it', !!onSide && !!onRoof && Math.max(...onSide.tabletop.heights) <= 71 && Math.max(...onSide.tabletop.heights) > 60,
+      JSON.stringify([made.map((d) => [d.points.map((p) => [Math.round(p.x), Math.round(p.y)]), d.tabletop?.heights.map(Math.round)])]));
+    await shot('draw-roof');
+  } else {
+    check('draw tool: the roof stands where the test looks for it', false, JSON.stringify(roofPlan));
+  }
+  await tool(() => { const { board, shapes } = window.boardTest; shapes.splice(0, shapes.length); board.drawShapes(); });
   // On a scene with levels the drawing is on the level the board shows.
   await tool(() => { const { pinStore, pinLevel } = window.boardTest; pinStore.setState({ levels: [{ id: 'ground' }, { id: 'upper' }], viewedLevel: 'ground' }); pinLevel.board = 'upper'; window.boardTest.drawTool.refresh(); pinStore.getState().setDrawTool({ mode: 'pen' }); });
   await wait(100);
