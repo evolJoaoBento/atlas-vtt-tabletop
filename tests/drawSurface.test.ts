@@ -95,3 +95,17 @@ test("a line's dashes and arrowheads are Atlas's: a dashed line has gaps, an arr
   for (let i = 2; i < arrowed.length; i += 3) widest = Math.max(widest, Math.abs(arrowed[i]!));
   assert.ok(widest > 4, 'the head is wider than the line');
 });
+
+test("a stroke along the foot of a raised edge lies on its own ground: its width does not climb what is beside it", () => {
+  // Raised (100) for y < 0, the ground (0) beyond; the stroke runs along y = 1, its band reaching back over y = 0.
+  const ink = { points: [{ x: 0, y: 1 }, { x: 60, y: 1 }], width: 8, closed: false, fill: null, holes: [], dash: null, ends: null, wall: null } as const;
+  const laid = inkTriangles3d(ink, { height: (_x, y) => (y < 0 ? 100 : 0), step: 2, lift: 0.5 });
+  let top = -Infinity;
+  for (let i = 1; i < laid.line.length; i += 3) top = Math.max(top, laid.line[i]!);
+  assert.equal(top, 0.5);
+  // Across the edge it climbs it, as a spray goes on up what it meets.
+  const across = inkTriangles3d({ ...ink, points: [{ x: 0, y: 20 }, { x: 0, y: -20 }] }, { height: (_x, y) => (y < 0 ? 100 : 0), step: 2, lift: 0.5 });
+  let high = -Infinity;
+  for (let i = 1; i < across.line.length; i += 3) high = Math.max(high, across.line[i]!);
+  assert.equal(high, 100.5);
+});
