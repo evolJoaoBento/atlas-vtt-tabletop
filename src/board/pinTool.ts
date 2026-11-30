@@ -25,6 +25,7 @@ import { squareCellCentre, squareGridOf } from '../atlasPort/app/grid/squareLatt
 import { toolSwitch } from '../atlasPort/app/types/toolSwitches';
 import { runHistoryTransaction } from '../atlasPort/app/stores/history';
 import type { MenuEntry } from './atlasMenu';
+import { rowOf } from './atlasMenuRows';
 import type { BoardPinTool, PinCell, PinCellSwitch, PinToolBoard } from './pinPlacing';
 
 /** One of Atlas's menu rows (its `ContextMenuEntry`), as the pin menu's actions carry them. */
@@ -240,10 +241,10 @@ export class AtlasPinTool implements BoardPinTool {
     const pin = this.pin(id);
     if (!pin) return [];
     return pinActions(this.view as never, pin as never, at).flatMap((action): MenuEntry[] => {
-      if (action.kind === 'row') return menuEntryOf(action.row);
+      if (action.kind === 'row') return rowOf(action.row);
       if (action.kind === 'choices') {
         const choices = action.choices;
-        return [{ type: 'submenu', label: action.label, icon: action.icon ?? '', children: () => (typeof choices === 'function' ? choices() : choices).flatMap(menuEntryOf) }];
+        return [{ type: 'submenu', label: action.label, icon: action.icon ?? '', children: () => (typeof choices === 'function' ? choices() : choices).flatMap(rowOf) }];
       }
       return [{
         type: 'item', label: action.label, ...(action.icon && { icon: action.icon }), ...(action.checked !== undefined && { checked: action.checked }),
@@ -265,16 +266,4 @@ export class AtlasPinTool implements BoardPinTool {
     this.bus.removeAllListeners();
     this.listeners.clear();
   }
-}
-
-/** One of Atlas's menu rows (`ContextMenuEntry`) as the board's. */
-function menuEntryOf(entry: ContextMenuEntry): MenuEntry[] {
-  const row = entry as unknown as { type?: string; label?: string; icon?: string; onClick?: () => void; checked?: boolean; disabled?: boolean; destructive?: boolean; children?: ContextMenuEntry[] | (() => ContextMenuEntry[]) };
-  if (row.type === 'separator') return [{ type: 'separator' }];
-  if (row.type === 'submenu' && row.children) {
-    const children = row.children;
-    return [{ type: 'submenu', label: row.label ?? '', icon: row.icon ?? '', children: () => (typeof children === 'function' ? children() : children).flatMap(menuEntryOf) }];
-  }
-  if (!row.label || !row.onClick) return [];
-  return [{ type: 'item', label: row.label, onClick: row.onClick, ...(row.icon && { icon: row.icon }), ...(row.checked !== undefined && { checked: row.checked }), ...(row.disabled && { disabled: true }), ...(row.destructive && { destructive: true }) }];
 }

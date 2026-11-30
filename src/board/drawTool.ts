@@ -181,6 +181,8 @@ export class BoardDrawTool {
         return () => { this.listeners.delete(listener); stop?.(); };
       },
     } as StoreApi<AtlasDrawState>;
+    // Atlas's undo history is the real store's.
+    Object.defineProperty(this.view, 'temporal', { get: () => (deps.store() as { temporal?: unknown } | null)?.temporal });
     this.forget = () => { shown = null; };
   }
 

@@ -18,6 +18,7 @@ import { levelObjects } from '../atlasPort/app/levels/levelObjects';
 import { hasLevels } from '../atlasPort/app/levels/sceneLevels';
 import { beginHistoryTransaction, endHistoryTransaction } from '../atlasPort/app/stores/history';
 import type { MenuEntry } from './atlasMenu';
+import { menuOf } from './atlasMenuRows';
 import { frameOfExtra, readDrawExtra, toFrame, type Point, type Point3, type WallFrame } from './drawSurface';
 import type { AtlasDrawState } from './drawTool';
 
@@ -27,8 +28,8 @@ type Listener = (state: AtlasDrawState, previous: AtlasDrawState) => void;
 
 /** What the selection asks of the board. */
 export interface DrawSelectionBoard {
-  /** The drawing under the pointer (a stroke, a shape or a stamp), by id; null over none. */
-  inkAt(clientX: number, clientY: number): string | null;
+  /** The drawing under the pointer (a stroke, a shape or a stamp) and the height there; null over none, or one hidden. */
+  inkAt(clientX: number, clientY: number): { id: string; h: number } | null;
   /** Shows these drawings as selected (none: shows none). */
   showInkSelection(ids: readonly string[]): void;
   /** Where the pointer's ray meets the level plane `h` above the floor. */
@@ -89,6 +90,8 @@ export class BoardDrawSelection {
         return () => { this.listeners.delete(listener); };
       },
     } as unknown as StoreApi<AtlasDrawState>;
+    // Atlas's undo history is the real store's: a pick of several writes is one step there.
+    Object.defineProperty(this.view, 'temporal', { get: () => (deps.store() as { temporal?: unknown } | null)?.temporal });
     this.forget = () => { shown = null; };
   }
 
@@ -179,11 +182,13 @@ export class BoardDrawSelection {
    * A drag of drawing `id` begins at the pointer (it is selected first where it was not): the selection moves over what
    * that drawing lies on, the ground (or a wall's top) or its face.
    */
-  beginDrag(id: string, clientX: number, clientY: number): boolean {
+  beginDrag(id: string, clientX: number, clientY: number, pressedAt: number | null = null): boolean {
     if (!this.selected.includes(id)) this.set([id]);
     const board = this.deps.board();
     const record = this.record(id);
     if (!board || !record) return false;
+    // Locked drawings stay: a drag over them is the camera's.
+    if (this.annotations().every((annotation) => isLocked(annotation as never))) return false;
     const extra = readDrawExtra(record);
     const frame = extra && !extra.top ? frameOfExtra(record.points, extra) : null;
     let plane: DragPlane | null = null;
@@ -191,7 +196,8 @@ export class BoardDrawSelection {
       const at = board.faceHit(clientX, clientY, frame);
       if (at) plane = { kind: 'face', frame, last: toFrame(frame, at) };
     } else {
-      const h = extra?.top ? extra.heights[0] ?? 0 : 0;
+      // Over the level the drawing was pressed at (a raised shape's top, a wall's top), so it stays under the pointer.
+      const h = pressedAt ?? (extra?.top ? extra.heights[0] ?? 0 : 0);
       const at = board.levelHit(clientX, clientY, h);
       if (at) plane = { kind: 'level', h, last: at };
     }
@@ -287,38 +293,4 @@ export class BoardDrawSelection {
     this.stopWatching = null;
     this.listeners.clear();
   }
-}
-
-/** One of Atlas's menu rows (`ContextMenuEntry`) as the board's. */
-function rowOf(entry: unknown): MenuEntry[] {
-  const row = entry as { type?: string; label?: string; icon?: string; onClick?: () => void; checked?: boolean; disabled?: boolean; destructive?: boolean; children?: unknown[] | (() => unknown[]); leading?: { props?: { style?: { backgroundColor?: string } } }; render?: () => { props?: { className?: string } } };
-  if (row.type === 'custom') return row.render?.()?.props?.className === 'atlas-ctx-separator' ? [{ type: 'separator' }] : [];
-  if (row.type === 'submenu' && row.children) {
-    const children = row.children;
-    return [{ type: 'submenu', label: row.label ?? '', icon: row.icon ?? '', children: () => (typeof children === 'function' ? children() : children).flatMap(rowOf) }];
-  }
-  if (!row.label || !row.onClick) return [];
-  // A colour swatch's dot (Atlas draws it as the row's leading mark).
-  const swatch = row.leading?.props?.style?.backgroundColor;
-  return [{
-    type: 'item', label: row.label, onClick: row.onClick,
-    ...(row.icon && { icon: row.icon }), ...(row.checked !== undefined && { checked: row.checked }), ...(row.disabled && { disabled: true }), ...(row.destructive && { destructive: true }),
-    ...(swatch && { leading: (doc: Document) => { const dot = doc.createElement('span'); dot.className = 'atlas-tool-bar__dot'; dot.style.backgroundColor = swatch; return dot; } }),
-  }];
-}
-
-/** Atlas's selection actions as the board's menu rows. */
-export function menuOf(actions: readonly SelectionAction[]): MenuEntry[] {
-  return actions.flatMap((action): MenuEntry[] => {
-    if (action.kind === 'row') return rowOf(action.row);
-    if (action.kind === 'choices') {
-      const choices = (action as { choices: unknown[] | (() => unknown[]) }).choices;
-      return [{ type: 'submenu', label: action.label, icon: action.icon ?? '', children: () => (typeof choices === 'function' ? choices() : choices).flatMap(rowOf) }];
-    }
-    return [{
-      type: 'item', label: action.label, ...(action.icon && { icon: action.icon }), ...(action.checked !== undefined && { checked: action.checked }),
-      ...(!action.enabled && { disabled: true }), ...(action.destructive && { destructive: true }),
-      onClick: () => { void action.run(); },
-    }];
-  });
 }

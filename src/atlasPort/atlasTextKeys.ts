@@ -4,6 +4,8 @@ import type { ATLAS_FOG_TEXT_KEYS } from './atlasTextFog';
  * language Atlas speaks, into `atlasTextData.ts`. Add a key here, then run the sync.
  */
 export const ATLAS_TEXT_KEYS = [
+  // The More button of the board's bar under selected drawings (`src/board/drawSelectionBar.tsx`).
+  'selection.more',
   'toolbarEdit.assets.label',
   'toolbarEdit.assets.description',
   'toolbarEdit.palette.label',

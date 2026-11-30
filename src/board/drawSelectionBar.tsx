@@ -1,75 +1,57 @@
 /**
- * The bar of the drawings selected on the 3D board (`drawSelection.ts`): Atlas's buttons for them (`primaryActions` of
- * Atlas's actions for drawings, the same list its menu is drawn from), and More with the rest, in Atlas's own bar and
- * buttons (`ToolButton`). It stands under the selection on the screen (the board places it); a button that opens
- * choices, and More, open them in the board's Atlas menu at the bar.
+ * The bar of the drawings selected on the 3D board (`drawSelection.ts`): Atlas's own bar under a selection (its tools,
+ * `DrawModeTool`, over a view of Atlas's store whose selection is the board's), and More with the rest of Atlas's menu of
+ * drawings in the board's Atlas menu. It stands under the selection on the screen (the board places it).
  */
 import '../atlasPort/installHost';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { setIcon, type App } from 'obsidian';
+import type { App } from 'obsidian';
 import { Ellipsis } from 'lucide-react';
 import { ToolButton } from '../atlasPort/app/packages/components/primitives/ToolButton';
 import { TooltipProvider } from '../atlasPort/app/packages/components/primitives/tooltip';
 import { AtlasUIContext } from '../atlasPort/shims/atlasUI';
-import { choicesOf } from '../atlasPort/app/selection/selectionActions';
+import { ViewStoreProvider } from '../atlasPort/shims/viewStore';
+import { t } from '../atlasPort/shims/i18n';
+import { DrawModeTool } from '../atlasPort/app/packages/components/toolbar/DrawModeTools';
+import { selectionBarTools } from '../atlasPort/app/packages/components/toolbar/selectionBarTools';
+import { GroupBreak } from '../atlasPort/app/packages/components/toolbar/ToolOptionsBar';
+import { BarSideProvider } from '../atlasPort/app/packages/components/toolbar/barSide';
+import { useDrawStyle } from '../atlasPort/app/packages/components/toolbar/useDrawStyle';
 import type { MenuEntry } from './atlasMenu';
-import { menuOf, type BoardDrawSelection } from './drawSelection';
-
-type Glyph = React.ComponentType<{ className?: string }>;
-const glyphs = new Map<string, Glyph>();
-
-/** An Obsidian icon as a button's icon, the same component for the same icon. */
-function glyphOf(name: string): Glyph {
-  let glyph = glyphs.get(name);
-  if (!glyph) {
-    glyph = function ActionGlyph(): React.ReactElement {
-      const ref = useRef<HTMLSpanElement>(null);
-      useEffect(() => {
-        if (!ref.current) return;
-        ref.current.replaceChildren();
-        setIcon(ref.current, name);
-      }, []);
-      return <span ref={ref} className="atlas-selection-actions__glyph" />;
-    };
-    glyphs.set(name, glyph);
-  }
-  return glyph;
-}
+import type { BoardDrawSelection } from './drawSelection';
 
 interface BarProps {
   selection: BoardDrawSelection;
   openMenu: (entries: () => MenuEntry[], at: { x: number; y: number }) => void;
 }
 
+/**
+ * Atlas's bar under a selection (its `SelectionBar`): the tools every selected drawing has (colour, size, a line's dash
+ * and arrowheads, a shape's fill, see-through ink), their order, who sees them, where they lie, their lock and Delete,
+ * each Atlas's own (`DrawModeTool`, changing what is selected alone); then More, with the rest of Atlas's menu of them.
+ */
 function Bar({ selection, openMenu }: BarProps): React.ReactElement | null {
-  const [, setVersion] = useState(0);
-  useEffect(() => selection.view.subscribe(() => setVersion((v) => v + 1)), [selection]);
+  const access = useDrawStyle();
   const ref = useRef<HTMLDivElement>(null);
-  const primaries = selection.primary();
-  if (selection.ids.length === 0 || primaries.length === 0) return null;
+  const tools = selectionBarTools(access.selected as never);
+  if (selection.ids.length === 0 || tools.length === 0) return null;
   const at = (): { x: number; y: number } => {
     const rect = ref.current?.getBoundingClientRect();
-    return rect ? { x: rect.left, y: rect.bottom + 4 } : { x: 0, y: 0 };
+    return rect ? { x: rect.right, y: rect.bottom + 4 } : { x: 0, y: 0 };
   };
   return (
-    <div ref={ref} role="toolbar" aria-label="Selection" className="atlas-tool-bar atlas-selection-actions">
-      {primaries.map((action) => (
-        <ToolButton
-          key={action.id}
-          icon={glyphOf(action.icon ?? '')}
-          label={action.label}
-          isActive={false}
-          disabled={!action.enabled}
-          tooltipSide="bottom"
-          {...(action.destructive && { className: 'atlas-selection-actions__destructive' })}
-          onClick={() => {
-            if (action.kind === 'choices') openMenu(() => menuOf([{ ...action, choices: choicesOf(action) }]).flatMap((entry) => (entry.type === 'submenu' ? entry.children() : [entry])), at());
-            else void action.run();
-          }}
-        />
-      ))}
-      <ToolButton icon={Ellipsis} label="More" isActive={false} tooltipSide="bottom" onClick={() => openMenu(() => selection.menu(), at())} />
+    <div ref={ref} role="toolbar" aria-label={t('draw.selectionBar')} className="atlas-tool-bar atlas-selection-bar">
+      <BarSideProvider value="bottom">
+        {tools.map((group, index) => (
+          <React.Fragment key={group.join(' ')}>
+            {index > 0 && <GroupBreak />}
+            {group.map((id) => <DrawModeTool key={id} id={id} access={access} locked={null} selectionOnly />)}
+          </React.Fragment>
+        ))}
+        <GroupBreak />
+        <ToolButton icon={Ellipsis} label={t('selection.more')} isActive={false} tooltipSide="bottom" onClick={() => openMenu(() => selection.menu(), at())} />
+      </BarSideProvider>
     </div>
   );
 }
@@ -89,9 +71,11 @@ export class BoardDrawSelectionBar {
     this.root = createRoot(this.el);
     this.root.render(
       <AtlasUIContext.Provider value={{ app, view: null as never, pixiApp: null, renderer: null }}>
-        <TooltipProvider delayDuration={300}>
-          <Bar selection={selection} openMenu={openMenu} />
-        </TooltipProvider>
+        <ViewStoreProvider store={selection.view as never}>
+          <TooltipProvider delayDuration={300}>
+            <Bar selection={selection} openMenu={openMenu} />
+          </TooltipProvider>
+        </ViewStoreProvider>
       </AtlasUIContext.Provider>,
     );
   }

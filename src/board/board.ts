@@ -669,7 +669,7 @@ type Press =
   }
   | {
     /** A drawing pressed with the Move tool: a click selects it (Shift: adds it or takes it out), a drag moves the selection. */
-    kind: 'ink'; id: string; x: number; y: number; moved: boolean; toggle: boolean;
+    kind: 'ink'; id: string; h: number; x: number; y: number; moved: boolean; toggle: boolean;
   }
   | {
     kind: 'token'; id: string; x: number; y: number; moved: boolean; grab: { dx: number; dy: number };
@@ -4520,6 +4520,8 @@ export class Board {
       }
       if (id && entry && at) {
         const toggle = event.shiftKey && !event.altKey;
+        // A token pressed without Shift: the drawings selected let go.
+        if (!toggle) this.host.drawSelection?.clear();
         const members = !toggle && this.group.size >= 2 && this.group.has(id) ? this.groupMembers() : undefined;
         this.press = {
           kind: 'token', id, x, y, moved: false, grab: { dx: entry.at.x - at.x, dy: entry.at.y - at.y },
@@ -4541,7 +4543,7 @@ export class Board {
       // A drawing, as Atlas's Move tool selects one (the GM's; a pin over it keeps its own press).
       const ink = !id && event.button === 0 && this.selectsInk() && !this.pinAt(x, y) ? this.inkAt(x, y) : null;
       if (ink) {
-        this.press = { kind: 'ink', id: ink, x, y, moved: false, toggle: event.shiftKey };
+        this.press = { kind: 'ink', id: ink.id, h: ink.h, x, y, moved: false, toggle: event.shiftKey };
         return;
       }
     }
@@ -4551,7 +4553,7 @@ export class Board {
     const pin = event.button === 0 || (event.button === 2 && !token && !prop && this.host.pinMenu) ? this.pinAt(x, y) : null;
     // A right-click on a light's bulb opens its menu; a click opens a door; a right-click on any wall opens its menu.
     const light = event.button === 2 && !token && !prop && !pin ? this.lightAt(x, y) : null;
-    const ink = event.button === 2 && !token && !prop && !pin && !light && this.selectsInk() ? this.inkAt(x, y) : null;
+    const ink = event.button === 2 && !token && !prop && !pin && !light && this.selectsInk() ? this.inkAt(x, y)?.id ?? null : null;
     const door = event.button === 0 && !pin ? this.doorAt(x, y) : event.button === 2 && !token && !prop && !light && !pin && !ink ? this.wallAt(x, y) : null;
     const grab = event.button === 2 ? this.boardPoint(x, y) : null;
     // The pin tool's click on the ground (a token, a pin, a door or a light keep their own press, as in Atlas).
@@ -5120,8 +5122,12 @@ export class Board {
       if (!selection) return;
       if (!press.moved) {
         if (Math.hypot(event.clientX - press.x, event.clientY - press.y) < DRAG_PX) return;
-        press.moved = selection.beginDrag(press.id, press.x, press.y);
-        if (!press.moved) return;
+        press.moved = selection.beginDrag(press.id, press.x, press.y, press.h);
+        if (!press.moved) {
+          // Nothing to move (all of it locked): the drag is the camera's.
+          this.press = { kind: 'camera', button: 0, x: press.x, y: press.y, lastX: press.x, lastY: press.y, moved: false, token: null, prop: null, pin: null, door: null, light: null, grab: null };
+          return;
+        }
       }
       selection.dragTo(event.clientX, event.clientY);
       return;
@@ -5290,7 +5296,11 @@ export class Board {
     if (press?.kind === 'pin') { this.dropPin(press, event.clientX, event.clientY); return; }
     if (press?.kind === 'ink') {
       if (press.moved) this.host.drawSelection?.endDrag();
-      else this.host.drawSelection?.click(press.id, press.toggle);
+      else {
+        // A plain click selects the drawing alone: the tokens let go (Shift keeps both).
+        if (!press.toggle) { this.clearGroup(); this.select(null); }
+        this.host.drawSelection?.click(press.id, press.toggle);
+      }
       return;
     }
     // A handle let go: the table's new place is saved.
@@ -5714,7 +5724,7 @@ export class Board {
   }
 
   /** The drawing under the pointer, by id; a few pixels round it too, since a line is thin. */
-  inkAt(clientX: number, clientY: number): string | null {
+  inkAt(clientX: number, clientY: number): { id: string; h: number } | null {
     const targets: THREE.Object3D[] = [];
     const ids = new Map<THREE.Object3D, string>();
     for (const piece of this.inks) if (piece.object3d.visible) { targets.push(piece.object3d); ids.set(piece.object3d, piece.ink.id); }
@@ -5728,7 +5738,8 @@ export class Board {
       this.ray(clientX + dx, clientY + dy);
       const hit = this.raycaster.intersectObjects(targets, true)[0];
       const id = hit ? idOf(hit.object) : null;
-      if (id) return id;
+      // Behind a wall, under a roof, under another level: not there to be pressed.
+      if (id && hit && !this.paintHidden(clientX + dx, clientY + dy, hit.distance)) return { id, h: hit.point.y };
     }
     return null;
   }

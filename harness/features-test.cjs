@@ -10726,10 +10726,50 @@ feature('draw selection', async ({ page, shot }) => {
   await page.keyboard.press('Escape');
   await wait(150);
   check('draw selection: a right-click on a drawing opens Atlas\'s menu of drawings', rows.length >= 4 && rows.some((row) => /delete/i.test(row)) && rows.some((row) => /colou?r/i.test(row)), JSON.stringify(rows));
+  // Atlas's bar under it: its tools for the selection (colour, size, order, who sees it, lock, delete) and More.
+  const barTools = await tool(() => [...document.querySelectorAll('.atlas-tabletop-draw-selection button')].map((b) => b.getAttribute('aria-label') ?? b.textContent.trim()));
+  check('draw selection: the bar under it has Atlas\'s tools for drawings, then More', barTools.length >= 6 && barTools.some((label) => /colou?r/i.test(label)) && barTools.some((label) => /delete/i.test(label)) && barTools.some((label) => /more/i.test(label)), JSON.stringify(barTools));
+  // A colour picked from Atlas's menu changes the drawing; Duplicate makes a copy.
+  const picked2 = await tool(() => {
+    const { drawSelection, pinStore } = window.boardTest;
+    // Atlas's Duplicate (the stand-in store has no copy of its own): the ids it is handed.
+    pinStore.setState({ duplicateMapObjects: (ids) => { window.__duplicated = [...ids]; return []; } });
+    const rows = drawSelection.menu();
+    const colour = rows.find((row) => row.type === 'submenu' && /colou?r/i.test(row.label));
+    const swatch = colour?.children().find((row) => row.type === 'item' && !row.checked);
+    swatch?.onClick();
+    const duplicate = rows.find((row) => row.type === 'item' && /duplicate/i.test(row.label));
+    duplicate?.onClick();
+    const all = Object.values(pinStore.getState().objects.drawings);
+    return { colours: all.map((d) => d.color), duplicated: window.__duplicated ?? null, id: all[0]?.id, swatch: swatch?.label ?? null };
+  });
+  check('draw selection: a colour picked from Atlas\'s menu colours the drawing, and Duplicate copies it', picked2.swatch !== null && picked2.colours[0] !== '#ffffff' && JSON.stringify(picked2.duplicated) === JSON.stringify([picked2.id]), JSON.stringify(picked2));
+  await tool(() => { const { pinStore, drawSelection } = window.boardTest; drawSelection.clear(); const drawings = { ...pinStore.getState().objects.drawings }; const ids = Object.keys(drawings); if (ids.length > 1) delete drawings[ids[1]]; pinStore.setState({ objects: { ...pinStore.getState().objects, drawings } }); });
+  // A plain click on the drawing lets a selected token go, so Delete takes the drawing alone.
+  const tokenKept = await tool(() => { const { board } = window.boardTest; const id = [...board.tokens.keys()][0]; board.select(id); return { id, before: board.tokens.size }; });
+  await click(there);
+  const exclusive = await tool(() => ({ tokens: window.boardTest.board.selectedTokenIds(), ids: [...window.boardTest.drawSelection.ids] }));
+  check('draw selection: a click on a drawing lets the selected token go (Delete then takes the drawing alone)', exclusive.tokens.length === 0 && exclusive.ids.length === 1, JSON.stringify([tokenKept, exclusive]));
   // Delete removes it.
   await click(there);
   const gone = await tool(() => { const removed = window.boardTest.board.deleteSelection(); return { removed, left: Object.keys(window.boardTest.pinStore.getState().objects.drawings).length, ids: window.boardTest.drawSelection.ids.length }; });
   check('draw selection: Delete removes the selected drawing', gone.removed && gone.left === 0 && gone.ids === 0, JSON.stringify(gone));
+  // On a raised top: a drawing dragged there stays under the pointer (it moves over the top's height, not the floor's).
+  await tool(() => { const { board, shapes, pinStore } = window.boardTest; pinStore.setState({ objects: { ...pinStore.getState().objects, drawings: {} } }); shapes.splice(0, shapes.length, { id: 'block', outline: [{ x: 140, y: 380, h: 2 }, { x: 420, y: 380, h: 2 }, { x: 420, y: 560, h: 2 }, { x: 140, y: 560, h: 2 }], inner: [], sides: true }); board.drawShapes(); board.setDrawTool(true); board.wake(true); });
+  await wait(400);
+  const lift = await tool(() => window.boardTest.board.map.grid.size * 2);
+  await drag([await at(240, 470, lift), await at(280, 470, lift), await at(320, 470, lift)]);
+  await tool(() => window.boardTest.board.setDrawTool(false));
+  const [onTop] = await drawings();
+  const grab = await at(280, 470, lift);
+  await click(grab);
+  const to = { x: grab.x + 60, y: grab.y };
+  await drag([grab, { x: grab.x + 30, y: grab.y }, to]);
+  const movedTop = (await drawings())[0];
+  const expected = await tool(([a, b, h]) => { const { board } = window.boardTest; const p = board.levelHit(a.x, a.y, h); const q = board.levelHit(b.x, b.y, h); return p && q ? { x: q.x - p.x, y: q.y - p.y } : null; }, [grab, to, lift]);
+  const moved2 = movedTop && onTop ? { x: movedTop.points[0].x - onTop.points[0].x, y: movedTop.points[0].y - onTop.points[0].y } : null;
+  check('draw selection: a drawing on a raised top dragged there stays under the pointer', !!expected && !!moved2 && Math.hypot(moved2.x - expected.x, moved2.y - expected.y) < 4 && Math.hypot(expected.x, expected.y) > 20, JSON.stringify([moved2, expected]));
+  await tool(() => { const { board, shapes, pinStore, drawSelection } = window.boardTest; drawSelection.clear(); shapes.splice(0, shapes.length); board.drawShapes(); pinStore.setState({ objects: { ...pinStore.getState().objects, drawings: {} } }); });
   // A stroke on a wall, selected and dragged up it: its heights go up, its points stay on the wall.
   const wallSpot = await tool(() => {
     const { board, project } = window.boardTest;
