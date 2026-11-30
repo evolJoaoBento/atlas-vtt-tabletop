@@ -45,6 +45,7 @@ import { IconPiece, InkPiece, PIN_LIFT, PinPiece, PropPiece, TextPiece, TokenPie
 import type { BoardPinTool, PinCell, PinPreview } from './pinPlacing';
 import { facesUp, type BoardDrawTool, type DrawHit, type DrawToolBoard } from './drawTool';
 import type { Point3, WallFrame } from './drawSurface';
+import { PaintDepth } from './paintDepth';
 import { disposePinCell, pinCellMesh } from './pinCellMesh';
 import { numberCells, type CellNumbers } from './cellNumbers';
 import { stripGeometry } from './surface';
@@ -845,6 +846,10 @@ export class Board {
   /** The drawing under way, and the eraser's ring, as the Draw tool shows them. */
   private drawLive: InkPiece[] = [];
   private eraserRing: THREE.Mesh | null = null;
+  /** What the pen can see: the picture of how far the solid things are (`paintDepth.ts`), made when first asked. */
+  private paintDepth: PaintDepth | null = null;
+  /** How many times a map was laid on the board: what stands may have changed since. */
+  private mapsLaid = 0;
   /** The pin the tool would place, standing under the pointer; its look, so it is drawn again only when that changes. */
   private pinPreview: { piece: PinPiece; key: string } | null = null;
   /** The cell the pin tool would put its pin in, lit up on the ground (Atlas's `hex-link-preview`). */
@@ -1305,6 +1310,7 @@ export class Board {
     if (this.map && map.path !== this.map.path) { this.setPinTool(false); this.setDrawTool(false); }
     // The Draw tool's bars read the level shown, which may be another now.
     this.host.drawTool?.refresh();
+    this.mapsLaid += 1;
     this.showCell(null);
     const first = this.map === null;
     const sameImage = this.map?.background === map.background;
@@ -5591,11 +5597,11 @@ export class Board {
     const hit = this.raycaster.intersectObjects(targets, true).find((candidate) => candidate.face && candidate.object.visible && (candidate.object as THREE.Mesh).isMesh && candidate.object.userData.gmOnly !== true);
     if (!hit || !hit.face) {
       const ground = this.raycaster.ray.intersectPlane(this.plane, new THREE.Vector3());
-      if (!ground || this.paintHidden(this.raycaster.ray.origin.distanceTo(ground))) return null;
+      if (!ground || this.paintHidden(clientX, clientY, this.raycaster.ray.origin.distanceTo(ground))) return null;
       return { at: { x: ground.x, y: ground.z, h: 0 }, floor: true, normal: null };
     }
     // Something drawn in front of it that takes no paint (another level's floor, a prop, a token): the pen paints nothing here.
-    if (this.paintHidden(hit.distance)) return null;
+    if (this.paintHidden(clientX, clientY, hit.distance)) return null;
     const normal = hit.face.normal.clone().applyMatrix3(new THREE.Matrix3().getNormalMatrix(hit.object.matrixWorld)).normalize();
     // The side the pointer sees (a face drawn from both sides).
     if (normal.dot(this.raycaster.ray.direction) > 0) normal.negate();
@@ -5604,24 +5610,21 @@ export class Board {
   }
 
   /**
-   * Whether something solid is drawn in front of the place `distance` along the pointer's ray: an opaque mesh that shows
-   * (another level's floor or roof, a prop, a token's figure). Ink, water, fog and the tool's marks are see-through and
-   * never hide what is under them. The ray is the one `ray` set last.
+   * Whether something solid is drawn in front of the place `distance` along the pointer's ray at (`clientX`, `clientY`):
+   * an opaque mesh that shows (another level's floor or roof, a prop, a token's figure), read from the picture of how
+   * far the solid things are (`paintDepth.ts`). Ink, water, fog and the tool's marks never hide what is under them.
    */
-  private paintHidden(distance: number): boolean {
-    const shows = (object: THREE.Object3D): boolean => {
-      for (let node: THREE.Object3D | null = object; node; node = node.parent) if (!node.visible) return false;
-      return true;
-    };
-    for (const hit of this.raycaster.intersectObjects(this.scene.children, true)) {
-      if (hit.distance >= distance - 1) return false;
-      const mesh = hit.object as THREE.Mesh;
-      if (!mesh.isMesh || mesh.userData.gmOnly === true) continue;
-      const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-      if (materials.every((material) => !material || material.transparent || material.depthWrite === false || !material.visible)) continue;
-      if (shows(mesh)) return true;
+  private paintHidden(clientX: number, clientY: number, distance: number): boolean {
+    const rect = this.canvas.getBoundingClientRect();
+    if (!(rect.width > 0 && rect.height > 0)) return false;
+    this.paintDepth ??= new PaintDepth(this.renderer);
+    const shadows = this.renderer.shadowMap.autoUpdate;
+    this.renderer.shadowMap.autoUpdate = false;
+    try {
+      return this.paintDepth.hidden(this.scene, this.view, (clientX - rect.left) / rect.width, (clientY - rect.top) / rect.height, distance, `${this.mapsLaid}|${this.propsVersion}|${this.layerViews.size}`);
+    } finally {
+      this.renderer.shadowMap.autoUpdate = shadows;
     }
-    return false;
   }
 
   /** Where the pointer's ray meets the upright plane of `frame`. */
@@ -8944,6 +8947,7 @@ export class Board {
     for (const art of this.arts.values()) void art.then((texture) => texture?.dispose());
     this.tilt?.dispose();
     } finally {
+      this.paintDepth?.dispose();
       this.renderer.dispose();
       this.renderer.forceContextLoss();
       this.canvas.remove();

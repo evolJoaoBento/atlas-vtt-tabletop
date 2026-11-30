@@ -10538,10 +10538,13 @@ feature('draw tool', async ({ page, shot }) => {
       const solid = new proto.constructor(geometry, proto.material);
       board.scene.add(solid);
       solid.updateMatrixWorld(true);
+      board.paintDepth?.forget();
       const covered = board.drawHit(p.x, p.y);
       solid.material = solid.material.clone(); solid.material.transparent = true;
+      board.paintDepth?.forget();
       const seeThrough = board.drawHit(p.x, p.y);
       board.scene.remove(solid);
+      board.paintDepth?.forget();
       const clear = board.drawHit(p.x, p.y);
       return { covered, seeThrough: !!seeThrough, clear: !!clear };
     }, wallSpot.p);
