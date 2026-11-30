@@ -10507,11 +10507,11 @@ feature('draw tool', async ({ page, shot }) => {
   const after = await tool(() => ({ display: document.querySelector('.atlas-tabletop-screen-ink')?.style.display, ink: window.boardTest.board.inks[0]?.object3d.material.opacity }));
   check('draw tool: a stroke is drawn flat on the screen while it lasts, and only lands on the board when it is done', midway.shown && midway.written === 0 && midway.live === 0 && after.display === 'none', JSON.stringify([midway, after]));
   check('draw tool: let go, the screen ink fades into the drawing laid from it, with no moment of neither', landing.shown && landing.laid && landing.ink < 0.7 && after.ink === 1, JSON.stringify([landing, after]));
-  // The board's undo takes the stroke back, and redo brings it again.
-  await tool(() => window.boardTest.host.undo());
+  // The board's undo key takes the stroke back, and redo brings it again.
+  await page.keyboard.press('Control+z');
   await wait(200);
   const undone = await tool(() => ({ drawings: Object.keys(window.boardTest.pinStore.getState().objects.drawings).length, inks: window.boardTest.board.inks.length }));
-  await tool(() => window.boardTest.host.redo());
+  await page.keyboard.press('Control+Shift+z');
   await wait(200);
   const redone = await tool(() => ({ drawings: Object.keys(window.boardTest.pinStore.getState().objects.drawings).length, inks: window.boardTest.board.inks.length }));
   check('draw tool: undo takes a stroke back off the board, redo brings it again', undone.drawings === 0 && undone.inks === 0 && redone.drawings === 1 && redone.inks === 1, JSON.stringify([undone, redone]));
@@ -10738,14 +10738,15 @@ feature('draw selection', async ({ page, shot }) => {
   check('draw selection: a drag moves the selected drawing over the ground', !!moved && Math.abs(moved.points[0].x - stroke.points[0].x - 70) < 6 && Math.abs(moved.points[0].y - stroke.points[0].y) < 6, JSON.stringify([stroke.points[0], moved?.points[0]]));
   check('draw selection: while dragged the drawing follows the pointer on the board, its record written only when let go', Math.abs(during.x - 35) < 6 && Math.abs(during.written - stroke.points[0].x) < 0.01, JSON.stringify(during));
   const laidAt = await tool((id) => window.boardTest.board.inks.find((one) => one.ink.id === id)?.object3d.position.x, stroke.id);
-  // Undo puts it back where it was, in one step; redo moves it again.
-  await tool(() => window.boardTest.host.undo());
+  // Undo puts it back where it was, in one step; redo moves it again: Atlas's keys, with the focus on the selection's bar.
+  const barFocused = await tool(() => { const button = document.querySelector('.atlas-tabletop-draw-selection button'); button?.focus(); return document.activeElement === button && !!button; });
+  await page.keyboard.press('Control+z');
   await wait(200);
   const back = (await drawings()).find((d) => d.id === stroke.id);
-  await tool(() => window.boardTest.host.redo());
+  await page.keyboard.press('Control+y');
   await wait(200);
   const again = (await drawings()).find((d) => d.id === stroke.id);
-  check('draw selection: undo puts a moved drawing back in one step, redo moves it again; laid where it was let go', laidAt === 0 && Math.abs(back.points[0].x - stroke.points[0].x) < 0.01 && Math.abs(again.points[0].x - moved.points[0].x) < 0.01, JSON.stringify([laidAt, back.points[0], again.points[0]]));
+  check('draw selection: undo puts a moved drawing back in one step, redo moves it again (keys, focus on its bar); laid where it was let go', barFocused && laidAt === 0 && Math.abs(back.points[0].x - stroke.points[0].x) < 0.01 && Math.abs(again.points[0].x - moved.points[0].x) < 0.01, JSON.stringify([barFocused, laidAt, back.points[0], again.points[0]]));
   // A right-click opens Atlas's menu of drawings.
   const there = await at(520, 700);
   await page.mouse.click(there.x, there.y, { button: 'right' });

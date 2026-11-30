@@ -4248,8 +4248,13 @@ export class Board {
       if (target.closest('input, textarea, select, [contenteditable="true"], .atlas-tabletop-atlas-ui, .modal-container') !== null) return;
       // Atlas's Sound page over the board (SoundWindow) has the keys, also with the focus fallen to the page's body.
       if (this.container.querySelector('.atlas-tabletop-sound, .atlas-tabletop-sound-files') !== null) return;
-      if (event.ctrlKey || event.metaKey || event.altKey) return;
       const key = event.key.toLowerCase();
+      if (event.ctrlKey || event.metaKey || event.altKey) {
+        // Undo and redo still reach the board's history with the focus on its bars (a colour just picked under a
+        // selection, a tool's button): Atlas's own keys for them, as Atlas takes them wherever its focus is.
+        if ((key === 'z' || key === 'y') && !event.altKey && this.host.atlasKey?.(event, false) === true) { event.preventDefault(); event.stopPropagation(); }
+        return;
+      }
       // Escape first closes a menu of the toolbar that is open.
       if (key === 'escape' && this.toolbar.isOpen) return;
       if (key !== 'v' && key !== 'k' && key !== 'escape' && this.host.atlasKey?.(event, this.press?.kind === 'token') !== true) return;
