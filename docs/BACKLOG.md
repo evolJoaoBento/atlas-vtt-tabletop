@@ -12,7 +12,8 @@ opening Atlas's 2D map with the tool chosen).
     across surfaces, see-through ink, and selection with the Move tool, its menu and bar are done): Atlas's eraser on its 2D map cuts a
     wall's drawing into pieces whose heights no longer fit, which then lie on the ground on the board; Connect's 2D player page draws a
     wall's drawing as Atlas does, a line along the wall's foot; the selection has no handles to resize or turn a drawing, no Select
-    more, and no rubber-band box (Atlas's select tool); Text is item 23.
+    more, and no rubber-band box (Atlas's select tool); while a wall's drawing is dragged down its wall, the preview can sink below the
+    ground (the record written on release stops at the floor: `previewInkShift` in `board.ts` does not clamp); Text is item 23.
 2. **Walls tool** (W; Atlas 2D-only tool).
 3. **Soundboard** (`S` in Atlas 0.18; left off the board since Shift+S is Silence there).
 4. **Sound tool** (S; Atlas 2D-only tool).
