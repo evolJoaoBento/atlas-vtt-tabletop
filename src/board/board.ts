@@ -187,6 +187,9 @@ const PARKED_LAYERS = 12;
 /** How long the camera glides to another layer's floor, seconds (the layers fade over most of it). */
 const LAYER_GLIDE_SECONDS = 0.9;
 const DOUBLE_CLICK_MS = 400;
+/** How long a line just drawn fades from its screen ink into the drawings it became, and the longest its ink waits for them. */
+const INK_FADE_MS = 260;
+const LANDING_MS = 1500;
 /** How far past its ring a press still grabs a token the player may move, on a player's board (1.5: half as far again). */
 const GRAB_SLACK = 1.5;
 /** An instantaneous spell (Fireball) taken off fades out over this long, seconds. */
@@ -1908,6 +1911,54 @@ export class Board {
     this.hangDoorPaint();
   }
 
+  /**
+   * Lays the map's stamps, drawings and texts, each kept while nothing about it changed (a stamp loads its glyph, a
+   * text paints its letters: a rebuilt one would blink out).
+   */
+  private layAnnotations(map: BoardMap): void {
+    const iconGround = this.inkGround();
+    const iconKey = (icon: BoardMap['icons'][number]): string => `${iconGround.key}|${JSON.stringify(icon)}`;
+    const kept = new Map(this.icons.map((piece) => [iconKey(piece.icon), piece]));
+    this.icons = map.icons.map((icon) => {
+      const old = kept.get(iconKey(icon));
+      if (old) {
+        kept.delete(iconKey(icon));
+        return old;
+      }
+      const piece = new IconPiece(icon, () => this.wake(true), iconGround.height?.(icon.x, icon.y) ?? 0);
+      this.scene.add(piece.object3d);
+      return piece;
+    });
+    for (const piece of kept.values()) piece.dispose();
+
+    this.layInks(map);
+
+    // Text labels, kept like the icons when nothing about them changed: each one paints its letters.
+    const textKey = (text: BoardMap['texts'][number]): string => JSON.stringify(text);
+    const keptTexts = new Map(this.texts.map((piece) => [textKey(piece.label), piece]));
+    this.texts = map.texts.map((text) => {
+      const old = keptTexts.get(textKey(text));
+      if (old) {
+        keptTexts.delete(textKey(text));
+        return old;
+      }
+      const piece = new TextPiece(text);
+      this.scene.add(piece.object3d);
+      return piece;
+    });
+    for (const piece of keptTexts.values()) piece.dispose();
+  }
+
+  /** The map's drawings and texts changed (`map.inks`, `icons`, `texts` read anew): laid again, and the selection with them. */
+  annotationsChanged(): void {
+    const map = this.map;
+    if (!map) return;
+    this.layAnnotations(map);
+    this.placeInkSelection();
+    this.landScreenInk();
+    this.wake(true);
+  }
+
   /** The ground the drawings lie on: the raised shapes' surface (none: flat), cut a quarter cell fine; `key` changes with it. */
   private inkGround(): { height: ((x: number, y: number) => number) | null; step: number; key: string } {
     const shapes = this.drawnShapes;
@@ -2084,39 +2135,8 @@ export class Board {
       if (!now || now.current !== editing.value.current || now.max !== editing.value.max) editing.view.close();
     }
 
-    // Icons are kept across reloads when nothing about them changed: each one loads its glyph, so a rebuilt one
-    // would blink out.
-    const iconGround = this.inkGround();
-    const iconKey = (icon: BoardMap['icons'][number]): string => `${iconGround.key}|${JSON.stringify(icon)}`;
-    const kept = new Map(this.icons.map((piece) => [iconKey(piece.icon), piece]));
-    this.icons = map.icons.map((icon) => {
-      const old = kept.get(iconKey(icon));
-      if (old) {
-        kept.delete(iconKey(icon));
-        return old;
-      }
-      const piece = new IconPiece(icon, () => this.wake(true), iconGround.height?.(icon.x, icon.y) ?? 0);
-      this.scene.add(piece.object3d);
-      return piece;
-    });
-    for (const piece of kept.values()) piece.dispose();
-
-    this.layInks(map);
-
-    // Text labels, kept like the icons when nothing about them changed: each one paints its letters.
-    const textKey = (text: BoardMap['texts'][number]): string => JSON.stringify(text);
-    const keptTexts = new Map(this.texts.map((piece) => [textKey(piece.label), piece]));
-    this.texts = map.texts.map((text) => {
-      const old = keptTexts.get(textKey(text));
-      if (old) {
-        keptTexts.delete(textKey(text));
-        return old;
-      }
-      const piece = new TextPiece(text);
-      this.scene.add(piece.object3d);
-      return piece;
-    });
-    for (const piece of keptTexts.values()) piece.dispose();
+    this.layAnnotations(map);
+    this.landScreenInk();
 
     for (const pin of this.pins) pin.dispose();
     this.pins = map.pins.map((pin) => {
@@ -5850,8 +5870,88 @@ export class Board {
     return `${this.view.matrixWorld.elements.join(',')}|${this.view.projectionMatrix.elements.join(',')}|${rect.left},${rect.top},${rect.width},${rect.height}`;
   }
 
+  /** The drawings just drawn, whose screen ink stays until the board lays them; then it fades into them. */
+  private landing: { ids: readonly string[]; until: number } | null = null;
+  /** The screen ink fading out as the drawings laid from it fade in. */
+  private inkFade: { frame: number; done: () => void } | null = null;
+  /** Drawings shown moved ahead of the write (a drag of the selection): each moved object and where it lay. */
+  private readonly inkPreview = new Map<THREE.Object3D, THREE.Vector3>();
+
+  /**
+   * The drawing under way was thrown onto the board as these drawings: its screen ink stays where it is until the
+   * board lays them, and then fades out as they fade in, so the line never blinks out between the two.
+   */
+  holdScreenInk(ids: readonly string[]): void {
+    if (ids.length === 0) { this.showScreenInk(null); return; }
+    this.landing = { ids, until: performance.now() + LANDING_MS };
+    this.landScreenInk();
+  }
+
+  /** The drawings being waited for are laid (or waited for too long): the cross-fade from the screen ink to them begins. */
+  private landScreenInk(): void {
+    const landing = this.landing;
+    if (!landing || !this.screenInk) { this.landing = null; return; }
+    const objects = landing.ids.flatMap((id) => this.inkObjects(id));
+    if (objects.length === 0 && performance.now() < landing.until) {
+      // Laid after the next read of the map (no Atlas store to hear from): looked for again then, or let go.
+      const win = this.canvas.ownerDocument.defaultView;
+      win?.setTimeout(() => { if (this.landing === landing) { this.landing = null; this.showScreenInk(null); } }, Math.max(0, landing.until - performance.now()));
+      return;
+    }
+    this.landing = null;
+    const materials: { material: THREE.Material; opacity: number }[] = [];
+    for (const object of objects) object.traverse((node) => {
+      const material = (node as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+      for (const one of Array.isArray(material) ? material : material ? [material] : []) if (one.transparent) materials.push({ material: one, opacity: one.opacity });
+    });
+    const svg = this.screenInk;
+    const win = this.canvas.ownerDocument.defaultView;
+    const start = performance.now();
+    const set = (t: number): void => {
+      svg.style.opacity = String(1 - t);
+      for (const { material, opacity } of materials) material.opacity = opacity * t;
+      this.wake();
+    };
+    const done = (): void => {
+      if (this.inkFade?.frame !== undefined) win?.cancelAnimationFrame(this.inkFade.frame);
+      this.inkFade = null;
+      set(1);
+      svg.style.display = 'none';
+      svg.style.opacity = '1';
+    };
+    const step = (): void => {
+      const t = Math.min(1, (performance.now() - start) / INK_FADE_MS);
+      if (t >= 1 || !win) { done(); return; }
+      set(t * t * (3 - 2 * t));
+      this.inkFade = { frame: win.requestAnimationFrame(step), done };
+    };
+    this.inkFade?.done();
+    set(0);
+    if (!win) { done(); return; }
+    this.inkFade = { frame: win.requestAnimationFrame(step), done };
+  }
+
+  /** Shows drawings moved by these offsets (map pixels; `h` up) ahead of their write; null: where they lie. */
+  previewInkShift(offsets: Readonly<Record<string, Point3>> | null): void {
+    for (const [object, at] of this.inkPreview) object.position.copy(at);
+    this.inkPreview.clear();
+    for (const [id, by] of Object.entries(offsets ?? {})) {
+      for (const object of this.inkObjects(id)) {
+        // Paint hung on a door's leaf is placed by its matrix: it shows where it goes once written.
+        if (!object.matrixAutoUpdate) continue;
+        this.inkPreview.set(object, object.position.clone());
+        object.position.set(object.position.x + by.x, object.position.y + by.h, object.position.z + by.y);
+      }
+    }
+    this.placeInkSelection();
+    this.wake();
+  }
+
   /** The Draw tool's drawing under way, flat on the screen over the board, clipped to it (null: hidden). */
   showScreenInk(ink: ScreenInk | null): void {
+    // A new line, or none: what was landing or fading is done with.
+    this.landing = null;
+    this.inkFade?.done();
     if (!ink || ink.points.length === 0) {
       if (this.screenInk) this.screenInk.style.display = 'none';
       return;
@@ -6011,7 +6111,7 @@ export class Board {
     // A second finger or a cancelled pointer: a polygon keeps the corners it has (Atlas's `dropDrag`).
     if (press?.kind === 'fog') { this.fogTool?.dropPress(); return; }
     if (press?.kind === 'draw') { this.host.drawTool?.lose(); return; }
-    if (press?.kind === 'ink') { if (press.moved) this.host.drawSelection?.endDrag(); return; }
+    if (press?.kind === 'ink') { if (press.moved) this.host.drawSelection?.cancelDrag(); return; }
     if (press?.kind === 'measureHandle') { this.endMeasureHandle(press, false); return; }
     if (press?.kind === 'tool') {
       this.tools.cancel();

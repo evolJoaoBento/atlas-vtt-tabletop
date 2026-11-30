@@ -91,6 +91,8 @@ export interface DrawToolBoard {
   showDrawing(inks: readonly BoardInk[]): void;
   /** Shows the drawing under way flat on the screen, as it is drawn (null: hides it). */
   showScreenInk(ink: ScreenInk | null): void;
+  /** The drawing under way became these drawings: its screen ink fades into them once they are laid. */
+  holdScreenInk(ids: readonly string[]): void;
   /** Where a place of the board shows on the screen, client pixels; null where it is behind the camera. */
   toClient(at: Point3): Point | null;
   /** Names where the camera is and how it looks: it changes when the camera moves. */
@@ -435,12 +437,15 @@ export class BoardDrawTool {
         this.cells = null;
         this.endSweep();
         return;
-      case 'finish':
+      case 'finish': {
+        let landed: string[] = [];
         if (this.cells) this.finishCells();
-        else if (result.made) this.land(result.made);
+        else if (result.made) landed = this.land(result.made);
         this.endSweep();
         board?.showDrawing([]);
-        board?.showScreenInk(null);
+        board?.holdScreenInk(landed);
+        return;
+      }
     }
   }
 
@@ -490,19 +495,19 @@ export class BoardDrawTool {
   // ── Writing ────────────────────────────────────────────────────────────────
 
   /** What a gesture made on the screen, thrown onto what is under it on the board: a drawing for each surface it covers, one undo step. */
-  private land(made: MadeShape): void {
+  private land(made: MadeShape): string[] {
     const state = this.view.getState();
     const board = this.deps.board();
-    if (!state.drawTool || !board) return;
+    if (!state.drawTool || !board) return [];
     const shape: MadeShape = { ...made, points: this.placed(made.points) };
     // Screen pixels: the pen's points thinned as it was drawn.
     const drawing = madeDrawing(shape, state.drawTool as never, drawCell(state.grid as never), 1) as DrawingInput | null;
-    if (!drawing) return;
+    if (!drawing) return [];
     const pieces = projectedDrawings(drawing, isClosedPath(drawing.points), board);
-    if (pieces.length === 0) return;
+    if (pieces.length === 0) return [];
     const objects = levelObjects(state as never) as never;
-    if ((annotationRoom(objects) as { drawings: number }).drawings < pieces.length) { this.full(); return; }
-    this.add(pieces);
+    if ((annotationRoom(objects) as { drawings: number }).drawings < pieces.length) { this.full(); return []; }
+    return this.add(pieces);
   }
 
   /** A stamp of the tool's symbol at `hit`: on the ground as Atlas places it, on a face standing in it. */

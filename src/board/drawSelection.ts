@@ -16,7 +16,7 @@ import { annotationList } from '../atlasPort/app/annotations/annotationList';
 import { isLocked } from '../atlasPort/app/annotations/annotationLock';
 import { levelObjects } from '../atlasPort/app/levels/levelObjects';
 import { hasLevels } from '../atlasPort/app/levels/sceneLevels';
-import { beginHistoryTransaction, endHistoryTransaction } from '../atlasPort/app/stores/history';
+import { runHistoryTransaction } from '../atlasPort/app/stores/history';
 import type { MenuEntry } from './atlasMenu';
 import { menuOf } from './atlasMenuRows';
 import { frameOfExtra, readDrawExtra, toFrame, type Point, type Point3, type WallFrame } from './drawSurface';
@@ -36,6 +36,8 @@ export interface DrawSelectionBoard {
   levelHit(clientX: number, clientY: number, h: number): Point | null;
   /** Where the pointer's ray meets the upright plane of `frame`. */
   faceHit(clientX: number, clientY: number, frame: WallFrame): Point3 | null;
+  /** Shows drawings moved by these offsets (map pixels, `h` up), ahead of the write; null: as they lie. */
+  previewInkShift(offsets: Readonly<Record<string, Point3>> | null): void;
 }
 
 export interface DrawSelectionDeps {
@@ -56,7 +58,8 @@ export class BoardDrawSelection {
   private readonly listeners = new Set<Listener>();
   /** The store view Atlas's actions are handed: Atlas's map, with the board's selection and level. */
   readonly view: StoreApi<AtlasDrawState>;
-  private drag: { plane: DragPlane; moved: boolean } | null = null;
+  /** A drag under way: how far it has gone (over the map, and up the face it is along), shown and written when let go. */
+  private drag: { plane: DragPlane; moved: boolean; dx: number; dy: number; up: number } | null = null;
   private stopWatching: (() => void) | null = null;
 
   constructor(private readonly deps: DrawSelectionDeps) {
@@ -201,11 +204,8 @@ export class BoardDrawSelection {
       const at = board.levelHit(clientX, clientY, h);
       if (at) plane = { kind: 'level', h, last: at };
     }
-    if (!plane) return false;
-    const store = this.deps.store();
-    if (!store) return false;
-    beginHistoryTransaction(store as never);
-    this.drag = { plane, moved: false };
+    if (!plane || !this.deps.store()) return false;
+    this.drag = { plane, moved: false, dx: 0, dy: 0, up: 0 };
     return true;
   }
 
@@ -234,15 +234,51 @@ export class BoardDrawSelection {
     }
     if (dx === 0 && dy === 0 && up === 0) return;
     drag.moved = true;
-    this.shift(dx, dy, plane.kind === 'face' ? { frame: plane.frame, up } : null);
+    drag.dx += dx;
+    drag.dy += dy;
+    drag.up += up;
+    // Shown at once by moving what the board draws; Atlas's records are written once, when let go (one undo step, and
+    // no re-reading of the map at each move).
+    const face = plane.kind === 'face' ? { frame: plane.frame, up: drag.up } : null;
+    const offsets: Record<string, Point3> = {};
+    for (const [id, lift] of Object.entries(this.moves(face))) offsets[id] = { x: drag.dx, y: drag.dy, h: lift };
+    board.previewInkShift(offsets);
   }
 
-  /** The drag let go. */
+  /** The drag let go: the selection is written where it was shown. */
   endDrag(): void {
-    if (!this.drag) return;
+    const drag = this.drag;
+    if (!drag) return;
     this.drag = null;
     const store = this.deps.store();
-    if (store) endHistoryTransaction(store as never);
+    if (store && (drag.dx !== 0 || drag.dy !== 0 || drag.up !== 0)) {
+      const face = drag.plane.kind === 'face' ? { frame: drag.plane.frame, up: drag.up } : null;
+      runHistoryTransaction(store as never, () => this.shift(drag.dx, drag.dy, face));
+    }
+    this.deps.board()?.previewInkShift(null);
+  }
+
+  /** The drag was lost: the selection stays where it lay. */
+  cancelDrag(): void {
+    if (!this.drag) return;
+    this.drag = null;
+    this.deps.board()?.previewInkShift(null);
+  }
+
+  /**
+   * The selected drawings a move takes (the locked ones stay), each with how far it goes up: with `face`, those painted
+   * on that face go up it by `up`; every other moves over the map alone.
+   */
+  private moves(face: { frame: WallFrame; up: number } | null): Record<string, number> {
+    const out: Record<string, number> = {};
+    for (const annotation of this.annotations()) {
+      if (isLocked(annotation as never)) continue;
+      const record = this.record(annotation.id);
+      if (!record) continue;
+      const extra = readDrawExtra(record);
+      out[annotation.id] = face && face.up !== 0 && extra && !extra.top && Math.abs(extra.normal.x * face.frame.normal.x + extra.normal.y * face.frame.normal.y) > 0.995 ? face.up : 0;
+    }
+    return out;
   }
 
   get dragging(): boolean {
@@ -258,15 +294,11 @@ export class BoardDrawSelection {
     if (!store) return;
     const places: Record<string, { points: Point[] }> = {};
     const lifts: Record<string, number[]> = {};
-    for (const annotation of this.annotations()) {
-      if (isLocked(annotation as never)) continue;
-      const record = this.record(annotation.id);
-      if (!record) continue;
-      places[annotation.id] = { points: record.points.map((point: Point) => ({ x: point.x + dx, y: point.y + dy })) };
+    for (const [id, up] of Object.entries(this.moves(face))) {
+      const record = this.record(id)!;
+      places[id] = { points: record.points.map((point: Point) => ({ x: point.x + dx, y: point.y + dy })) };
       const extra = readDrawExtra(record);
-      if (face && face.up !== 0 && extra && !extra.top && Math.abs(extra.normal.x * face.frame.normal.x + extra.normal.y * face.frame.normal.y) > 0.995) {
-        lifts[annotation.id] = extra.heights.map((h) => Math.max(0, h + face.up));
-      }
+      if (up !== 0 && extra) lifts[id] = extra.heights.map((h) => Math.max(0, h + up));
     }
     if (Object.keys(places).length === 0) return;
     store.getState().placeAnnotations?.(places);
@@ -288,7 +320,7 @@ export class BoardDrawSelection {
   }
 
   dispose(): void {
-    this.endDrag();
+    this.cancelDrag();
     this.stopWatching?.();
     this.stopWatching = null;
     this.listeners.clear();

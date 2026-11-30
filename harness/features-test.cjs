@@ -10501,9 +10501,20 @@ feature('draw tool', async ({ page, shot }) => {
   const midway = await tool(() => { const svg = document.querySelector('.atlas-tabletop-screen-ink'); return { shown: !!svg && svg.style.display !== 'none' && (svg.querySelector('path')?.getAttribute('d') ?? '').includes('L'), written: Object.keys(window.boardTest.pinStore.getState().objects.drawings).length, live: window.boardTest.board.drawLive.length }; });
   await page.mouse.move(c.x, c.y, { steps: 4 });
   await page.mouse.up();
-  await wait(250);
-  const after = await tool(() => document.querySelector('.atlas-tabletop-screen-ink')?.style.display);
-  check('draw tool: a stroke is drawn flat on the screen while it lasts, and only lands on the board when it is done', midway.shown && midway.written === 0 && midway.live === 0 && after === 'none', JSON.stringify([midway, after]));
+  // Let go: the screen ink stays over the drawing just laid, fading out as the drawing fades in (no blink between).
+  const landing = await tool(() => { const svg = document.querySelector('.atlas-tabletop-screen-ink'); const piece = window.boardTest.board.inks[0]; return { shown: !!svg && svg.style.display !== 'none' && Number(svg.style.opacity || 1) > 0.3, laid: !!piece, ink: piece ? piece.object3d.material.opacity : null }; });
+  await wait(500);
+  const after = await tool(() => ({ display: document.querySelector('.atlas-tabletop-screen-ink')?.style.display, ink: window.boardTest.board.inks[0]?.object3d.material.opacity }));
+  check('draw tool: a stroke is drawn flat on the screen while it lasts, and only lands on the board when it is done', midway.shown && midway.written === 0 && midway.live === 0 && after.display === 'none', JSON.stringify([midway, after]));
+  check('draw tool: let go, the screen ink fades into the drawing laid from it, with no moment of neither', landing.shown && landing.laid && landing.ink < 0.7 && after.ink === 1, JSON.stringify([landing, after]));
+  // The board's undo takes the stroke back, and redo brings it again.
+  await tool(() => window.boardTest.host.undo());
+  await wait(200);
+  const undone = await tool(() => ({ drawings: Object.keys(window.boardTest.pinStore.getState().objects.drawings).length, inks: window.boardTest.board.inks.length }));
+  await tool(() => window.boardTest.host.redo());
+  await wait(200);
+  const redone = await tool(() => ({ drawings: Object.keys(window.boardTest.pinStore.getState().objects.drawings).length, inks: window.boardTest.board.inks.length }));
+  check('draw tool: undo takes a stroke back off the board, redo brings it again', undone.drawings === 0 && undone.inks === 0 && redone.drawings === 1 && redone.inks === 1, JSON.stringify([undone, redone]));
   const ground = await drawings();
   const inks = await tool(() => window.boardTest.board.inks.length);
   check('draw tool: a pen stroke on the ground is Atlas\'s drawing, with nothing of the board\'s, and shows on the board', ground.length === 1 && ground[0].type === 'pen' && ground[0].tabletop === undefined && ground[0].points.length >= 2 && Math.abs(ground[0].points[0].x - 400) < 3 && inks === 1, JSON.stringify([ground, inks]));
@@ -10714,10 +10725,27 @@ feature('draw selection', async ({ page, shot }) => {
   const picked = await tool(() => ({ ids: [...window.boardTest.drawSelection.ids], bar: (() => { const bar = document.querySelector('.atlas-tabletop-draw-selection'); return bar && bar.style.display !== 'none' ? bar.querySelectorAll('button').length : 0; })(), marks: window.boardTest.board.inkSelectionMarks.length }));
   check('draw selection: a click on a drawing with the Move tool selects it, boxed, with Atlas\'s bar under it', !!stroke && picked.ids.length === 1 && picked.ids[0] === stroke.id && picked.bar >= 2 && picked.marks === 1, JSON.stringify(picked));
   await shot('draw-selection');
-  // A drag moves it over the ground.
-  await drag([await at(450, 700), await at(485, 700), await at(520, 700)]);
+  // A drag moves it over the ground: shown moving with the pointer at once, written once when let go.
+  const grabAt = await at(450, 700), midAt = await at(485, 700), toAt = await at(520, 700);
+  await page.mouse.move(grabAt.x, grabAt.y);
+  await page.mouse.down();
+  await page.mouse.move(midAt.x, midAt.y, { steps: 6 });
+  const during = await tool((id) => { const { board, pinStore } = window.boardTest; const piece = board.inks.find((one) => one.ink.id === id); return { x: piece?.object3d.position.x, written: pinStore.getState().objects.drawings[id].points[0].x }; }, stroke.id);
+  await page.mouse.move(toAt.x, toAt.y, { steps: 6 });
+  await page.mouse.up();
+  await wait(300);
   const moved = (await drawings()).find((d) => d.id === stroke.id);
   check('draw selection: a drag moves the selected drawing over the ground', !!moved && Math.abs(moved.points[0].x - stroke.points[0].x - 70) < 6 && Math.abs(moved.points[0].y - stroke.points[0].y) < 6, JSON.stringify([stroke.points[0], moved?.points[0]]));
+  check('draw selection: while dragged the drawing follows the pointer on the board, its record written only when let go', Math.abs(during.x - 35) < 6 && Math.abs(during.written - stroke.points[0].x) < 0.01, JSON.stringify(during));
+  const laidAt = await tool((id) => window.boardTest.board.inks.find((one) => one.ink.id === id)?.object3d.position.x, stroke.id);
+  // Undo puts it back where it was, in one step; redo moves it again.
+  await tool(() => window.boardTest.host.undo());
+  await wait(200);
+  const back = (await drawings()).find((d) => d.id === stroke.id);
+  await tool(() => window.boardTest.host.redo());
+  await wait(200);
+  const again = (await drawings()).find((d) => d.id === stroke.id);
+  check('draw selection: undo puts a moved drawing back in one step, redo moves it again; laid where it was let go', laidAt === 0 && Math.abs(back.points[0].x - stroke.points[0].x) < 0.01 && Math.abs(again.points[0].x - moved.points[0].x) < 0.01, JSON.stringify([laidAt, back.points[0], again.points[0]]));
   // A right-click opens Atlas's menu of drawings.
   const there = await at(520, 700);
   await page.mouse.click(there.x, there.y, { button: 'right' });

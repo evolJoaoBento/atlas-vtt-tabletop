@@ -108,7 +108,9 @@ export function recordAtlasWrites(history: UndoHistory, writer: TokenWriter): vo
       const atlas = historyOf(writer.holder(path));
       const startCount = atlas?.getState().pastStates.length ?? 0;
       const startTop = atlas?.getState().pastStates[startCount - 1];
-      const result = original.apply(writer, args);
+      writing += 1;
+      let result: unknown;
+      try { result = original.apply(writer, args); } finally { writing -= 1; }
       if (atlas && !history.travelling) {
         const { pastStates } = atlas.getState();
         const added = pastStates.length - startCount || (pastStates[pastStates.length - 1] !== startTop ? 1 : 0);
@@ -119,9 +121,57 @@ export function recordAtlasWrites(history: UndoHistory, writer: TokenWriter): vo
   }
 }
 
+/** The writer's recorded calls under way: the steps they add to Atlas's history are theirs, not `watchAtlasHistory`'s. */
+let writing = 0;
+
+interface HistoryStack {
+  pastStates: readonly { before?: unknown }[];
+  futureStates: readonly unknown[];
+  isTravelling?(): boolean;
+}
+
+/** Atlas's histories watched, with the map each one's steps are for. */
+const watched = new WeakMap<object, { path: string }>();
+
+/**
+ * Records every step Atlas's history of `store` gains from now on (a drawing drawn, moved, recoloured or erased, a pin
+ * placed, from the board's Atlas tools or their bars and menus), as one Tabletop step of `path` each, so the board's
+ * undo takes it back. The writer's own calls record their steps themselves; Atlas's undo and redo, and Tabletop's, are
+ * no new step. Watching a store already watched only names its map again.
+ */
+export function watchAtlasHistory(history: UndoHistory, path: string, store: { temporal?: unknown } | null): void {
+  const temporal = store?.temporal as (AtlasHistory & { subscribe?(listener: (state: HistoryStack, previous: HistoryStack) => void): () => void }) | undefined;
+  if (!temporal || typeof temporal.subscribe !== 'function') return;
+  const known = watched.get(temporal);
+  if (known) { known.path = path; return; }
+  const entry = { path };
+  watched.set(temporal, entry);
+  temporal.subscribe((state, previous) => {
+    if (writing > 0 || history.travelling || state.isTravelling?.() === true) return;
+    if (!isNewStep(state, previous)) return;
+    history.push(stepOf(entry.path, 'map change', () => temporal, 1));
+  });
+}
+
+/**
+ * Whether Atlas's history just gained a step: a step pushed clears the redo stack (a new, empty one) and tops the past
+ * with a step of its own (a fold into the top keeps that step's `before`; an undo shortens the past, a redo keeps the
+ * redo stack as it was).
+ */
+export function isNewStep(state: HistoryStack, previous: HistoryStack): boolean {
+  if (state.futureStates === previous.futureStates || state.futureStates.length !== 0) return false;
+  if (state.pastStates === previous.pastStates || state.pastStates.length < previous.pastStates.length) return false;
+  const top = state.pastStates[state.pastStates.length - 1];
+  const was = previous.pastStates[previous.pastStates.length - 1];
+  return !!top && top !== was && top.before !== was?.before;
+}
+
 /** Taking back `steps` steps of Atlas's history, while it is as Tabletop left it. */
 function atlasStep(path: string, label: string, writer: TokenWriter, steps: number): UndoStep {
-  const atlas = (): AtlasHistory | null => historyOf(writer.holder(path));
+  return stepOf(path, label, () => historyOf(writer.holder(path)), steps);
+}
+
+function stepOf(path: string, label: string, atlas: () => AtlasHistory | null, steps: number): UndoStep {
   let expected = atlas()?.getState().pastStates.length ?? -1;
   const travel = (way: 'undo' | 'redo'): boolean => {
     const store = atlas();

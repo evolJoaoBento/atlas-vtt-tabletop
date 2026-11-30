@@ -42,9 +42,10 @@ import { isVideoPath } from './textures';
 import type { BoardData, PropLook, PropVariant } from './boardData';
 import { lookOf } from './boardData';
 import type { UndoHistory } from './undoHistory';
+import { watchAtlasHistory } from './undoRecorders';
 import { ASSETS_METADATA_PATH, collectionOf, emptyRules, readCollectionRules, type CollectionRules } from './conditions';
 import { capToReach, levelName, levelRise, onFirstLevel, onLevelRecord, propsOnLevel, resolveLevel } from './levels';
-import { mapStateChanged, readMap, readMapMeasures, readMapState, type BoardMap, type BoardToken } from './mapModel';
+import { mapStateChanged, readMap, readMapAnnotations, readMapMeasures, readMapState, type BoardMap, type BoardToken } from './mapModel';
 import { feetPerSquare, readMeasurement } from './measure';
 import { reconcileSpells } from './spellReconciler';
 import { defeatedResources, isDefeated, tokenFromFile } from './resources';
@@ -2221,11 +2222,21 @@ export class BoardView extends ItemView {
   }
 
   /** A wall's or door's menu: a door opens, shuts, locks; any wall can lose its paint; a door can be a prop instead. */
+  /**
+   * The store of the Atlas view holding this board's map, for the board's Atlas tools (Draw, its selection, Note Pin):
+   * what they write goes into Atlas's history, whose steps are watched into Tabletop's, so the board's undo takes them back.
+   */
+  private toolStore(): unknown {
+    const store = this.path ? this.services.writer.holder(this.path)?.atlasStore ?? null : null;
+    if (store && this.path && this.services.history) watchAtlasHistory(this.services.history, this.path, store);
+    return store;
+  }
+
   /** The drawings selected on this board, made once. */
   private drawSelectionOf(): BoardDrawSelection {
     if (!this.drawSelection) {
       this.drawSelection = new BoardDrawSelection({
-        store: () => (this.path ? this.services.writer.holder(this.path)?.atlasStore ?? null : null) as never,
+        store: () => this.toolStore() as never,
         board: () => this.board,
         level: () => this.map?.level ?? null,
         changed: () => undefined,
@@ -2244,7 +2255,7 @@ export class BoardView extends ItemView {
   /** Atlas's Draw tool on this board, made once. */
   private drawToolOf(): BoardDrawTool {
     this.drawTool ??= new BoardDrawTool({
-      store: () => (this.path ? this.services.writer.holder(this.path)?.atlasStore ?? null : null) as never,
+      store: () => this.toolStore() as never,
       gmView: () => this.board?.sessionView !== true,
       board: () => this.board,
       level: () => this.map?.level ?? null,
@@ -2257,7 +2268,7 @@ export class BoardView extends ItemView {
   private pinToolOf(): AtlasPinTool {
     this.pinTool ??= new AtlasPinTool({
       app: this.app,
-      store: () => (this.path ? this.services.writer.holder(this.path)?.atlasStore ?? null : null) as never,
+      store: () => this.toolStore() as never,
       gmView: () => this.board?.sessionView !== true,
       board: () => this.board,
       hotkey: () => { const key = new AtlasBridge(this.app).hotkey('pin'); return key ? formatHotkey(key) : null; },
@@ -2415,10 +2426,12 @@ export class BoardView extends ItemView {
     this.watched?.stop();
     this.watched = null;
     if (view) {
+      this.toolStore();
       let held = view.atlasStore.getState().initiative;
       let drawn = view.atlasStore.getState() as unknown as Record<string, unknown>;
       let measures = view.atlasStore.getState().objects?.measures;
       let liquids = view.atlasStore.getState().objects?.liquids;
+      let annotations = view.atlasStore.getState().objects as { drawings?: unknown; texts?: unknown } | undefined;
       let derived = view.atlasStore.getState().objects;
       let extrasOf3d = view.atlasStore.getState().objects;
       let gmView = readGmView(view.atlasStore.getState());
@@ -2453,6 +2466,17 @@ export class BoardView extends ItemView {
           if (map && map.path === this.path && state.mapLoaded !== false && state.isMapLoading !== true) {
             map.liquids = readLiquids(onLevelRecord(liquids, map.level, map.levels));
             this.board?.refresh();
+          }
+        }
+        // A drawing or text drawn, moved, changed or taken off (the board's Draw tool, its selection, Atlas, an undo):
+        // shown at once, ahead of the map's next read, so what was drawn never blinks out between.
+        const drawnNow = objects as { drawings?: unknown; texts?: unknown } | undefined;
+        if (drawnNow?.drawings !== annotations?.drawings || drawnNow?.texts !== annotations?.texts) {
+          annotations = drawnNow;
+          const map = this.map;
+          if (map && map.path === this.path && state.mapLoaded !== false && state.isMapLoading !== true) {
+            Object.assign(map, readMapAnnotations(drawnNow, map.level, map.levels));
+            this.board?.annotationsChanged();
           }
         }
         // A measure kept, changed or taken off (a cast, a template, an area drawn in Atlas, its undo): shown at once, ahead of the map's next read.

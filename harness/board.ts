@@ -15,6 +15,8 @@ import { Board, type BoardHost } from '../src/board/board';
 import { SceneTabBar } from '../src/board/sceneTabBar';
 import type { PropPlacement } from '../src/board/boardData';
 import { UndoHistory, type UndoStep } from '../src/board/undoHistory';
+import { watchAtlasHistory } from '../src/board/undoRecorders';
+import { withHistory } from '../src/atlasPort/app/stores/history/historyMiddleware';
 import { LIQUID_DEFAULTS, LIQUID_KINDS, readWaterMotion, WaterMask, type LiquidKind, type SavedWaterMask, type WaterMotion } from '../src/board/water';
 import { maskOutlines, readLiquids, strokeLiquids, waterSourceOf, type LiquidMasks, type WaterArea, type WaterSource } from '../src/board/liquids';
 import { emptyRules } from '../src/board/conditions';
@@ -813,10 +815,12 @@ async function main(): Promise<void> {
   // The drawings the store holds, shown on the board as the Atlas view's map file would give them (`readMap`).
   const showDrawings = (objects: { drawings?: object; texts?: object }): void => {
     const read = readMap('map.atlasmap', JSON.stringify({ state: { objects: { tokens: {}, pins: {}, drawings: objects.drawings ?? {}, texts: objects.texts ?? {} } } }));
-    void board.load({ ...board.map, inks: read.inks, icons: read.icons, texts: read.texts });
+    // As the board's tab does: laid at once from Atlas's store, ahead of the map's next read.
+    if (board.map) { Object.assign(board.map, { inks: read.inks, icons: read.icons, texts: read.texts }); board.annotationsChanged(); }
   };
   const drawRecord = { adds: 0, replaces: 0, writes: 0 };
-  const pinStore = createStore<Record<string, unknown>>()((set, get) => ({
+  // Under Atlas's own undo history (its middleware), over the drawings, texts and pins: the board's undo takes its steps.
+  const pinStore = createStore<Record<string, unknown>>()(withHistory({ objects: 2 })((set: any, get: any) => ({
     // Atlas's own drawing actions (its annotations slice), over a draft as Atlas's immer store hands it.
     ...createAnnotationsActions((fn) => {
       const state = get() as { objects: object; selectedIds?: string[]; levels?: unknown; viewedLevel?: unknown };
@@ -858,7 +862,8 @@ async function main(): Promise<void> {
     duplicateMapObjects: () => {},
     setViewedLevel: () => {},
     setToolSwitch: (id: string, on: boolean) => set({ toolSwitches: { ...(get().toolSwitches as object), [id]: on } }),
-  }));
+  })));
+  watchAtlasHistory(history, waterPath, pinStore as never);
   // The board is made after the tool (the board reads its host's tool as it starts). The level the board shows, for a
   // scene with levels the store is given (a test sets both).
   let pinBoard: Board | null = null;

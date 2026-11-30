@@ -458,6 +458,11 @@ export function readMapMeasures(raw: unknown, level: string | null, levels: read
   return { measures, measuresElsewhere: level === null ? [] : readMeasures(raw).map((measure) => measure.id).filter((id) => !shown.has(id)) };
 }
 
+/** The drawings, stamps and texts of level `level` of Atlas's records, as the map has them (`readMapState`). */
+export function readMapAnnotations(objects: { drawings?: unknown; texts?: unknown } | undefined, level: string | null, levels: readonly BoardLevel[]): Pick<BoardMap, 'icons' | 'inks' | 'texts'> {
+  return readAnnotations(onLevelRecord(objects?.drawings, level, levels), onLevelRecord(objects?.texts, level, levels));
+}
+
 /**
  * A map as Atlas holds it: the `state` of a map file, or the state of the store of the Atlas view that has the map
  * loaded (the same shape, with tokens' resources in their in-memory form and the levels' alignments apart).
