@@ -878,6 +878,12 @@ export class Board {
   private wallMarks: WallMarks | null = null;
   private wallMarksSvg: SVGSVGElement | null = null;
   private wallMarksView = '';
+  /** The 3D marks of the walls (strips along their feet, dots at their ends), what they were made from, and what they show. */
+  private wallMarkGroup: THREE.Group | null = null;
+  private wallMarkedWalls: WallMarks['walls'] | null = null;
+  private wallMarkedGround = '';
+  private wallMarksStat: { walls: number; selected: number; handles: number } | null = null;
+  private wallDot: THREE.Texture | null = null;
   /** The map's walls changed (the Wall tool, an undo): stood again in the next frame, however many changes came before it. */
   private wallsDirty = false;
   /** The drawing under way, and the eraser's ring, as the Draw tool shows them. */
@@ -5795,19 +5801,121 @@ export class Board {
     };
   }
 
-  /** Shows the Wall tool's marks over the board: each wall at its foot with its ends, the selection, the chain's rubber line (null: hides them). */
+  /**
+   * Shows the Wall tool's marks over the board (null: hides them). The walls' foot lines, their ends and the selection are
+   * 3D objects of the scene, made again only when the walls or the selection changed, so the camera moving costs the CPU
+   * nothing; what is being drawn (the chain's rubber wall, a stroke, a door) is flat on the screen, a few shapes.
+   */
   showWallMarks(marks: WallMarks | null): void {
     this.wallMarks = marks;
     this.wallMarksView = '';
+    if (!marks) {
+      if (this.wallMarkGroup) this.wallMarkGroup.visible = false;
+      this.wallMarkedWalls = null;
+      this.wallMarksStat = null;
+    } else {
+      if (marks.walls !== this.wallMarkedWalls || this.wallMarkedGround !== this.inkGround().key) this.buildWallMarks(marks);
+      if (this.wallMarkGroup) this.wallMarkGroup.visible = true;
+    }
     this.drawWallMarks();
     this.wake();
   }
 
-  /** The marks drawn again for the camera, when it moved (called in every frame while the tool shows marks). */
+  /** What the Wall tool's marks show now, for a test: walls, those selected, their ends; null while hidden. */
+  wallMarksInfo(): { walls: number; selected: number; handles: number; transient: boolean } | null {
+    const marks = this.wallMarks;
+    if (!marks || !this.wallMarksStat) return null;
+    return { ...this.wallMarksStat, transient: marks.anchor !== null || marks.stroke.length > 0 || marks.door !== null };
+  }
+
+  /** Builds the 3D marks: a flat strip along each wall's foot, and a dot at each end that keeps its size on the screen. */
+  private buildWallMarks(marks: WallMarks): void {
+    this.wallMarkedWalls = marks.walls;
+    this.wallMarkedGround = this.inkGround().key;
+    if (!this.wallMarkGroup) {
+      this.wallMarkGroup = new THREE.Group();
+      this.wallMarkGroup.renderOrder = 9;
+      this.wallMarkGroup.frustumCulled = false;
+      this.scene.add(this.wallMarkGroup);
+    }
+    const group = this.wallMarkGroup;
+    for (const child of [...group.children]) {
+      group.remove(child);
+      (child as THREE.Mesh | THREE.Points).geometry.dispose();
+      const material = (child as THREE.Mesh | THREE.Points).material as THREE.Material & { map?: THREE.Texture | null };
+      material.dispose();
+    }
+    const ground = this.inkGround().height;
+    const cell = this.map?.grid.size ?? 70;
+    const half = cell * 0.045;
+    const tint = new THREE.Color(accent(this.container));
+    const strips: number[] = [];
+    const stripColors: number[] = [];
+    const dots: number[] = [];
+    const dotColors: number[] = [];
+    const white = new THREE.Color('#ffffff');
+    let selected = 0;
+    for (const mark of marks.walls) {
+      const color = new THREE.Color(markColor(mark, accent(this.container)));
+      const a = mark.p1;
+      const b = mark.p2;
+      const length = Math.hypot(b.x - a.x, b.y - a.y);
+      if (length === 0) continue;
+      const nx = (-(b.y - a.y) / length) * half;
+      const nz = ((b.x - a.x) / length) * half;
+      const ya = (ground?.(a.x, a.y) ?? 0) + 0.6;
+      const yb = (ground?.(b.x, b.y) ?? 0) + 0.6;
+      // Two triangles: (a-n, a+n, b+n) and (a-n, b+n, b-n); x east, y up, z the map's y.
+      const quad = [a.x - nx, ya, a.y - nz, a.x + nx, ya, a.y + nz, b.x + nx, yb, b.y + nz, a.x - nx, ya, a.y - nz, b.x + nx, yb, b.y + nz, b.x - nx, yb, b.y - nz];
+      strips.push(...quad);
+      for (let i = 0; i < 6; i++) stripColors.push(color.r, color.g, color.b);
+      const handle = mark.selected ? tint : white;
+      dots.push(a.x, ya + 0.4, a.y, b.x, yb + 0.4, b.y);
+      dotColors.push(handle.r, handle.g, handle.b, handle.r, handle.g, handle.b);
+      if (mark.selected) selected++;
+    }
+    const stripGeometry_ = new THREE.BufferGeometry();
+    stripGeometry_.setAttribute('position', new THREE.Float32BufferAttribute(strips, 3));
+    stripGeometry_.setAttribute('color', new THREE.Float32BufferAttribute(stripColors, 3));
+    const lines = new THREE.Mesh(stripGeometry_, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.95, depthTest: false, depthWrite: false, side: THREE.DoubleSide }));
+    lines.renderOrder = 9;
+    lines.frustumCulled = false;
+    lines.name = 'wall-marks-lines';
+    group.add(lines);
+    const dotGeometry = new THREE.BufferGeometry();
+    dotGeometry.setAttribute('position', new THREE.Float32BufferAttribute(dots, 3));
+    dotGeometry.setAttribute('color', new THREE.Float32BufferAttribute(dotColors, 3));
+    const points = new THREE.Points(dotGeometry, new THREE.PointsMaterial({ size: 9, sizeAttenuation: false, vertexColors: true, map: this.wallDotTexture(), alphaTest: 0.4, transparent: true, depthTest: false, depthWrite: false }));
+    points.renderOrder = 10;
+    points.frustumCulled = false;
+    points.name = 'wall-marks-ends';
+    group.add(points);
+    this.wallMarksStat = { walls: dots.length / 6, selected, handles: dots.length / 3 };
+    this.wake();
+  }
+
+  /** A round dot, the shape of a wall end's handle. */
+  private wallDotTexture(): THREE.Texture {
+    if (this.wallDot) return this.wallDot;
+    const canvas = this.canvas.ownerDocument.createElement('canvas');
+    canvas.width = canvas.height = 32;
+    const context = canvas.getContext('2d');
+    if (context) {
+      context.fillStyle = '#fff';
+      context.beginPath();
+      context.arc(16, 16, 14, 0, Math.PI * 2);
+      context.fill();
+    }
+    this.wallDot = new THREE.CanvasTexture(canvas);
+    return this.wallDot;
+  }
+
+  /** The marks of what is being drawn, flat on the screen: drawn again for the camera, only while there is something. */
   private drawWallMarks(): void {
     const marks = this.wallMarks;
     const svg = this.wallMarksSvg;
-    if (!marks) { if (svg) svg.style.display = 'none'; return; }
+    const live = !!marks && (marks.anchor !== null || marks.stroke.length > 0 || marks.door !== null);
+    if (!marks || !live) { if (svg) svg.style.display = 'none'; return; }
     const doc = this.canvas.ownerDocument;
     const NS = 'http://www.w3.org/2000/svg';
     if (!this.wallMarksSvg) {
@@ -5837,17 +5945,6 @@ export class Board {
     const f = (n: number): string => n.toFixed(1);
     const line = (a: Spot, b: Spot, color: string, width: number, extra = ''): string => `<line x1="${f(a.x)}" y1="${f(a.y)}" x2="${f(b.x)}" y2="${f(b.y)}" stroke="${color}" stroke-width="${width}" stroke-linecap="round" ${extra}/>`;
     const parts: string[] = [];
-    const handles: string[] = [];
-    for (const mark of marks.walls) {
-      const a = project(mark.p1);
-      const b = project(mark.p2);
-      if (!a || !b) continue;
-      const color = markColor(mark, tint);
-      const dash = mark.dashed || mark.type === 'secret-door' ? 'stroke-dasharray="6 4"' : '';
-      parts.push(`<g data-wall="${mark.id}" data-kind="${mark.type}"${mark.selected ? ' data-selected="1"' : ''}>${line(a, b, '#000', mark.type === 'solid' ? 5 : 6, 'stroke-opacity="0.35"')}${line(a, b, color, mark.type === 'solid' ? 3 : 4, `stroke-opacity="${mark.open ? 0.6 : 1}" ${dash}`)}</g>`);
-      for (const p of [a, b]) handles.push(`<circle data-handle="1" cx="${f(p.x)}" cy="${f(p.y)}" r="${mark.selected ? 5 : 4}" fill="${mark.selected ? tint : '#ffffff'}" fill-opacity="0.85" stroke="${color}" stroke-width="1.5"/>`);
-    }
-    parts.push(...handles);
     // The chain's next wall as it will stand: its line at the foot, and upright to the walls' height, a see-through face.
     if (marks.anchor && marks.cursor) {
       const a = at(marks.anchor);
@@ -9515,6 +9612,8 @@ export class Board {
       this.paintDepth?.dispose();
       this.screenInk?.remove();
       this.wallMarksSvg?.remove();
+      this.wallMarkGroup?.removeFromParent();
+      this.wallDot?.dispose();
       this.inkSelectionBar?.dispose();
       this.renderer.dispose();
       this.renderer.forceContextLoss();

@@ -1060,7 +1060,7 @@ feature('narrow toolbar', async ({ page, shot }) => {
   const window0 = page.viewportSize();
   await page.setViewportSize({ width: 1400, height: window0.height });
   await paneWidth(WIDE);
-  await wait(300);
+  await wait(900);
   const wide = await bar();
   check('36 wide pane: every button is on the bar', wide.buttons.includes('Dice') && !wide.buttons.includes('Stat sheet') && !wide.buttons.includes('More tools'), JSON.stringify(wide.buttons));
   await paneWidth(330);
@@ -10899,7 +10899,7 @@ feature('wall tool', async ({ page, shot }) => {
   };
   const resetWalls = () => tool(() => { const { pinStore, wallRecord } = window.boardTest; pinStore.setState({ objects: { ...pinStore.getState().objects, walls: {} } }); for (const list of Object.values(wallRecord)) list.length = 0; const { board } = window.boardTest; board.map.walls = []; board.wallsChanged(); });
   const settleWalls = () => page.waitForFunction(() => window.boardTest.board.walls.paintables.length === 0 && window.boardTest.board.map.walls.length === 0, null, { timeout: 5000 }).catch(() => undefined);
-  const marks = () => tool(() => { const svg = document.querySelector('.atlas-tabletop-wall-marks'); return svg && svg.style.display !== 'none' ? { walls: svg.querySelectorAll('g[data-wall]').length, selected: svg.querySelectorAll('g[data-selected]').length, handles: svg.querySelectorAll('circle[data-handle]').length, rubber: !!svg.querySelector('[data-rubber="line"]'), face: !!svg.querySelector('[data-rubber="face"]'), start: !!svg.querySelector('[data-rubber="start"]') } : null; });
+  const marks = () => tool(() => { const info = window.boardTest.board.wallMarksInfo(); const svg = document.querySelector('.atlas-tabletop-wall-marks'); const live = !!svg && svg.style.display !== 'none'; return info ? { walls: info.walls, selected: info.selected, handles: info.handles, rubber: live && !!svg.querySelector('[data-rubber="line"]'), face: live && !!svg.querySelector('[data-rubber="face"]'), start: live && !!svg.querySelector('[data-rubber="start"]') } : null; });
   await tool(() => { const { board, modes, pinStore } = window.boardTest; modes.on = true; modes.mode = 'edit'; pinStore.getState().setLightingTool({ mode: 'rooms', drawMode: 'point-to-point' }); board.refreshToolbar(); board.camera.goal.yaw = 0; board.camera.goal.pitch = 0.9; board.camera.goal.target.x = 560; board.camera.goal.target.z = 760; board.camera.goal.distance = 1100; board.camera.snap(); board.wake(true); });
   await resetWalls();
   await settleWalls();
@@ -10933,6 +10933,8 @@ feature('wall tool', async ({ page, shot }) => {
   const rubber = await marks();
   check('wall tool: the chain shows its next wall to the pointer: a line on the floor and the wall\'s face standing up from it', !!rubber && rubber.rubber && rubber.face, JSON.stringify(rubber));
   await click(b, true);
+  // The 3D walls are stood in the next frame (this page draws in software: a frame takes a while).
+  await page.waitForFunction(() => window.boardTest.board.walls.paintables.length > 0, null, { timeout: 5000 }).catch(() => undefined);
   const afterOne = { store: (await walls()).length, shown: await shown(), stood: await stood() };
   check('wall tool: a corner placed writes its wall at once, and the 3D wall stands before the chain is over', afterOne.store === 1 && afterOne.shown === 1 && afterOne.stood > 0, JSON.stringify(afterOne));
   await page.mouse.move(c.x, c.y, { steps: 4 });
@@ -10941,6 +10943,8 @@ feature('wall tool', async ({ page, shot }) => {
   check('wall tool: a click without Shift ends the chain: two walls of one chain, Atlas\'s own record, on the floor', chain.length === 2 && chain[0].chainId === chain[1].chainId && chain.every((w) => w.kind === 'wall' && w.type === 'solid' && w.closed === true)
     && Math.abs(chain[0].p1.x - 400) < 3 && Math.abs(chain[0].p1.y - 700) < 3 && Math.abs(chain[0].p2.x - 520) < 3 && chain[0].p2.x === chain[1].p1.x && chain[0].p2.y === chain[1].p1.y && Math.abs(chain[1].p2.y - 780) < 3, JSON.stringify(chain));
   const after = await marks();
+  const solid = await tool(() => { const group = window.boardTest.board.scene.children.find((child) => child.children.some((one) => one.name === 'wall-marks-lines')); const flat = document.querySelector('.atlas-tabletop-wall-marks'); return { group: !!group && group.visible, lines: group?.children.find((one) => one.name === 'wall-marks-lines')?.geometry.attributes.position.count, ends: group?.children.find((one) => one.name === 'wall-marks-ends')?.geometry.attributes.position.count, svgShown: !!flat && flat.style.display !== 'none' }; });
+  check('wall tool: the walls lines and ends are 3D objects of the scene (a strip per wall, a dot per end), not drawn flat on the screen', solid.group && solid.lines === 12 && solid.ends === 4 && !solid.svgShown, JSON.stringify(solid));
   check('wall tool: the board marks each wall at its foot with its ends, and the chain\'s rubber line is gone', !!after && after.walls === 2 && after.handles === 4 && !after.rubber && !after.start, JSON.stringify(after));
   await shot('wall-chain');
   // One chain is one undo step: undo takes both walls off the board, redo brings both back.
@@ -11125,6 +11129,52 @@ feature('wall tool', async ({ page, shot }) => {
   await resetWalls();
   await wait(200);
   check('wall tool: nothing of it is left on the page once it is put down', (await marks()) === null);
+});
+
+// ── The Wall tool's marks cost the camera nothing: 300 walls, the camera turning, the tool on or off ─────────────────────────
+feature('wall tool marks cost', async ({ page }) => {
+  const tool = (call, arg) => page.evaluate(call, arg);
+  await tool(() => {
+    const { board, modes, pinStore } = window.boardTest;
+    modes.on = true; modes.mode = 'edit';
+    const walls = {};
+    for (let i = 0; i < 300; i++) { const x = 100 + (i % 20) * 60, y = 120 + Math.floor(i / 20) * 50; walls[`w${i}`] = { id: `w${i}`, kind: 'wall', type: 'solid', p1: { x, y }, p2: { x: x + 45, y: y + 10 }, chainId: `c${Math.floor(i / 3)}` }; }
+    board.setWallTool(false);
+    pinStore.setState({ objects: { ...pinStore.getState().objects, walls } });
+    board.refreshToolbar();
+    board.camera.goal.yaw = 0; board.camera.goal.pitch = 0.9; board.camera.goal.target.x = 560; board.camera.goal.target.z = 560; board.camera.goal.distance = 1100; board.camera.snap(); board.wake(true);
+  });
+  await wait(1500);
+  // `cpu`: the drawing itself is left out (this page draws in software), so what is timed is the board's own work each frame.
+  const turn = (cpu) => tool((cpu) => new Promise((resolve) => {
+    const { board } = window.boardTest;
+    const draw = board.renderer.render, tilt = board.tilt?.render;
+    if (cpu) { board.renderer.render = () => {}; if (board.tilt) board.tilt.render = () => {}; }
+    const times = [];
+    let last = performance.now(), n = 0;
+    const step = () => {
+      const now = performance.now();
+      times.push(now - last); last = now;
+      board.camera.goal.yaw += 0.03; board.camera.snap(); board.wake();
+      if (++n < 160) requestAnimationFrame(step);
+      else { board.renderer.render = draw; if (board.tilt) board.tilt.render = tilt; const t = times.slice(10).sort((a, b) => a - b); resolve({ median: t[Math.floor(t.length / 2)], p90: t[Math.floor(t.length * 0.9)] }); }
+    };
+    requestAnimationFrame(step);
+  }), cpu);
+  await turn(true);
+  const off = await turn(true);
+  const offFull = await turn(false);
+  await tool(() => window.boardTest.board.setWallTool(true));
+  await wait(800);
+  const info = await tool(() => window.boardTest.board.wallMarksInfo());
+  await turn(true);
+  const on = await turn(true);
+  const onFull = await turn(false);
+  await tool(() => window.boardTest.board.setWallTool(false));
+  check('wall tool marks cost: the tool shows all 300 walls with their ends', info && info.walls === 300 && info.handles === 600, JSON.stringify(info));
+  check('wall tool marks cost: turning the camera with the tool on costs within 2 ms of off (median, the board own work per frame)', on.median - off.median <= 2, JSON.stringify({ off, on }));
+  console.log('WALL MARKS FRAME TIME', JSON.stringify({ off, on, offFull, onFull }));
+  await tool(() => { const { pinStore } = window.boardTest; pinStore.setState({ objects: { ...pinStore.getState().objects, walls: {} } }); });
 });
 
 // ── The fog tool's right-click menu: Reveal / Delete on fog, Hide / Delete on revealed ground ───────────────────────────

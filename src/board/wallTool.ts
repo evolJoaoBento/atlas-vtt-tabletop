@@ -147,6 +147,10 @@ export class BoardWallTool {
   /** A press is held (the tool took it): the pointer's moves are its own. */
   private pressed = false;
   private stopWatching: (() => void) | null = null;
+  /** The walls' marks as last made, and what they were made from. */
+  private marked: ReturnType<typeof markOf>[] = [];
+  private markedFrom: readonly WallLike[] | null = null;
+  private markedSelection: ReadonlySet<string> | null = null;
   private readonly forget: () => void;
 
   constructor(private readonly deps: WallToolDeps) {
@@ -446,8 +450,15 @@ export class BoardWallTool {
   marks(): WallMarks | null {
     // The players' look has no marks of the GM's.
     if (!this.on || !this.deps.gmView()) return null;
+    // The walls' marks are made again only where the walls or the selection changed: the board builds its 3D marks from this list.
+    const list = this.levelWalls();
+    if (this.markedFrom !== list || this.markedSelection !== this.stand.selected) {
+      this.markedFrom = list;
+      this.markedSelection = this.stand.selected;
+      this.marked = list.map((wall) => markOf(wall as never, this.stand.selected));
+    }
     return {
-      walls: this.levelWalls().map((wall) => markOf(wall as never, this.stand.selected)),
+      walls: this.marked,
       anchor: this.stand.anchor,
       cursor: this.stand.cursor,
       stroke: [...this.stand.stroke],
