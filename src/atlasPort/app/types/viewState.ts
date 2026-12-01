@@ -3,7 +3,7 @@
 import type { TokenEntity, Character, NotePin, TextElement, DrawingStroke } from '../../shims/atlasTypes';
 import type { FogOperation } from './fogTypes';
 import type { WallSegment } from '../../shims/atlasTypes';
-import type { LightSource, LightZone, SceneLighting } from '../../shims/atlasTypes';
+import type { LightSource, LightZone, SceneLighting } from './lightingTypes';
 import type { AudioSource } from '../../shims/atlasTypes';
 import type { WidgetSettings } from '../../shims/atlasTypes';
 import type { InitiativeState } from '../../shims/atlasTypes';

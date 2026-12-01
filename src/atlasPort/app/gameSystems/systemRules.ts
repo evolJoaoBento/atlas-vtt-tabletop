@@ -11,7 +11,7 @@ import type {
   ConditionDefinition,
   GridUnitType,
 } from '../types/collectionSettingsTypes';
-import type { TokenVisionDefaults } from '../../shims/atlasTypes';
+import type { TokenVisionDefaults } from '../types/lightingTypes';
 import type { SystemPreset, SystemRules } from '../types/systemPresetTypes';
 import type { AnyWidget } from '../../shims/atlasTypes';
 import { HP_RESOURCE, sameResourceDefinitions } from '../resources/resourceDefinitions';

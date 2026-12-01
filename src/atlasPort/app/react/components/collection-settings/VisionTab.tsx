@@ -18,7 +18,7 @@ import {
 } from '../../../lighting/tokenLighting';
 import { NumberOverrideField } from '../../../pixi/token-renderer/NumberOverrideField';
 import type { CollectionGridDefaults } from '../../../types/collectionSettingsTypes';
-import type { TokenVisionDefaults } from '../../../../shims/atlasTypes';
+import type { TokenVisionDefaults } from '../../../types/lightingTypes';
 import type { SenseDefinition } from '../../../../shims/atlasTypes';
 import { SensesEditor } from '../senses/SensesEditor';
 import { SenseDefinitionList } from './SenseDefinitionList';

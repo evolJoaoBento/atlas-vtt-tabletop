@@ -16,7 +16,7 @@ import type { CollectionGridDefaults, ConditionDefinition } from '../../../types
 import type { DiceRules } from '../../../../shims/atlasTypes';
 import type { DiceSet } from '../../../../shims/atlasTypes';
 import type { InitiativeRules } from '../../../../shims/atlasTypes';
-import type { TokenVisionDefaults } from '../../../../shims/atlasTypes';
+import type { TokenVisionDefaults } from '../../../types/lightingTypes';
 import type { LightPresetDefinition } from '../../../../shims/atlasTypes';
 import type { SenseDefinition } from '../../../../shims/atlasTypes';
 import type { SystemPreset } from '../../../types/systemPresetTypes';

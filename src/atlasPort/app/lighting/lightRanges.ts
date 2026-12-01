@@ -1,6 +1,6 @@
 // Atlas source: src/app/lighting/lightRanges.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
-import type { LightEmission } from '../../shims/atlasTypes';
+import type { LightEmission } from '../types/lightingTypes';
 import { withEmissionValue } from './lightEmissionForm';
 import { MAX_LIGHT_REACH } from './lightingConstants';
 import { worldToGameUnits, type UnitScale } from './lightingUnits';

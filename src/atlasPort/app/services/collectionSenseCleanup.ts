@@ -6,7 +6,7 @@ import { findSense } from '../gameSystems/senseRules';
 import { readCollectionSenses } from '../gameSystems/senseValidation';
 import { rewriteCollectionSnapshots } from '../snapshots/sceneSnapshotFolders';
 import { runUntracked } from '../stores/history.ts';
-import type { TokenVision, TokenVisionDefaults } from '../../shims/atlasTypes';
+import type { TokenVision, TokenVisionDefaults } from '../types/lightingTypes';
 import type { SenseDefinition } from '../../shims/atlasTypes';
 import type { SystemPreset } from '../types/systemPresetTypes';
 import { AssetService } from '../../shims/assetService';

@@ -1,6 +1,6 @@
 // Atlas source: src/app/gameSystems/visionDefaults.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
-import type { TokenVisionDefaults } from '../../shims/atlasTypes';
+import type { TokenVisionDefaults } from '../types/lightingTypes';
 import type { SenseDefinition, TokenSense } from '../../shims/atlasTypes';
 import type { SystemPreset } from '../types/systemPresetTypes';
 import { positiveNumber } from '../utils/numberInput';

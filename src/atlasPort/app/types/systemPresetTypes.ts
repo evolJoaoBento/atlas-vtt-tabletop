@@ -10,7 +10,7 @@ import type { ResourceDefinition } from '../resources/resourceTypes';
 import type { CollectionGridDefaults, ConditionDefinition } from './collectionSettingsTypes';
 import type { DiceRules } from '../../shims/atlasTypes';
 import type { InitiativeRules } from '../../shims/atlasTypes';
-import type { TokenVisionDefaults } from '../../shims/atlasTypes';
+import type { TokenVisionDefaults } from './lightingTypes';
 import type { LightPresetDefinition } from '../../shims/atlasTypes';
 import type { RarityOption } from '../../shims/atlasTypes';
 import type { SenseDefinition } from '../../shims/atlasTypes';

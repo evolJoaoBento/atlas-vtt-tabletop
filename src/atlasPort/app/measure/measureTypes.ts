@@ -5,7 +5,7 @@
  * tool's choices. Pure types and limits, shared with whatever draws or sends them.
  */
 
-import type { LightEmission } from '../../shims/atlasTypes';
+import type { LightEmission } from '../types/lightingTypes';
 import type { OnOneLevel } from '../../shims/atlasTypes';
 import type { Point } from '../../shims/atlasTypes';
 import type { MeasureEffect } from './measureEffects';

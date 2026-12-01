@@ -127,6 +127,8 @@ export const BOUNDARIES = {
   'packages/components/asset-manager/hooks/useInstalledItemOpener.ts': 'assetHandOffs.tsx',
   'services/gmScreenKeysSettings.ts': 'paletteSettings.ts',
   'appearance/lookPictures.ts': 'paletteSettings.ts',
+  // Atlas 0.21's light and zone popovers stand beside their marker on Atlas's Pixi map; on the board they stand beside the bulb's or the zone's place on the screen.
+  'pixi/lighting/useLightPopoverPosition.ts': 'lightPopoverPosition.ts',
 };
 
 /** Atlas's pictures the copies import with Vite's `?inline`, embedded as data URLs (src/atlasPort/assets). */
@@ -341,6 +343,16 @@ export const NEWER_ENTRIES = [
   'pixi/areas/areaGeometry.ts',
   'tools/axisLock.ts',
   'tools/stabilizer.ts',
+  // Atlas 0.21's Wall tool, Lights and Light zones modes: the light a click places (the collection's presets), the light's popover
+  // (its emission fields, on/off and delete) and the zone's popover. Their place beside the light is the board's own
+  // (shims/lightPopoverPosition.ts); the Pixi markers, interaction and zone editor are not copied: the board takes the press
+  // itself (src/board/wallLights.ts, wallZones.ts).
+  'react/hooks/useMapLightPresets.ts',
+  'pixi/lighting/LightPopover.tsx',
+  'pixi/lighting/LightZonePopover.tsx',
+  'lighting/lightBeam.ts',
+  'lighting/lightArea.ts',
+  'lighting/lightPresetChoice.ts',
   // Atlas 0.19: dice sets that offer advantage only where they have a rule for it (a Plain d20 for a collection without a system).
   'gameSystems/builtInDiceSets.ts',
   'gameSystems/diceSetResolution.ts',

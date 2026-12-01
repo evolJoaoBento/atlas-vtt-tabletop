@@ -7,7 +7,7 @@
 
 import { toGameUnits, type GameUnit } from '../grid/statedDistance';
 import type { LightPresetDefinition } from '../../shims/atlasTypes';
-import type { LightEmission, LightKind } from '../../shims/atlasTypes';
+import type { LightEmission, LightKind } from '../types/lightingTypes';
 import { LIGHT_KINDS, lightKindOf, sameEmission } from './lightPresets';
 
 /**

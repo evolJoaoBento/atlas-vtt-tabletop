@@ -6,7 +6,7 @@ import type { ExploredEditMode } from "../../../lighting/exploredEdits"
 import type { WallToolMode, WallToolSubMode } from "../../../lighting/lightingTool"
 import type { RoomToolOptions } from "../../../stores/roomsSlice"
 import type { StrokeMode } from "../../../tools/shapeStroke"
-import type { LightKind } from "../../../../shims/atlasTypes"
+import type { LightKind } from "../../../types/lightingTypes"
 import type { LightPresetDefinition } from "../../../../shims/atlasTypes"
 import type { ToolChoice } from "./ToolOptionsBar"
 

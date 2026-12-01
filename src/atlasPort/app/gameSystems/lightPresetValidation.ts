@@ -8,7 +8,7 @@
 import { LIGHT_KINDS } from '../lighting/lightPresets';
 import { isRecord } from '../utils/guards';
 import type { LightPresetDefinition, LightPresetUnit } from '../../shims/atlasTypes';
-import type { LightAnimation } from '../../shims/atlasTypes';
+import type { LightAnimation } from '../types/lightingTypes';
 import type { SystemPreset } from '../types/systemPresetTypes';
 import { isHexColor } from '../utils/hexColor';
 import { coneAngle } from '../vision/visionCone';

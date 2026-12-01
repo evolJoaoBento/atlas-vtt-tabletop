@@ -1,6 +1,6 @@
 // Atlas source: src/app/lighting/lightPresets.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
-import type { LightEmission, LightKind } from '../../shims/atlasTypes';
+import type { LightEmission, LightKind } from '../types/lightingTypes';
 import { coneAngle } from '../vision/visionCone';
 
 export type LightPresetId = Exclude<LightKind, 'custom'>;

@@ -2,7 +2,7 @@
 // @ts-nocheck
 import { LIMITED_WALLS } from '../featureFlags';
 import { isRecord } from '../utils/guards';
-import type { LightEmission, LightSource } from '../../shims/atlasTypes';
+import type { LightEmission, LightSource } from '../types/lightingTypes';
 import type { WallSegment } from '../../shims/atlasTypes';
 import { isHexColor } from '../utils/hexColor';
 import { readArea } from './lightArea';

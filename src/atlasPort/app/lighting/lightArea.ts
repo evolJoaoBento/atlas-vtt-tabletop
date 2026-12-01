@@ -1,6 +1,6 @@
 // Atlas source: src/app/lighting/lightArea.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
-import type { LightChanges, LightSource } from '../../shims/atlasTypes';
+import type { LightChanges, LightSource } from '../types/lightingTypes';
 import type { Point } from '../../shims/atlasTypes';
 import { isRecord } from '../utils/guards';
 import { hasArea } from '../vision/polygonArea';

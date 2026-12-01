@@ -2,7 +2,7 @@
 // @ts-nocheck
 import { findSense, senseWithRole } from '../gameSystems/senseRules';
 import { parseTokenSenses } from '../gameSystems/senseValidation';
-import type { TokenVision, TokenVisionDefaults } from '../../shims/atlasTypes';
+import type { TokenVision, TokenVisionDefaults } from '../types/lightingTypes';
 import type { SenseDefinition, SenseRole, TokenSense } from '../../shims/atlasTypes';
 import { positiveNumber } from '../utils/numberInput';
 

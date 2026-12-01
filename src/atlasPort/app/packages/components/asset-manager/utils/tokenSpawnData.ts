@@ -2,7 +2,7 @@
 // @ts-nocheck
 import type { App as ObsidianApp } from 'obsidian';
 import type { ResourceDefinition } from '../../../../resources/resourceTypes';
-import type { TokenVision, TokenVisionDefaults } from '../../../../../shims/atlasTypes';
+import type { TokenVision, TokenVisionDefaults } from '../../../../types/lightingTypes';
 import type { TokenInput } from '../../../../types/viewState';
 import { mapResources } from '../../../../resources/collectionResources';
 import { hitPointResource, rollHitDice, withRolledHitPoints } from '../../../../resources/joiningHitPoints';

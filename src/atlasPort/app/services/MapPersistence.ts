@@ -5,7 +5,7 @@ import type { PersistStorage, StorageValue } from 'zustand/middleware';
 import type { App } from 'obsidian';
 import type { TokenEntity, TextElement, DrawingStroke, NotePin } from '../../shims/atlasTypes';
 import type { WallSegment } from '../../shims/atlasTypes';
-import type { LightSource, LightZone } from '../../shims/atlasTypes';
+import type { LightSource, LightZone } from '../types/lightingTypes';
 import type { WidgetSettings } from '../../shims/atlasTypes';
 import type { CellNumberFormat } from '../grid/cellNumbering';
 import type AtlasVTTPlugin from '../../shims/atlasTypes';

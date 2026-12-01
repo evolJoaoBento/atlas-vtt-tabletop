@@ -1,7 +1,7 @@
 // Atlas source: src/app/creatures/placementVision.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { hasVisionDefaults } from '../gameSystems/visionDefaults';
-import type { TokenVision, TokenVisionDefaults } from '../../shims/atlasTypes';
+import type { TokenVision, TokenVisionDefaults } from '../types/lightingTypes';
 
 /**
  * The vision a token placed from the library starts with: the collection's default (`defaults`),

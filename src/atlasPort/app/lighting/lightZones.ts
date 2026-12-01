@@ -1,6 +1,6 @@
 // Atlas source: src/app/lighting/lightZones.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
-import type { LightZone, SceneLighting } from '../../shims/atlasTypes';
+import type { LightZone, SceneLighting } from '../types/lightingTypes';
 import type { Point } from '../../shims/atlasTypes';
 import { isRecord } from '../utils/guards';
 import { isHexColor } from '../utils/hexColor';

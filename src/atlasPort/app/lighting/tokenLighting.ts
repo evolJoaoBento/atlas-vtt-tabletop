@@ -1,6 +1,6 @@
 // Atlas source: src/app/lighting/tokenLighting.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
-import type { LightEmission, TokenVision, TokenVisionDefaults } from '../../shims/atlasTypes';
+import type { LightEmission, TokenVision, TokenVisionDefaults } from '../types/lightingTypes';
 import type { SenseDefinition, TokenSense } from '../../shims/atlasTypes';
 import type { LightPresetDefinition } from '../../shims/atlasTypes';
 import { defaultLightPreset, emissionOf } from './lightPresetChoice';

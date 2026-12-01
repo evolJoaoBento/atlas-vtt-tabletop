@@ -9,7 +9,7 @@
 
 import type { NotePin } from '../../shims/atlasTypes';
 import type { AudioInput } from '../../shims/atlasTypes';
-import type { LightChanges, LightInput, LightZoneChanges, LightZoneInput } from '../../shims/atlasTypes';
+import type { LightChanges, LightInput, LightZoneChanges, LightZoneInput } from '../types/lightingTypes';
 import type { LevelLinkChanges, LevelLinkInput, LevelSurfaceChanges, LevelSurfaceInput } from '../../shims/atlasTypes';
 import type { MapFeatureChanges } from '../../shims/atlasTypes';
 import type { MeasureChanges } from '../measure/measureTypes';

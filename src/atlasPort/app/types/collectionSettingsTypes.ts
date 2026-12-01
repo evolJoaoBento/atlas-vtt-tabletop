@@ -16,7 +16,7 @@ import type { DiceRules } from '../../shims/atlasTypes';
 import type { RandomTableSource, RarityOption } from '../../shims/atlasTypes';
 import type { InitiativeRules } from '../../shims/atlasTypes';
 import type { LightPresetDefinition } from '../../shims/atlasTypes';
-import type { TokenVisionDefaults } from '../../shims/atlasTypes';
+import type { TokenVisionDefaults } from './lightingTypes';
 import type { SenseDefinition } from '../../shims/atlasTypes';
 import type { StatblockRole, StatblockRoleFolders } from '../../shims/atlasTypes';
 import type { AnyWidget } from '../../shims/atlasTypes';
