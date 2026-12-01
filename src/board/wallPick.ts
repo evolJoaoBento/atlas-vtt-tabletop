@@ -91,6 +91,8 @@ export interface WallMarks {
   zones: readonly ZoneMark[] | null;
   /** The zone being drawn: its corners and where the pointer is. */
   zoneDraft: { points: Point[]; cursor: Point | null } | null;
+  /** The Rooms mode's floor (`wallSpaces`), whose rock the board shades; null outside the mode (and before the walls have rested). */
+  rock: readonly (readonly (readonly number[])[])[] | null;
 }
 
 /** A light zone as the board marks it: its outline on the floor, its handle (where its popover opens), in the zone's own light. */

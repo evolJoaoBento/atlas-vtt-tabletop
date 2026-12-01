@@ -11769,6 +11769,65 @@ feature('wall tool openings', async ({ page, shot }) => {
   await reset();
 });
 
+// ── The Wall tool's Rooms mode, polish: the rock's shade, the ring under a still pointer ────────────────────────────────
+feature('wall tool rooms polish', async ({ page }) => {
+  const tool = (call, arg) => page.evaluate(call, arg);
+  const at = (x, y, h = 0) => tool(([x, y, h]) => window.boardTest.project(x, y, h), [x, y, h]);
+  const rock = () => tool(() => window.boardTest.board.wallRockInfo());
+  const waitRock = (want) => page.waitForFunction((want) => (window.boardTest.board.wallRockInfo() !== null) === want, want, { timeout: 5000 }).then(() => true, () => false);
+  await tool(() => {
+    const { board, modes, pinStore } = window.boardTest;
+    modes.on = true; modes.mode = 'edit';
+    board.setWallTool(false);
+    // One closed room: four walls of one chain.
+    const corners = [[300, 400], [700, 400], [700, 800], [300, 800]];
+    const walls = {};
+    corners.forEach((c, i) => { const n = corners[(i + 1) % 4]; walls[`r${i}`] = { id: `r${i}`, kind: 'wall', type: 'solid', p1: { x: c[0], y: c[1] }, p2: { x: n[0], y: n[1] }, chainId: 'room' }; });
+    pinStore.setState({ objects: { ...pinStore.getState().objects, walls } });
+    board.map.walls = Object.values(walls).map((w) => ({ id: w.id, type: 'solid', p1: w.p1, p2: w.p2, chain: 'room' }));
+    board.wallsChanged();
+    window.boardTest.wallTool.setMode('rooms');
+    pinStore.getState().setRoomTool({ action: 'carve', shape: 'brush', stabilize: false });
+    board.refreshToolbar();
+    board.camera.goal.yaw = 0; board.camera.goal.pitch = 0.9; board.camera.goal.target.x = 560; board.camera.goal.target.z = 600; board.camera.goal.distance = 1100; board.camera.snap(); board.wake(true);
+  });
+  await wait(400);
+  await tool(() => window.boardTest.board.setWallTool(true));
+  check('wall tool rooms polish: the rock is shaded once the walls have rested (one 3D mesh with the room cut out)', await waitRock(true));
+  const info = await rock();
+  check('wall tool rooms polish: the shade is a few triangles, not a drawing per wall', !!info && info.triangles >= 8 && info.triangles < 400, JSON.stringify(info));
+  await tool(() => window.boardTest.wallTool.setMode('draw'));
+  check('wall tool rooms polish: the Walls mode has no shade', await waitRock(false));
+  await tool(() => window.boardTest.wallTool.setMode('rooms'));
+  check('wall tool rooms polish: Rooms brings it back', await waitRock(true));
+  // The walls' own marks stay in Rooms mode, as Atlas's wall layer shows with the tool in any mode.
+  check('wall tool rooms polish: the walls keep their marks in Rooms mode', (await tool(() => window.boardTest.board.wallMarksInfo()))?.walls === 4);
+  // The ring follows the camera under a pointer at rest.
+  const p = await at(500, 600);
+  await page.mouse.move(p.x - 30, p.y - 20);
+  await page.mouse.move(p.x, p.y, { steps: 4 });
+  await wait(400);
+  const ringAt = () => tool(() => window.boardTest.board.wallMarks?.rooms?.ring?.at ?? null);
+  const first = await ringAt();
+  check('wall tool rooms polish: the brush shows its ring under the pointer', !!first && Math.abs(first.x - 500) < 40, JSON.stringify(first));
+  await tool(() => { const { board } = window.boardTest; board.camera.goal.target.x += 150; board.camera.snap(); board.wake(true); });
+  await wait(600);
+  const second = await ringAt();
+  check('wall tool rooms polish: the camera moving under a pointer at rest takes the ring along with the floor under it', !!second && Math.abs(second.x - first.x) > 60, JSON.stringify([first, second]));
+  // Alt pressed without moving flips carve to fill.
+  const filling = () => tool(() => window.boardTest.board.wallMarks?.rooms?.filling ?? null);
+  const before = await filling();
+  await page.keyboard.down('Alt');
+  await wait(300);
+  const during = await filling();
+  await page.keyboard.up('Alt');
+  await wait(300);
+  const after = await filling();
+  check('wall tool rooms polish: Alt pressed with the pointer still flips the stroke to filling, and letting go flips it back', before === false && during === true && after === false, JSON.stringify([before, during, after]));
+  await tool(() => { const { board, pinStore } = window.boardTest; board.setWallTool(false); pinStore.setState({ objects: { ...pinStore.getState().objects, walls: {} } }); board.map.walls = []; board.wallsChanged(); });
+  check('wall tool rooms polish: putting the tool away takes the shade off', await waitRock(false));
+});
+
 // ── The fog tool's right-click menu: Reveal / Delete on fog, Hide / Delete on revealed ground ───────────────────────────
 feature('fog menu', async ({ page, shot }) => {
   const at = (x, y) => page.evaluate(([x, y]) => window.boardTest.project(x, y, 0), [x, y]);

@@ -43,6 +43,7 @@ import { markOf, pickWallEnd, pickWallLine, type Project, type WallLike, type Wa
 import { BoardLights } from './wallLights';
 import { BoardZones, zoneRecord } from './wallZones';
 import { OPENING_SPEC } from './wallOpenings';
+import { wallSpaces } from '../atlasPort/app/lighting/wallSpaces';
 import { BoardRooms } from './wallRooms';
 import type { Point3 } from './drawSurface';
 
@@ -73,6 +74,8 @@ export interface WallToolBoard {
   lightPoint(id: string): PopoverAnchor | null;
   /** The board's canvas (what a held zone corner watches for a lost pointer). */
   canvasElement(): HTMLCanvasElement;
+  /** Names where the camera is and how it looks. */
+  viewKey(): string;
 }
 
 export interface WallToolDeps {
@@ -150,6 +153,9 @@ class WallStandIn {
   };
 }
 
+/** How long the walls must rest before the rock's shade is found anew, in milliseconds (Atlas's `ROOMS_REST_MS`). */
+const ROCK_REST_MS = 120;
+
 interface SegmentEvent { p1: Point; p2: Point; type: string; chainId: string }
 
 /** The modes of the tool the board has: Atlas's Rooms, Walls, Lights, Light zones and Openings (Explored memory is not on the board). */
@@ -166,6 +172,13 @@ export class BoardWallTool {
   private popover: { light: string | null; zone: string | null; opening: string | null } = { light: null, zone: null, opening: null };
   private readonly lights: BoardLights;
   private zones: BoardZones | null = null;
+  /** Where the pointer last was on the board (client pixels) and the keys held, for the brush ring to follow the camera and the keys. */
+  private tracked: { x: number; y: number; keys: WallKeys } | null = null;
+  private trackedView = '';
+  /** The floor of the rooms for the rock's shade: found once the walls have rested (Atlas's `ROOMS_REST_MS`), and what it was found for. */
+  private rockFor: unknown = null;
+  private rockSpaces: ReturnType<typeof wallSpaces> | null = null;
+  private rockTimer: ReturnType<typeof setTimeout> | null = null;
   private openings: BoardZones | null = null;
   /** The lights selected, a new list each time the selection changes. */
   private selectedLights: readonly string[] = [];
@@ -364,6 +377,8 @@ export class BoardWallTool {
     this.zones = null;
     this.openings?.destroy();
     this.openings = null;
+    if (this.rockTimer !== null) { clearTimeout(this.rockTimer); this.rockTimer = null; }
+    this.tracked = null;
     if (next) {
       this.syncMode();
       const board = this.deps.board();
@@ -608,7 +623,51 @@ export class BoardWallTool {
 
   /** The pointer left the board: the Rooms mode's brush ring goes. */
   pointerLeft(): void {
+    this.tracked = null;
     if (this.on && this.mode() === 'rooms') this.rooms.pointerLeft();
+  }
+
+  /** Where the pointer is on the board, whatever has the press (a camera drag too): the brush ring keeps its place under it when the camera moves. */
+  track(clientX: number, clientY: number, keys: WallKeys): void {
+    if (this.on) this.tracked = { x: clientX, y: clientY, keys };
+  }
+
+  /** Once a frame: the Rooms mode's ring under a pointer that rests follows the camera moving under it (the view is read only then). */
+  frame(): void {
+    if (!this.tracked || this.mode() !== 'rooms' || this.rooms.busy) return;
+    const key = this.deps.board()?.viewKey() ?? '';
+    if (key === this.trackedView) return;
+    this.trackedView = key;
+    this.reaim();
+  }
+
+  /** Alt or Shift went down or up with the pointer at rest: the ring and the shape follow the keys, as Atlas's watching the window does. */
+  modifiers(keys: { alt: boolean; shift: boolean }): void {
+    if (!this.tracked) return;
+    this.tracked = { ...this.tracked, keys: { ...this.tracked.keys, alt: keys.alt, shift: keys.shift } };
+    if (this.mode() === 'rooms' && !this.rooms.busy) this.reaim();
+  }
+
+  private reaim(): void {
+    const at = this.tracked;
+    if (!at) return;
+    const point = this.aim(at.x, at.y);
+    if (point) this.rooms.pointerMove(point, { alt: at.keys.alt, shift: at.keys.shift });
+  }
+
+  /** The floor of the rooms, once the walls of the level have rested a moment (finding them takes tens of milliseconds on a large map). */
+  private rockOf(): ReturnType<typeof wallSpaces> | null {
+    const walls = wallsOf(this.view.getState());
+    if (walls !== this.rockFor && this.rockTimer === null) {
+      this.rockTimer = setTimeout(() => {
+        this.rockTimer = null;
+        if (!this.on) return;
+        this.rockFor = wallsOf(this.view.getState());
+        this.rockSpaces = wallSpaces(this.rockFor as never);
+        this.pushMarks();
+      }, ROCK_REST_MS);
+    }
+    return this.rockSpaces;
   }
 
   /** A double click ends the chain being drawn. */
@@ -731,6 +790,7 @@ export class BoardWallTool {
       door: this.stand.door ?? this.rooms.doorPreview(),
       rooms: this.mode() === 'rooms' ? this.rooms.preview() : null,
       lights: this.selectedLights,
+      rock: this.mode() === 'rooms' ? this.rockOf() : null,
       zones: areas?.zones ?? null,
       zoneDraft: areas && areas.draft.length > 0 ? { points: areas.draft, cursor: areas.cursor } : null,
     };

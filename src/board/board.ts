@@ -48,6 +48,7 @@ import type { BoardDrawSelection } from './drawSelection';
 import { facesUp, type BoardDrawTool, type DrawHit, type DrawToolBoard, type ScreenInk } from './drawTool';
 import type { BoardWallTool, WallToolBoard } from './wallTool';
 import { markColor, resampled, thinnedTo, type Project, type WallMarks } from './wallPick';
+import { rockShapes } from './wallRock';
 import type { Point3, WallFrame } from './drawSurface';
 import { PaintDepth } from './paintDepth';
 import { disposePinCell, pinCellMesh } from './pinCellMesh';
@@ -878,6 +879,9 @@ export class Board {
   private wallMarks: WallMarks | null = null;
   private wallMarksSvg: SVGSVGElement | null = null;
   private wallMarksView = '';
+  private wallRock: THREE.Mesh | null = null;
+  private wallRockFrom: WallMarks['rock'] | undefined = undefined;
+  private wallRockGround = '';
   /** The 3D marks of the walls (strips along their feet, dots at their ends), what they were made from, and what they show. */
   private wallMarkGroup: THREE.Group | null = null;
   private wallMarkedWalls: WallMarks['walls'] | null = null;
@@ -2950,7 +2954,7 @@ export class Board {
     // camera is placed, so the frame that settles it draws the ring settled too).
     this.fogTool?.frame();
     // The Wall tool's marks follow the camera.
-    if (this.wallMarks) this.drawWallMarks();
+    if (this.wallMarks) { this.host.wallTool?.frame(); this.drawWallMarks(); }
     // The walls changed since the last frame (a chain's corner, a dragged end, an undo): stood again once.
     if (this.wallsDirty) { this.wallsDirty = false; this.updateWalls(); }
     if (this.lightsDirty) { this.lightsDirty = false; this.applyLighting(); }
@@ -4223,6 +4227,13 @@ export class Board {
       if (event.type === 'keyup' && !event.ctrlKey && !event.metaKey && !event.altKey) { this.hoverSpell(null); this.showSpellCard(null, { clientX: 0, clientY: 0 }); }
       if (this.press?.kind !== 'height' && this.press?.kind !== 'propScale' && this.press?.kind !== 'propLift') this.ctrlHandles(event.altKey ? 'width' : event.ctrlKey || event.metaKey ? 'height' : null);
     };
+    // Alt or Shift pressed or let go with the pointer at rest, wherever the focus is: the Wall tool's Rooms ring follows the key.
+    const modifier = (event: KeyboardEvent): void => {
+      if ((event.key === 'Alt' || event.key === 'Shift') && this.wallToolOn && this.editing) this.host.wallTool?.modifiers({ alt: event.altKey, shift: event.shiftKey });
+    };
+    win?.addEventListener('keydown', modifier);
+    win?.addEventListener('keyup', modifier);
+    this.stops.push(() => { win?.removeEventListener('keydown', modifier); win?.removeEventListener('keyup', modifier); });
     const lost = (): void => { if (this.press?.kind !== 'height' && this.press?.kind !== 'propScale' && this.press?.kind !== 'propLift') this.ctrlHandles(null); };
     win?.addEventListener('keydown', ctrl);
     // Esc stops painting wherever the focus is (the gallery, say), unless it is for a field or a dialog.
@@ -5192,6 +5203,7 @@ export class Board {
     if (this.waterTool) { this.brushAt = this.boardPoint(event.clientX, event.clientY); this.showBrush(); }
     if (this.fogTool?.on) this.fogTool.move(event.clientX, event.clientY, { shift: event.shiftKey, ctrl: event.ctrlKey || event.metaKey }, event.altKey);
     if (press?.kind === 'fog') return;
+    if (this.wallToolOn && this.editing) this.host.wallTool?.track(event.clientX, event.clientY, { shift: event.shiftKey, ctrl: event.ctrlKey || event.metaKey, alt: event.altKey });
     if (this.drawToolOn && (!press || press.kind === 'draw' || (press.kind === 'camera' && !press.moved))) {
       this.host.drawTool?.move(event.clientX, event.clientY, { x: event.clientX, y: event.clientY }, { shift: event.shiftKey, alt: event.altKey });
     }
@@ -5844,17 +5856,60 @@ export class Board {
     this.wallMarksView = '';
     if (!marks) {
       if (this.wallMarkGroup) this.wallMarkGroup.visible = false;
+      this.buildRock(null);
       this.wallMarkedWalls = null;
       this.wallMarkedZones = null;
       this.wallMarksStat = null;
       if (this.wallMarkedLights) { this.wallMarkedLights = null; this.rig.setSelected([], accent(this.container)); this.wake(true); }
     } else {
       if (marks.walls !== this.wallMarkedWalls || marks.zones !== this.wallMarkedZones || this.wallMarkedGround !== this.inkGround().key) this.buildWallMarks(marks);
+      if (marks.rock !== this.wallRockFrom || this.wallRockGround !== this.inkGround().key) this.buildRock(marks.rock);
       if (marks.lights !== this.wallMarkedLights) { this.wallMarkedLights = marks.lights; this.rig.setSelected(marks.lights, accent(this.container)); this.wake(true); }
       if (this.wallMarkGroup) this.wallMarkGroup.visible = true;
     }
     this.drawWallMarks();
     this.wake();
+  }
+
+  /**
+   * The Rooms mode's rock: the map darkened but for the floor the walls close in (Atlas's `RoomOverlay`), one translucent mesh at the
+   * ground (a vertex at a time), built when the rooms or the ground change and taken off outside the mode.
+   */
+  private buildRock(rock: WallMarks['rock']): void {
+    this.wallRockFrom = rock;
+    this.wallRockGround = this.inkGround().key;
+    if (this.wallRock) {
+      this.scene.remove(this.wallRock);
+      this.wallRock.geometry.dispose();
+      (this.wallRock.material as THREE.Material).dispose();
+      this.wallRock = null;
+      this.wake();
+    }
+    const size = this.mapSizeKnown ? this.mapSize : null;
+    if (!rock || !size) return;
+    const ground = this.inkGround().height;
+    const positions: number[] = [];
+    for (const shape of rockShapes(rock as never, size.width, size.height)) {
+      const contour = shape.contour.map((p) => new THREE.Vector2(p.x, p.y));
+      const holes = shape.holes.map((hole) => hole.map((p) => new THREE.Vector2(p.x, p.y)));
+      const faces = THREE.ShapeUtils.triangulateShape(contour, holes);
+      const points = [...contour, ...holes.flat()];
+      for (const face of faces) for (const index of face) { const p = points[index]!; positions.push(p.x, (ground?.(p.x, p.y) ?? 0) + 0.3, p.y); }
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.45, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+    mesh.renderOrder = 8;
+    mesh.frustumCulled = false;
+    mesh.name = 'wall-rock';
+    this.wallRock = mesh;
+    this.scene.add(mesh);
+    this.wake();
+  }
+
+  /** The rock of the Rooms mode as built, for a test: how many triangles it has (null: none shown). */
+  wallRockInfo(): { triangles: number } | null {
+    return this.wallRock ? { triangles: this.wallRock.geometry.getAttribute('position').count / 3 } : null;
   }
 
   /** What the Wall tool's marks show now, for a test: walls, those selected, their ends; null while hidden. */
@@ -9754,6 +9809,7 @@ export class Board {
       this.screenInk?.remove();
       this.wallMarksSvg?.remove();
       this.wallMarkGroup?.removeFromParent();
+      this.wallRock?.removeFromParent();
       this.wallDot?.dispose();
       this.inkSelectionBar?.dispose();
       this.renderer.dispose();
