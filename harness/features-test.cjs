@@ -10859,7 +10859,8 @@ feature('draw selection', async ({ page, shot }) => {
     const box = () => tool(() => { const piece = window.boardTest.board.inks.find((one) => one.ink.wall?.door); if (!piece) return null; const b = new window.boardTest.Box3().setFromObject(piece.object3d); return [b.min.x, b.min.z]; });
     const before = await box();
     await tool((id) => { window.boardTest.board.walls.setOpen(id, true); window.boardTest.board.wake(true); }, doorSpot.door);
-    await wait(900);
+    // The swing takes half a second of frame time, and a frame's step is capped: on a page that draws in software a frame takes a while, so wait for the leaf rather than for the clock.
+    await page.waitForFunction(([from]) => { const piece = window.boardTest.board.inks.find((one) => one.ink.wall?.door); if (!piece) return false; const b = new window.boardTest.Box3().setFromObject(piece.object3d); return Math.hypot(b.min.x - from[0], b.min.z - from[1]) > 5; }, [before], { timeout: 15000 }).catch(() => undefined);
     const after = await box();
     await tool((id) => { window.boardTest.board.walls.setOpen(id, false); window.boardTest.board.wake(true); }, doorSpot.door);
     check('draw tool: paint on a door\'s leaf names the door and turns with the leaf when it opens', !!onDoor && !!before && !!after && Math.hypot(after[0] - before[0], after[1] - before[1]) > 5, JSON.stringify([onDoor?.tabletop, before, after]));
