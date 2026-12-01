@@ -96,6 +96,7 @@ export type PlayMode<_A = any, _B = any, _C = any> = any;
 export type PlayerBadgeNumbers<_A = any, _B = any, _C = any> = any;
 export type PlayerRollSources<_A = any, _B = any, _C = any> = any;
 export type Point<_A = any, _B = any, _C = any> = any;
+export type PolygonAreaOverlay<_A = any, _B = any, _C = any> = any;
 export type PreviewAnchorRef<_A = any, _B = any, _C = any> = any;
 export type PreviewWindowLayout<_A = any, _B = any, _C = any> = any;
 export type RandomTableKind<_A = any, _B = any, _C = any> = any;

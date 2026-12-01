@@ -161,6 +161,8 @@ export const ALLOWED_PACKAGES = [
   'three',
   // Obsidian's editor, which Atlas's pin note opening reads (services/noteHeadings.ts); Obsidian provides it (esbuild's externals).
   '@codemirror/view',
+  // Type-only imports (`import type`) of Atlas's Pixi types by the polygon area editor, which the board drives with stand-ins; erased by the bundler.
+  'pixi.js', 'pixi-viewport',
 ];
 
 /**
@@ -353,6 +355,8 @@ export const NEWER_ENTRIES = [
   'lighting/lightBeam.ts',
   'lighting/lightArea.ts',
   'lighting/lightPresetChoice.ts',
+  'pixi/areas/PolygonAreaEditor.ts',
+  'pixi/lighting/lightZoneGeometry.ts',
   // Atlas 0.19: dice sets that offer advantage only where they have a rule for it (a Plain d20 for a collection without a system).
   'gameSystems/builtInDiceSets.ts',
   'gameSystems/diceSetResolution.ts',
