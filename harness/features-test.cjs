@@ -1055,7 +1055,11 @@ feature('narrow toolbar', async ({ page, shot }) => {
     return { left: r.left, right: r.right, width: r.width, buttons, view: document.getElementById('board').clientWidth };
   });
   const paneWidth = (px) => page.evaluate((px) => { document.getElementById('board').style.width = `${px}px`; }, px);
-  await paneWidth(1060);
+  // Wide enough for every tool of the bar at once (the window too): the Wall tool's button (Edit mode, shown with no mode) added one.
+  const WIDE = 1300;
+  const window0 = page.viewportSize();
+  await page.setViewportSize({ width: 1400, height: window0.height });
+  await paneWidth(WIDE);
   await wait(300);
   const wide = await bar();
   check('36 wide pane: every button is on the bar', wide.buttons.includes('Dice') && !wide.buttons.includes('Stat sheet') && !wide.buttons.includes('More tools'), JSON.stringify(wide.buttons));
@@ -1073,10 +1077,11 @@ feature('narrow toolbar', async ({ page, shot }) => {
   await page.keyboard.press('Escape');
   await wait(200);
   check('36 Escape closes the menu', await page.evaluate(() => { const m = document.querySelector('.atlas-tabletop-more-menu'); return !m || m.hidden; }));
-  await paneWidth(1060);
+  await paneWidth(WIDE);
   await wait(600);
   const back = await bar();
   check('36 widening the pane brings the tools back', back.buttons.includes('Dice') && !back.buttons.includes('More tools'), JSON.stringify(back.buttons));
+  await page.setViewportSize(window0);
 });
 
 // ── Item 38: readability in Obsidian's light theme ─────────────────────────────────────────────────────────────
@@ -10892,11 +10897,13 @@ feature('wall tool', async ({ page, shot }) => {
     if (shift) await page.keyboard.up('Shift');
     await wait(250);
   };
-  const resetWalls = () => tool(() => { const { pinStore, wallRecord } = window.boardTest; pinStore.setState({ objects: { ...pinStore.getState().objects, walls: {} } }); for (const list of Object.values(wallRecord)) list.length = 0; });
+  const resetWalls = () => tool(() => { const { pinStore, wallRecord } = window.boardTest; pinStore.setState({ objects: { ...pinStore.getState().objects, walls: {} } }); for (const list of Object.values(wallRecord)) list.length = 0; const { board } = window.boardTest; board.map.walls = []; board.wallsChanged(); });
+  const settleWalls = () => page.waitForFunction(() => window.boardTest.board.walls.paintables.length === 0 && window.boardTest.board.map.walls.length === 0, null, { timeout: 5000 }).catch(() => undefined);
   const marks = () => tool(() => { const svg = document.querySelector('.atlas-tabletop-wall-marks'); return svg && svg.style.display !== 'none' ? { walls: svg.querySelectorAll('g[data-wall]').length, selected: svg.querySelectorAll('g[data-selected]').length, handles: svg.querySelectorAll('circle[data-handle]').length, rubber: !!svg.querySelector('[data-rubber="line"]'), face: !!svg.querySelector('[data-rubber="face"]'), start: !!svg.querySelector('[data-rubber="start"]') } : null; });
   await tool(() => { const { board, modes, pinStore } = window.boardTest; modes.on = true; modes.mode = 'edit'; pinStore.getState().setLightingTool({ mode: 'rooms', drawMode: 'point-to-point' }); board.refreshToolbar(); board.camera.goal.yaw = 0; board.camera.goal.pitch = 0.9; board.camera.goal.target.x = 560; board.camera.goal.target.z = 760; board.camera.goal.distance = 1100; board.camera.snap(); board.wake(true); });
   await resetWalls();
-  await wait(500);
+  await settleWalls();
+  await wait(300);
   const startWalls = await shown();
   check('wall tool: the map begins with no wall of the level in the way', startWalls === 0 && (await stood()) === 0, JSON.stringify([startWalls, await stood()]));
 
