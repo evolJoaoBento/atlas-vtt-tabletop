@@ -10926,7 +10926,7 @@ feature('wall tool', async ({ page, shot }) => {
   check('wall tool: taking it up leaves Atlas\'s own tool choice (Rooms) as it was, and puts the Draw tool away', bars.mapTool === 'rooms' && !bars.draw);
   // The Walls mode: its button in the modes bar (Atlas\'s own tool keeps its choice, whatever the board takes).
   await page.locator('.atlas-tabletop-wall-slot .atlas-tool-bar--modes button').nth(1).click();
-  await wait(500);
+  await page.waitForFunction(() => document.querySelectorAll('.atlas-tabletop-wall-slot .atlas-tool-bar--tools button').length === 2, null, { timeout: 8000 }).catch(() => undefined);
   const wallBars = await tool(() => ({ modes: [...document.querySelectorAll('.atlas-tabletop-wall-slot .atlas-tool-bar--modes button')].map((b) => [b.querySelector('.sr-only')?.textContent.trim(), b.getAttribute('aria-pressed')]), tools: [...document.querySelectorAll('.atlas-tabletop-wall-slot .atlas-tool-bar--tools button')].map((b) => [b.querySelector('.sr-only')?.textContent.trim(), b.getAttribute('aria-pressed')]), mapTool: window.boardTest.pinStore.getState().lightingTool.mode }));
   check('wall tool: the Walls button shows point to point and freehand, and Atlas\'s own tool choice is still Rooms', wallBars.modes[1][1] === 'true' && wallBars.modes[0][1] !== 'true' && wallBars.tools.length === 2 && /point/i.test(wallBars.tools[0][0]) && wallBars.tools[0][1] === 'true' && /free/i.test(wallBars.tools[1][0]) && wallBars.mapTool === 'rooms', JSON.stringify(wallBars));
   await shot('wall-bars');
