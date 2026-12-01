@@ -851,8 +851,8 @@ async function main(): Promise<void> {
     grid: { enabled: true, visible: true, type: 'square', size: 70, offsetX: 0, offsetY: 0 },
     lighting: { enabled: true, ambient: 0.1 },
     // Atlas's light popovers (the board's Wall tool keeps its own open state; these say the Atlas has them).
-    openLightPopover: () => {}, closeLightPopover: () => {}, openLightZonePopover: () => {}, closeLightZonePopover: () => {},
-    objects: { drawings: {}, texts: {}, lights: {}, lightZones: {}, walls: Object.fromEntries(map.walls.map((w) => [w.id, { id: w.id, kind: 'wall', type: w.type, p1: w.p1, p2: w.p2, ...(w.chain && { chainId: w.chain }), ...(w.type !== 'solid' && { closed: w.closed }), ...(w.direction && { direction: w.direction }) }])), pins: Object.fromEntries(map.pins.map((pin) => [pin.id, { id: pin.id, kind: 'pin', x: pin.x, y: pin.y, notePath: pin.notePath, icon: pin.icon, ...(pin.label && { label: pin.label }) }])) },
+    openLightPopover: () => {}, closeLightPopover: () => {}, openLightZonePopover: () => {}, closeLightZonePopover: () => {}, openLevelSurfacePopover: () => {}, closeLevelSurfacePopover: () => {},
+    objects: { drawings: {}, texts: {}, lights: {}, lightZones: {}, levelSurfaces: {}, walls: Object.fromEntries(map.walls.map((w) => [w.id, { id: w.id, kind: 'wall', type: w.type, p1: w.p1, p2: w.p2, ...(w.chain && { chainId: w.chain }), ...(w.type !== 'solid' && { closed: w.closed }), ...(w.direction && { direction: w.direction }) }])), pins: Object.fromEntries(map.pins.map((pin) => [pin.id, { id: pin.id, kind: 'pin', x: pin.x, y: pin.y, notePath: pin.notePath, icon: pin.icon, ...(pin.label && { label: pin.label }) }])) },
     addNotePin: (x: number, y: number, notePath: string, icon?: string, options: { hex?: boolean } = {}) => {
       const id = `pin-${Object.keys((get().objects as { pins: object }).pins).length + 1}`;
       pinRecord.adds.push({ x, y, notePath, icon, ...options });
@@ -862,7 +862,7 @@ async function main(): Promise<void> {
       return id;
     },
     patchObject: (kind: string, id: string, patch: Record<string, unknown>) => {
-      if (kind === 'walls' || kind === 'lights' || kind === 'lightZones') { wallRecord.patches.push({ kind, id, ...patch }); sceneWrite((draft) => patchObjectIn(draft as never, kind as never, id, patch as never)); return; }
+      if (kind === 'walls' || kind === 'lights' || kind === 'lightZones' || kind === 'levelSurfaces') { wallRecord.patches.push({ kind, id, ...patch }); sceneWrite((draft) => patchObjectIn(draft as never, kind as never, id, patch as never)); return; }
       pinRecord.patches.push({ kind, id, ...patch });
       const all = (get().objects as { pins: Record<string, Record<string, unknown>> }).pins;
       const pins = { ...all, [id]: { ...all[id], ...patch } };
@@ -870,8 +870,8 @@ async function main(): Promise<void> {
       showPins(pins as never);
     },
     removeObjects: (ids: string[]) => {
-      const sceneObjects = get().objects as { walls: Record<string, unknown>; lights?: Record<string, unknown>; lightZones?: Record<string, unknown> };
-      if (ids.some((id) => sceneObjects.walls[id] || sceneObjects.lights?.[id] || sceneObjects.lightZones?.[id])) { wallRecord.removed.push(...ids); sceneWrite((draft) => removeObjectsIn(draft as never, ids, 'stay')); return; }
+      const sceneObjects = get().objects as { walls: Record<string, unknown>; lights?: Record<string, unknown>; lightZones?: Record<string, unknown>; levelSurfaces?: Record<string, unknown> };
+      if (ids.some((id) => sceneObjects.walls[id] || sceneObjects.lights?.[id] || sceneObjects.lightZones?.[id] || sceneObjects.levelSurfaces?.[id])) { wallRecord.removed.push(...ids); sceneWrite((draft) => removeObjectsIn(draft as never, ids, 'stay')); return; }
       pinRecord.removed.push(...ids);
       const objects = get().objects as { pins: Record<string, never>; drawings: Record<string, never>; texts: Record<string, never> };
       const without = (record: Record<string, never>): Record<string, never> => Object.fromEntries(Object.entries(record).filter(([id]) => !ids.includes(id)));

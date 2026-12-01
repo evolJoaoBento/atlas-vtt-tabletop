@@ -25,7 +25,39 @@ export function zoneColor(zone: { ambient: number; ambientColor?: string }): str
 /** The light zones record of the level a store state shows. */
 export const zoneRecord = (state: unknown): Record<string, unknown> | undefined => (levelObjects(state as never) as { lightZones?: Record<string, unknown> }).lightZones;
 
+/** What kind of area the editor edits: Atlas's light zones, or the openings of its Openings mode. */
+export interface AreaSpec {
+  /** The records of the level a store state shows. */
+  record(state: unknown): Record<string, unknown> | undefined;
+  list(record: Record<string, unknown> | undefined): any[];
+  /** Writes a closed area (the store's `addObject` of its collection) and returns its id. */
+  create(store: StoreApi<Record<string, any>>, polygon: Point[]): string;
+  /** `reshape` writes the corners to this collection. */
+  collection: string;
+  maxAreas: number;
+  maxCorners: number;
+  /** The colour (`#rrggbb`) the area's marks have. */
+  color(area: any): string;
+}
+
+/** The light zones. */
+export const ZONE_SPEC: AreaSpec = {
+  record: zoneRecord,
+  list: (record) => lightZoneList(record as never),
+  // The scene's own level, and its tint: closing a zone changes nothing on the map until the GM sets its light.
+  create: (store, polygon) => {
+    const ambient = Math.min(1, Math.max(0, store.getState().lighting?.ambient ?? 0.1));
+    return store.getState().addObject('lightZones', { polygon, ambient });
+  },
+  collection: 'lightZones',
+  maxAreas: MAX_LIGHT_ZONES,
+  maxCorners: MAX_ZONE_CORNERS,
+  color: zoneColor,
+};
+
 export interface ZonesDeps {
+  /** What is edited (default: the light zones). */
+  spec?: AreaSpec;
   /** The tool's view of Atlas's store. */
   store: StoreApi<Record<string, any>>;
   canvas: HTMLCanvasElement;
@@ -56,9 +88,13 @@ export class BoardZones {
   /** A press is held: the editor has a corner of a zone in hand, or took the press. */
   private pressed = false;
 
+  private readonly spec: AreaSpec;
+
   constructor(private readonly deps: ZonesDeps) {
     const { store, canvas } = deps;
-    const zones = (): any[] => lightZoneList(zoneRecord(store.getState()) as never);
+    const spec = deps.spec ?? ZONE_SPEC;
+    this.spec = spec;
+    const zones = (): any[] => spec.list(spec.record(store.getState()));
     const viewport = { get scale() { return { x: deps.zoom() }; }, on: () => undefined, off: () => undefined };
     const overlay = {
       view: { visible: true },
@@ -76,24 +112,21 @@ export class BoardZones {
       overlay: overlay as never,
       handleOf: (zone: { polygon: Point[] }) => areaHandlePoint(zone.polygon),
       areas: {
-        list: (state: never) => lightZoneList(zoneRecord(state) as never),
+        list: (state: never) => spec.list(spec.record(state)),
         selected: () => deps.selected(),
-        changed: (state: never, previous: never) => zoneRecord(state) !== zoneRecord(previous),
+        changed: (state: never, previous: never) => spec.record(state) !== spec.record(previous),
         select: (id: string | null) => deps.select(id),
-        // The scene's own level, and its tint: closing a zone changes nothing on the map until the GM sets its light.
         create: (polygon: Point[]) => {
-          const state = store.getState();
-          const ambient = Math.min(1, Math.max(0, state.lighting?.ambient ?? 0.1));
-          deps.select(state.addObject('lightZones', { polygon, ambient }));
+          deps.select(spec.create(store, polygon));
         },
-        reshape: (id: string, polygon: Point[]) => store.getState().patchObject('lightZones', id, { polygon }),
+        reshape: (id: string, polygon: Point[]) => store.getState().patchObject(spec.collection, id, { polygon }),
         remove: (id: string) => store.getState().removeObjects([id]),
         mayBegin: () => {
-          if (zones().length < MAX_LIGHT_ZONES) return true;
+          if (zones().length < spec.maxAreas) return true;
           deps.full();
           return false;
         },
-        maxCorners: MAX_ZONE_CORNERS,
+        maxCorners: spec.maxCorners,
         snap: (point: Point, { altKey }: { altKey: boolean }) => (placesFreely(store.getState() as never, 'lightingSnap', altKey) ? point : snapToWallEnd(point, (levelObjects(store.getState() as never) as { walls: never }).walls, deps.zoom())),
       } as never,
     });
@@ -102,7 +135,7 @@ export class BoardZones {
   /** The zones as marks: the same list while the zones and the selection are the same. */
   private marksOf(areas: readonly any[], selected: string | null): ZoneMark[] {
     if (this.marked && this.marked.areas === areas && this.marked.selected === selected) return this.marked.marks;
-    const marks = areas.map((zone): ZoneMark => ({ id: zone.id, polygon: zone.polygon, handle: areaHandlePoint(zone.polygon), color: zoneColor(zone), selected: zone.id === selected }));
+    const marks = areas.map((zone): ZoneMark => ({ id: zone.id, polygon: zone.polygon, handle: areaHandlePoint(zone.polygon), color: this.spec.color(zone), selected: zone.id === selected }));
     this.marked = { areas, selected, marks };
     return marks;
   }

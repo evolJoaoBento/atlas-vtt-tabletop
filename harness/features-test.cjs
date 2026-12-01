@@ -10920,8 +10920,8 @@ feature('wall tool', async ({ page, shot }) => {
     mapTool: window.boardTest.pinStore.getState().lightingTool.mode,
     draw: window.boardTest.board.drawToolActive,
   }));
-  check('wall tool: its button takes it up, with Atlas\'s bars above the toolbar, opening on Rooms as Atlas\'s tool does: Rooms (chosen) and Walls, Snap, then the rooms\' tools', bars.on && bars.modes.length >= 5
-    && /room/i.test(bars.modes[0][0]) && bars.modes[0][1] === false && bars.modes[0][2] === 'true' && /wall/i.test(bars.modes[1][0]) && bars.modes[1][2] !== 'true' && /light/i.test(bars.modes[2][0]) && /zone/i.test(bars.modes[3][0]) && /snap/i.test(bars.modes[4][0])
+  check('wall tool: its button takes it up, with Atlas\'s bars above the toolbar, opening on Rooms as Atlas\'s tool does: Rooms (chosen) and Walls, Snap, then the rooms\' tools', bars.on && bars.modes.length >= 6
+    && /room/i.test(bars.modes[0][0]) && bars.modes[0][1] === false && bars.modes[0][2] === 'true' && /wall/i.test(bars.modes[1][0]) && bars.modes[1][2] !== 'true' && /light/i.test(bars.modes[2][0]) && /zone/i.test(bars.modes[3][0]) && /opening/i.test(bars.modes[4][0]) && /snap/i.test(bars.modes[5][0])
     && bars.tools.length >= 7 && /carve/i.test(bars.tools[0][0]) && /fill/i.test(bars.tools[1][0]) && /door/i.test(bars.tools[2][0]) && /rect/i.test(bars.tools[3][0]) && /point/i.test(bars.tools[4][0]) && /lasso/i.test(bars.tools[5][0]) && /brush/i.test(bars.tools[6][0])
     && !bars.tools.some(([name]) => /bucket/i.test(name)), JSON.stringify(bars));
   check('wall tool: taking it up leaves Atlas\'s own tool choice (Rooms) as it was, and puts the Draw tool away', bars.mapTool === 'rooms' && !bars.draw);
@@ -11472,11 +11472,11 @@ feature('wall tool lights', async ({ page, shot }) => {
   await reset();
   await wait(500);
 
-  // The modes bar: Rooms, Walls, Lights, Light zones, then Snap; Openings and Explored memory are not on the board.
+  // The modes bar: Rooms, Walls, Lights, Light zones, Openings (only with levels), then Snap; Explored memory is not on the board.
   await page.locator('.atlas-tabletop-wall-group button').first().click();
   await wait(400);
   const modes = await tool(() => [...document.querySelectorAll('.atlas-tabletop-wall-slot .atlas-tool-bar--modes button')].map((b) => [b.querySelector('.sr-only')?.textContent.trim(), b.disabled || b.getAttribute('aria-disabled') === 'true', b.getAttribute('aria-pressed')]));
-  check('wall tool lights: the modes bar has Rooms, Walls, Lights and Light zones, then Snap', modes.length === 5 && /light/i.test(modes[2][0]) && /zone/i.test(modes[3][0]) && /snap/i.test(modes[4][0]) && modes.slice(0, 4).every((m) => m[1] === false), JSON.stringify(modes));
+  check('wall tool lights: the modes bar has Rooms, Walls, Lights, Light zones and Openings (not on a scene without levels), then Snap', modes.length === 6 && /light/i.test(modes[2][0]) && /zone/i.test(modes[3][0]) && /opening/i.test(modes[4][0]) && /snap/i.test(modes[5][0]) && modes.slice(0, 4).every((m) => m[1] === false) && modes[4][1] === true, JSON.stringify(modes));
   await modeButton(2).click();
   await page.waitForFunction(() => { const first = document.querySelector('.atlas-tabletop-wall-slot .atlas-tool-bar--tools button .sr-only'); return !!first && !/carve/i.test(first.textContent); }, null, { timeout: 8000 }).catch(() => undefined);
   const presets = await toolButtons();
@@ -11678,6 +11678,95 @@ feature('wall tool lights cost', async ({ page }) => {
   check('wall tool lights cost: turning the camera with 64 zones shown costs within 2 ms of off (median, the board own work per frame)', on.median - off.median <= 2, JSON.stringify({ off, on }));
   console.log('LIGHT ZONES FRAME TIME', JSON.stringify({ off, on }));
   await tool(() => { const { pinStore } = window.boardTest; pinStore.setState({ objects: { ...pinStore.getState().objects, lights: {}, lightZones: {} } }); });
+});
+
+// ── The Wall tool's Openings mode (Atlas's level-surface) ───────────────────────────────────────────────────────────
+feature('wall tool openings', async ({ page, shot }) => {
+  const tool = (call, arg) => page.evaluate(call, arg);
+  const at = (x, y, h = 0) => tool(([x, y, h]) => window.boardTest.project(x, y, h), [x, y, h]);
+  const surfaces = () => tool(() => Object.values(window.boardTest.pinStore.getState().objects.levelSurfaces ?? {}));
+  const key = async (name) => { await page.keyboard.press(name); await wait(250); };
+  const click = async (p) => { await page.mouse.click(p.x, p.y); await wait(250); };
+  const modeButton = (n) => page.locator('.atlas-tabletop-wall-slot .atlas-tool-bar--modes button').nth(n);
+  const gone = () => page.waitForFunction(() => !document.querySelector('.atlas-tabletop-wall-popovers .atlas-light-popover'), null, { timeout: 5000 }).then(() => true, () => false);
+  const popover = () => tool(() => { const el = document.querySelector('.atlas-tabletop-wall-popovers .atlas-light-popover'); if (!el) return null; const r = el.getBoundingClientRect(); return { opening: el.classList.contains('atlas-light-popover--opening'), x: r.x, y: r.y, w: r.width, h: r.height, text: el.textContent }; });
+  const reset = () => tool(() => {
+    const { pinStore, wallRecord, board } = window.boardTest;
+    pinStore.setState({ objects: { ...pinStore.getState().objects, walls: {}, lights: {}, lightZones: {}, levelSurfaces: {} } });
+    for (const list of Object.values(wallRecord)) list.length = 0;
+    board.map.walls = []; board.map.lights = []; board.wallsChanged(); board.lightsChanged();
+  });
+  await tool(() => { const { board, modes, pinStore } = window.boardTest; modes.on = true; modes.mode = 'edit'; board.setWallTool(false); pinStore.setState({ levels: [] }); pinStore.getState().setLightingTool({ mode: 'rooms', drawMode: 'point-to-point', lightPreset: null }); board.refreshToolbar(); board.camera.goal.yaw = 0; board.camera.goal.pitch = 0.9; board.camera.goal.target.x = 560; board.camera.goal.target.z = 760; board.camera.goal.distance = 1100; board.camera.snap(); board.wake(true); });
+  await reset();
+  await wait(500);
+  await page.locator('.atlas-tabletop-wall-group button').first().click();
+  await wait(400);
+  const openingsButton = () => tool(() => { const b = document.querySelectorAll('.atlas-tabletop-wall-slot .atlas-tool-bar--modes button')[4]; return { name: b?.querySelector('.sr-only')?.textContent.trim(), off: b?.disabled || b?.getAttribute('aria-disabled') === 'true' }; });
+  const without = await openingsButton();
+  check('wall tool openings: on a scene without levels the Openings mode is offered but unavailable', /opening/i.test(without.name) && without.off === true, JSON.stringify(without));
+  await tool(() => window.boardTest.pinStore.setState({ levels: [{ id: 'ground', name: 'Ground' }, { id: 'upper', name: 'Upper' }], viewedLevel: 'upper' }));
+  await wait(400);
+  const withLevels = await openingsButton();
+  check('wall tool openings: with levels the Openings mode can be chosen', withLevels.off === false, JSON.stringify(withLevels));
+  await modeButton(4).click();
+  await page.waitForFunction(() => document.querySelectorAll('.atlas-tabletop-wall-slot .atlas-tool-bar--tools button').length === 0, null, { timeout: 8000 }).catch(() => undefined);
+  check('wall tool openings: the mode is in hand with no tools bar', (await tool(() => window.boardTest.pinStore.getState().lightingTool.mode)) !== 'level-surface' && (await tool(() => window.boardTest.wallTool.mode())) === 'level-surface');
+  const z1 = await at(300, 560), z2 = await at(420, 560), z3 = await at(420, 640), z4 = await at(300, 640);
+  await click(z1);
+  await click(z2);
+  await page.mouse.move(z3.x, z3.y, { steps: 3 });
+  const draft = await tool(() => { const svg = document.querySelector('.atlas-tabletop-wall-marks'); return !!svg && svg.style.display !== 'none' && !!svg.querySelector('[data-zone="line"]') && svg.querySelectorAll('[data-zone="dot"]').length; });
+  check('wall tool openings: the opening being drawn shows its corners and the line to the pointer on the floor', draft === 2, String(draft));
+  await click(z3);
+  await click(z4);
+  check('wall tool openings: nothing is written before it is closed', (await surfaces()).length === 0);
+  await click(z1);
+  const made = await surfaces();
+  check('wall tool openings: a click on the first corner closes it: one opening record with its four corners, on the level shown, its popover open', made.length === 1 && made[0].polygon.length === 4 && made[0].open === true && made[0].kind === 'level-surface' && Math.abs(made[0].polygon[0].x - 300) < 3 && (made[0].level === 'upper') && (await popover())?.opening === true, JSON.stringify([made, await popover()]));
+  const marks = await tool(() => window.boardTest.board.wallMarksInfo());
+  check('wall tool openings: the opening shows as 3D marks (outline, corners, badge)', marks.zones === 1, JSON.stringify(marks));
+  await shot('wall-opening');
+  await key('Control+z');
+  check('wall tool openings: one undo takes the opening back (and its popover)', (await surfaces()).length === 0 && (await gone()));
+  await key('Control+y');
+  check('wall tool openings: redo puts it back', (await surfaces()).length === 1);
+  // The popover turns it into floor.
+  const handle = await tool(() => window.boardTest.board.wallMarks.zones[0].handle);
+  await click(await at(handle.x, handle.y));
+  const open = await popover();
+  check('wall tool openings: a click on the badge opens the popover beside it', open?.opening === true && /Open to below|Floor/i.test(open.text), JSON.stringify(open));
+  await key('Delete');
+  check('wall tool openings: Delete removes the opening whose popover is open', (await surfaces()).length === 0 && (await gone()));
+  await key('Control+z');
+  await click(await at(handle.x, handle.y));
+  await page.locator('.atlas-tabletop-wall-popovers .atlas-light-popover--opening button', { hasText: /floor/i }).first().click();
+  await wait(300);
+  const floor = await surfaces();
+  check('wall tool openings: Floor in the popover writes open: false to the record', floor.length === 1 && floor[0].open === false, JSON.stringify(floor));
+  await page.locator('.atlas-tabletop-wall-popovers .atlas-light-popover--opening button', { hasText: /delete/i }).first().click();
+  await wait(300);
+  check('wall tool openings: the popover Delete button removes it, one undo brings it back', (await surfaces()).length === 0 && (await gone()));
+  await key('Control+z');
+  check('wall tool openings: undo puts the floor back', (await surfaces()).length === 1);
+  // Escape drops one half drawn.
+  await click(await at(500, 560));
+  await click(await at(560, 560));
+  const drafting = await tool(() => window.boardTest.wallTool.underWay);
+  await key('Escape');
+  check('wall tool openings: Escape drops the opening half drawn: nothing is written, the tool stays in hand', drafting && !(await tool(() => window.boardTest.wallTool.underWay)) && (await surfaces()).length === 1 && await tool(() => window.boardTest.board.wallToolActive));
+  await click(await at(700, 560));
+  await click(await at(780, 560));
+  await click(await at(780, 640));
+  await key('Enter');
+  check('wall tool openings: Enter closes one of three corners', (await surfaces()).length === 2);
+  // Leaving the mode shows no openings and closes the popover.
+  await modeButton(3).click();
+  await wait(300);
+  check('wall tool openings: leaving the mode closes the popover and shows no openings', (await gone()) && (await tool(() => window.boardTest.board.wallMarksInfo().zones)) === 0);
+  await tool(() => window.boardTest.board.setWallTool(false));
+  check('wall tool openings: putting the tool away takes the marks off', (await tool(() => window.boardTest.board.wallMarksInfo())) === null);
+  await tool(() => window.boardTest.pinStore.setState({ levels: [], viewedLevel: undefined }));
+  await reset();
 });
 
 // ── The fog tool's right-click menu: Reveal / Delete on fog, Hide / Delete on revealed ground ───────────────────────────

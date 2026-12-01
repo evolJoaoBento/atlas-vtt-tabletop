@@ -2,8 +2,8 @@
  * Atlas's Wall tool bars on the 3D board, above the board's toolbar while the tool is in hand, as Atlas's map shows its
  * lighting tool's: the modes (Atlas's `LightingToolBar`, copied piece by piece: its choices, its buttons, its switch), the
  * Snap switch at their end, and after them the bar of the mode's tools (point to point or freehand, the lights to place). Atlas's bar
- * has six modes; the board has Rooms, Walls, Lights and Light zones (Openings look down to another level and Explored memory is
- * brushed on the lighting's own texture: neither is on the board; the rooms' bucket, which pours over the map's art, is left out
+ * has six modes; the board has Rooms, Walls, Lights, Light zones and Openings (Explored memory is
+ * brushed on the lighting's own texture: it is not on the board; the rooms' bucket, which pours over the map's art, is left out
  * as Atlas leaves it out while its experimental switch is off). It reads and writes the tool's view of Atlas's store
  * (`wallTool.ts`). Also mounts Atlas's context menu provider, which Atlas's wall menu opens in, and the popovers of a light and of
  * a light zone (Atlas's own, beside the bulb or the zone's handle).
@@ -25,6 +25,8 @@ import { DRAW_MODES, LIGHTING_MODES, ROOM_ACTIONS, ROOM_SHAPES, lightChoices } f
 import { chosenLightPreset } from '../atlasPort/app/lighting/lightPresetChoice';
 import { useMapLightPresets } from '../atlasPort/app/react/hooks/useMapLightPresets';
 import { LightPopoverHost } from '../atlasPort/app/pixi/lighting/LightPopover';
+import { hasLevels } from '../atlasPort/app/levels/sceneLevels';
+import { LevelSurfacePopoverHost } from '../atlasPort/app/pixi/levelSurfaces/LevelSurfacePopover';
 import { LightZonePopoverHost } from '../atlasPort/app/pixi/lighting/LightZonePopover';
 import { PopoverAnchorContext } from '../atlasPort/shims/lightPopoverPosition';
 import { ChoiceButtons, GroupBreak, ToolOptionsBars } from '../atlasPort/app/packages/components/toolbar/ToolOptionsBar';
@@ -36,13 +38,15 @@ import type { BoardWallTool } from './wallTool';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const useAtlasStore = useBoardStore as <T>(select: (state: any) => T) => T;
 
-/** The modes the board's Wall tool has: Atlas's Rooms, Walls, Lights and Light zones; Openings and Explored memory are not on the board. */
-const MODES = LIGHTING_MODES.filter((choice) => choice.value === 'rooms' || choice.value === 'draw' || choice.value === 'place-light' || choice.value === 'light-zone');
+/** The modes the board's Wall tool has: Atlas's Rooms, Walls, Lights, Light zones and Openings; Explored memory is not on the board. */
+const MODES = LIGHTING_MODES.filter((choice) => choice.value === 'rooms' || choice.value === 'draw' || choice.value === 'place-light' || choice.value === 'light-zone' || choice.value === 'level-surface');
 
 /** Why a mode cannot be chosen now, or null: each needs an Atlas that has it (the tool's view says which modes the Atlas has). */
 function useUnavailable(): (mode: string) => string | null {
   const have = useAtlasStore((state) => state.wallModes as Record<string, boolean> | undefined);
-  return (mode) => (have && have[mode] === false ? t('fog.needsNewerAtlas') : null);
+  // Openings look down to another level: a scene without levels has none to look down to (Atlas's own reason).
+  const levelled = useAtlasStore((state) => hasLevels(state.levels));
+  return (mode) => (have && have[mode] === false ? t('fog.needsNewerAtlas') : mode === 'level-surface' && !levelled ? t('openings.needsLevels') : null);
 }
 
 /** The Lights mode's tools: the lights of the map's collection, each by the icon of its kind, as Atlas's bar offers them. */
@@ -99,7 +103,7 @@ function WallBars(): React.ReactElement {
         <SnapSwitch mode={mode} locked={locked} />
       </div>
       <AnimatePresence mode="wait" initial={false}>
-        {mode !== 'light-zone' && (
+        {mode !== 'light-zone' && mode !== 'level-surface' && (
         <motion.div
           key={mode}
           role="toolbar"
@@ -133,6 +137,7 @@ function Popovers({ tool }: { tool: BoardWallTool }): React.ReactElement {
     <PopoverAnchorContext.Provider value={tool.anchors}>
       <LightPopoverHost />
       <LightZonePopoverHost />
+      <LevelSurfacePopoverHost />
     </PopoverAnchorContext.Provider>
   );
 }
