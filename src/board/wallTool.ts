@@ -14,7 +14,10 @@
  *   tool here changes nothing of Atlas's map's tool; what is written lands on the board's level.
  */
 import type { StoreApi } from 'zustand';
+import type { App } from 'obsidian';
 import { WallTool } from '../atlasPort/app/tools/WallTool';
+import { t } from '../atlasPort/shims/i18n';
+import { MAX_LIGHT_ZONES } from '../atlasPort/app/lighting/lightZones';
 import { WallDrawingSession } from '../atlasPort/app/pixi/lighting/WallDrawingSession';
 import { WallInteraction } from '../atlasPort/app/pixi/vision/WallInteraction';
 import { DoorPlacement } from '../atlasPort/app/pixi/vision/DoorPlacement';
@@ -28,7 +31,16 @@ import { hasLevels, resolveLevel, viewedLevelId, type LevelView } from '../atlas
 import { EventEmitter } from '../atlasPort/app/utils/typedEmitter';
 import { wallList } from '../atlasPort/app/vision/wallList';
 import { abandonHistoryTransaction } from '../atlasPort/app/stores/history';
+import { emissionOf, chosenLightPreset, lightPresetsOnMap } from '../atlasPort/app/lighting/lightPresetChoice';
+import { mapLightPresets } from '../atlasPort/app/services/mapCollectionRules';
+import { GENERIC_LIGHT_PRESETS } from '../atlasPort/app/gameSystems/lightPresets/generic';
+import { lightZoneList } from '../atlasPort/app/lighting/lightZones';
+import { readLight } from '../atlasPort/app/lighting/lightingObjects';
+import { areaHandlePoint } from '../atlasPort/app/vision/polygonArea';
+import type { PopoverAnchor, PopoverAnchors } from '../atlasPort/shims/lightPopoverPosition';
 import { markOf, pickWallEnd, pickWallLine, type Project, type WallLike, type WallMarks } from './wallPick';
+import { BoardLights } from './wallLights';
+import { BoardZones, zoneRecord } from './wallZones';
 import { BoardRooms } from './wallRooms';
 import type { Point3 } from './drawSurface';
 
@@ -53,9 +65,17 @@ export interface WallToolBoard {
   /** Shows the walls' marks over the board (null: hides them). */
   showWallMarks(marks: WallMarks | null): void;
   notice(text: string): void;
+  /** The light whose bulb is under the pointer. */
+  lightAt(clientX: number, clientY: number): string | null;
+  /** Where the bulb of a placed light is on the screen (client pixels) and how big it shows. */
+  lightPoint(id: string): PopoverAnchor | null;
+  /** The board's canvas (what a held zone corner watches for a lost pointer). */
+  canvasElement(): HTMLCanvasElement;
 }
 
 export interface WallToolDeps {
+  /** Obsidian's app: the rules of the map's collection give the lights the Lights mode offers. */
+  app(): App | null;
   /** The store of the Atlas view that holds the board's map; null while none does. */
   store(): StoreApi<AtlasWallState> | null;
   /** Whether the board shows the GM's view (not the players' look of session view). */
@@ -130,13 +150,22 @@ class WallStandIn {
 
 interface SegmentEvent { p1: Point; p2: Point; type: string; chainId: string }
 
+/** The modes of the tool the board has: Atlas's Rooms, Walls, Lights and Light zones (Openings and Explored memory are not on the board). */
+export type WallMode = 'rooms' | 'draw' | 'place-light' | 'light-zone';
+
 export class BoardWallTool {
   private readonly listeners = new Set<Listener>();
   /** The store view the bars and the copies are handed: Atlas's map, with the board's tool, level and Walls mode. */
   readonly view: StoreApi<AtlasWallState>;
   private on = false;
   /** The mode the tool works in: Atlas's tool opens on Rooms. */
-  private chosen: 'rooms' | 'draw' = 'rooms';
+  private chosen: WallMode = 'rooms';
+  /** The popovers open on a light and on a light zone (the board's own: Atlas's map keeps its own). */
+  private popover: { light: string | null; zone: string | null } = { light: null, zone: null };
+  private readonly lights: BoardLights;
+  private zones: BoardZones | null = null;
+  /** The lights selected, a new list each time the selection changes. */
+  private selectedLights: readonly string[] = [];
   private readonly rooms: BoardRooms;
   private readonly events = new EventEmitter();
   private readonly tool = new WallTool(this.events);
@@ -156,6 +185,17 @@ export class BoardWallTool {
   private markedFrom: readonly WallLike[] | null = null;
   private markedSelection: ReadonlySet<string> | null = null;
   private readonly forget: () => void;
+  /** Where the popovers of lights and zones stand on the screen (`lightPopoverPosition.ts`). */
+  readonly anchors: PopoverAnchors = {
+    anchor: (kind, id) => {
+      const board = this.deps.board();
+      if (!board) return null;
+      if (kind === 'light') return board.lightPoint(id);
+      const zone = lightZoneList(zoneRecord(this.view.getState()) as never).find((candidate) => candidate.id === id);
+      const at = zone ? board.projector()(areaHandlePoint(zone.polygon)) : null;
+      return at && { x: at.x, y: at.y, radius: 12 };
+    },
+  };
 
   constructor(private readonly deps: WallToolDeps) {
     let shown: AtlasWallState | null = null;
@@ -167,6 +207,7 @@ export class BoardWallTool {
       // Atlas's store puts what it is handed on the level Atlas's view shows: on the board's instead.
       const onLevel = this.boardLevel();
       const placed = <T extends { levels?: unknown }>(data: T): T => (onLevel !== null && data.levels === undefined ? { ...data, levels: [onLevel] } : data);
+      const stamped = new Set(['walls', 'lights', 'lightZones']);
       return {
         ...base,
         ...shownLevel,
@@ -176,11 +217,20 @@ export class BoardWallTool {
         setLightingTool: (changes: Record<string, unknown>) => {
           const { mode, ...rest } = changes;
           if (Object.keys(rest).length > 0) base.setLightingTool?.(rest);
-          if (mode === 'rooms' || mode === 'draw') this.setMode(mode);
+          if (mode === 'rooms' || mode === 'draw' || mode === 'place-light' || mode === 'light-zone') this.setMode(mode);
         },
+        // Which of the tool's modes the running Atlas has, for the bars.
+        wallModes: { rooms: this.modeAvailable('rooms', base), draw: true, 'place-light': this.modeAvailable('place-light', base), 'light-zone': this.modeAvailable('light-zone', base) },
+        // The popovers of a light and of a zone are the board's own: Atlas's map keeps its own open or shut.
+        lightPopover: this.popover.light,
+        lightZonePopover: this.popover.zone,
+        openLightPopover: (id: string) => this.setPopover({ light: id, zone: null }),
+        closeLightPopover: () => this.setPopover({ light: null, zone: this.popover.zone }),
+        openLightZonePopover: (id: string) => this.setPopover({ light: null, zone: id }),
+        closeLightZonePopover: () => this.setPopover({ light: this.popover.light, zone: null }),
         // The bucket pours over the map's art, which the board cannot read: its shape is the rectangle here.
         ...(base.roomTool?.shape === 'bucket' ? { roomTool: { ...base.roomTool, shape: 'rectangle' } } : {}),
-        addObject: (kind: string, data: Record<string, unknown>) => base.addObject(kind, kind === 'walls' ? placed(data) : data),
+        addObject: (kind: string, data: Record<string, unknown>) => base.addObject(kind, stamped.has(kind) ? placed(data) : data),
         editWalls: (remove: readonly string[], add: readonly Record<string, unknown>[]) => base.editWalls(remove, add.map(placed)),
         activeTool: this.on ? 'wall' : 'move',
         isGMView: deps.gmView(),
@@ -216,7 +266,13 @@ export class BoardWallTool {
     });
     this.rooms = new BoardRooms({ state: () => this.view.getState(), zoom: () => this.stand.zoom, changed: () => this.pushMarks() });
     this.drawing = new WallDrawingSession(this.view as never);
-    this.walls = new WallInteraction(this.view as never, this.stand as never);
+    this.walls = new WallInteraction(this.view as never, this.stand as never, (ids: string[]) => { this.selectedLights = ids; this.pushMarks(); });
+    this.lights = new BoardLights({
+      store: this.view as never,
+      select: (id, add) => this.walls.selectLight(id, add),
+      open: (id) => this.view.getState().openLightPopover(id),
+      changed: () => this.pushMarks(),
+    });
     this.doors = new DoorPlacement(this.view as never, this.stand as never, this.walls);
     this.listen();
   }
@@ -227,7 +283,34 @@ export class BoardWallTool {
     this.forget();
     const next = this.view.getState();
     for (const listener of [...this.listeners]) listener(next, previous);
+    this.zones?.activate(this.mode() === 'light-zone');
     this.pushMarks();
+  }
+
+  /** The popovers open now: a light's or a zone's (never both). */
+  private setPopover(next: { light: string | null; zone: string | null }): void {
+    if (next.light === this.popover.light && next.zone === this.popover.zone) return;
+    this.popover = next;
+    this.refresh();
+  }
+
+  /** The popovers of a light or a zone that is gone (taken off, or put back by an undo) close. */
+  private checkPopovers(): void {
+    const state = this.view.getState();
+    const { lights, lightZones } = levelObjects(state as never) as { lights?: Record<string, unknown>; lightZones?: Record<string, unknown> };
+    const light = this.popover.light !== null && !readLight(lights?.[this.popover.light]) ? null : this.popover.light;
+    const zone = this.popover.zone !== null && !lightZoneList(lightZones as never).some((candidate) => candidate.id === this.popover.zone) ? null : this.popover.zone;
+    this.setPopover({ light, zone });
+  }
+
+  /** The lights the Lights mode offers: those of the map's collection, else the generic ones. */
+  private lightPresets(): ReturnType<typeof mapLightPresets> {
+    const app = this.deps.app();
+    const real = this.deps.store()?.getState();
+    try {
+      if (app && real) return mapLightPresets(app, { mapPath: real.mapPath, grid: real.grid });
+    } catch { /* a map whose rules cannot be read: the generic lights */ }
+    return lightPresetsOnMap(GENERIC_LIGHT_PRESETS, { unitType: 'feet', ruleDistance: 5 } as never, Infinity);
   }
 
   get active(): boolean { return this.on; }
@@ -263,12 +346,28 @@ export class BoardWallTool {
     this.on = next;
     this.stopWatching?.();
     this.stopWatching = null;
+    this.zones?.destroy();
+    this.zones = null;
     if (next) {
       this.syncMode();
+      const board = this.deps.board();
+      const store = this.deps.store();
+      if (board && store) {
+        this.zones = new BoardZones({
+          store: this.view as never,
+          canvas: board.canvasElement(),
+          zoom: () => this.stand.zoom,
+          select: (id) => (id ? this.view.getState().openLightZonePopover(id) : this.view.getState().closeLightZonePopover()),
+          selected: () => this.popover.zone,
+          full: () => this.deps.board()?.notice(t('light.zonesFull', { count: MAX_LIGHT_ZONES })),
+          changed: () => this.pushMarks(),
+        });
+      }
       // The walls change under the tool (an undo, Atlas's own map, a door opened): its marks follow; so does a mode picked in the bars.
       this.stopWatching = this.deps.store()?.subscribe((state, previous) => {
         if (state.lightingTool !== previous.lightingTool) { this.syncMode(); this.deps.changed(); }
         if (state.roomTool !== previous.roomTool || state.roomSizes !== previous.roomSizes) this.rooms.choicesChanged();
+        if (this.popover.light !== null || this.popover.zone !== null) this.checkPopovers();
         this.pushMarks();
       }) ?? null;
     }
@@ -276,14 +375,22 @@ export class BoardWallTool {
   }
 
   /** The mode the tool works in now; null while it is put down, or the board shows the players' look. */
-  mode(): 'rooms' | 'draw' | null {
+  mode(): WallMode | null {
     if (!this.on || !this.deps.gmView()) return null;
     return this.boardMode(this.deps.store()?.getState() ?? EMPTY);
   }
 
   /** The mode in the bars: Rooms where Atlas's store has its rooms mode, else Walls. */
-  private boardMode(real: AtlasWallState): 'rooms' | 'draw' {
-    return this.chosen === 'rooms' && this.hasRooms(real) ? 'rooms' : 'draw';
+  private boardMode(real: AtlasWallState): WallMode {
+    return this.modeAvailable(this.chosen, real) ? this.chosen : 'draw';
+  }
+
+  /** Whether the running Atlas has what a mode needs: Rooms, its rooms mode; Lights and Light zones, its popovers and the writes they make. */
+  modeAvailable(mode: WallMode, real: AtlasWallState | undefined = this.deps.store()?.getState()): boolean {
+    if (mode === 'rooms') return this.hasRooms(real);
+    if (mode === 'place-light') return typeof real?.openLightPopover === 'function' && typeof real?.patchObject === 'function' && typeof real?.removeObjects === 'function';
+    if (mode === 'light-zone') return typeof real?.openLightZonePopover === 'function' && typeof real?.patchObject === 'function' && typeof real?.removeObjects === 'function';
+    return true;
   }
 
   /** Whether the running Atlas has the rooms mode (its choices in the store, and the write it makes). */
@@ -292,8 +399,8 @@ export class BoardWallTool {
   }
 
   /** Takes Rooms or Walls: what the other had under way ends, and the bars, marks and keys follow. */
-  setMode(mode: 'rooms' | 'draw'): void {
-    if (mode === this.chosen) return;
+  setMode(mode: WallMode): void {
+    if (mode === this.chosen || !this.modeAvailable(mode)) return;
     if (this.on) this.leaveMode();
     this.chosen = mode;
     this.refresh();
@@ -310,13 +417,16 @@ export class BoardWallTool {
     this.stand.preview.clear();
     this.stand.preview.clearStroke();
     this.rooms.stop();
+    this.lights.cancel();
+    this.zones?.stop();
+    this.popover = { light: null, zone: null };
     this.pressed = false;
     this.pressBeganChain = false;
   }
 
   /** A chain, a stroke, a joint or a door is under way: a press, the keys and the pointer are the tool's. */
   get underWay(): boolean {
-    return this.tool.isCurrentlyDrawing() || this.walls.isDragging() || this.doors.active || this.rooms.busy;
+    return this.tool.isCurrentlyDrawing() || this.walls.isDragging() || this.doors.active || this.rooms.busy || this.lights.held || (this.zones?.busy ?? false);
   }
 
   /** Atlas's wall selection holds walls. */
@@ -338,10 +448,35 @@ export class BoardWallTool {
       this.rooms.pointerDown(point, { alt: keys.alt, shift: keys.shift });
       return true;
     }
+    // Light zones: the editor takes every press, across lights and walls alike.
+    if (this.mode() === 'light-zone') {
+      if (!this.zones) return true;
+      this.pressed = true;
+      this.zones.down(point, keys.alt);
+      return true;
+    }
     const alt = this.placesFreely(keys.alt);
     if (this.doors.active) { this.doors.confirm(); this.pressed = true; this.pushMarks(); return true; }
-    this.pressed = true;
     const { shift, ctrl } = keys;
+    // A light's bulb is the light's (Atlas's markers take the press before the walls do), unless a wall's end is under the pointer, Shift
+    // draws past it, or a chain is under way. Ctrl on a bulb is the board's own height gesture, which the tool leaves.
+    const bulb = board.lightAt(clientX, clientY);
+    if (bulb && ctrl) return false;
+    const lightsFree = !this.tool.isCurrentlyDrawing() && !this.walls.isDragging();
+    if (bulb && lightsFree && !(shift && !ctrl) && !this.stand.hitTestVertices(point.x, point.y)) {
+      this.pressed = true;
+      this.lights.press(bulb, { x: clientX, y: clientY }, point, false);
+      this.pushMarks();
+      return true;
+    }
+    this.pressed = true;
+    // A press that closes a light's popover only closes it, and lets go of the selection: it places no light and draws no wall.
+    if (this.popover.light !== null && lightsFree) {
+      this.view.getState().closeLightPopover();
+      if (!ctrl) this.walls.clearSelection();
+      this.pushMarks();
+      return true;
+    }
     // A chain under way takes every press, also on a wall or its end: that is where it joins them.
     if (this.drawingChain && !ctrl) { this.placeCorner(point, shift, alt); this.pushMarks(); return true; }
     if (shift && !ctrl && this.drawsChains) {
@@ -353,6 +488,12 @@ export class BoardWallTool {
     }
     // Without Shift (or with Ctrl to multi-select), existing walls take the click.
     if ((!shift || ctrl) && this.walls.handlePointerDown(point.x, point.y, ctrl)) { this.stand.preview.clear(); this.pushMarks(); return true; }
+    if (this.mode() === 'place-light') {
+      const emission = emissionOf(chosenLightPreset(this.lightPresets(), this.view.getState().lightingTool.lightPreset));
+      this.view.getState().addObject('lights', { x: point.x, y: point.y, emission });
+      this.pushMarks();
+      return true;
+    }
     if (this.tool.getSettings().mode === 'point-to-point') {
       this.tool.addVertex(point.x, point.y, shift);
       this.pressBeganChain = true;
@@ -371,6 +512,8 @@ export class BoardWallTool {
     const point = this.aim(clientX, clientY);
     if (!point) return;
     if (this.mode() === 'rooms') { this.rooms.pointerMove(point, { alt: keys.alt, shift: keys.shift }); return; }
+    if (this.mode() === 'light-zone') { this.zones?.move(point, keys.alt); return; }
+    if (this.lights.held) { this.lights.move({ x: clientX, y: clientY }, point); return; }
     const alt = this.placesFreely(keys.alt);
     this.free = alt;
     if (this.doors.active) { this.doors.move(point); return; }
@@ -391,6 +534,8 @@ export class BoardWallTool {
     this.pressBeganChain = false;
     this.pressed = false;
     if (this.mode() === 'rooms') { this.rooms.pointerUp(); return; }
+    if (this.mode() === 'light-zone') { this.zones?.up(); return; }
+    if (this.lights.held) { this.lights.up(); return; }
     const clicked = this.walls.handlePointerUp();
     if (clicked && this.drawsChains && !this.tool.isCurrentlyDrawing()) {
       this.walls.clearSelection();
@@ -406,6 +551,8 @@ export class BoardWallTool {
    */
   lose(): void {
     this.rooms.abort();
+    this.lights.cancel();
+    this.zones?.lose();
     this.walls.cancelDrag();
     this.pressed = false;
     const began = this.pressBeganChain;
@@ -430,6 +577,7 @@ export class BoardWallTool {
   doubleClick(): boolean {
     if (this.mode() === null) return false;
     if (this.mode() === 'rooms') { this.rooms.doubleClick(); return true; }
+    if (this.mode() === 'light-zone') { this.zones?.doubleClick(); return true; }
     this.tool.finishChain();
     this.pushMarks();
     return true;
@@ -442,10 +590,18 @@ export class BoardWallTool {
   key(event: { key: string }): boolean {
     if (this.mode() === null) return false;
     if (this.mode() === 'rooms') return event.key === 'Enter' ? this.rooms.handleEnter() : event.key === 'Escape' ? this.rooms.handleEscape() : false;
+    if (this.mode() === 'light-zone') {
+      const done = event.key === 'Enter' ? this.zones?.enter() : event.key === 'Escape' ? this.zones?.escape() : event.key === 'Delete' || event.key === 'Backspace' ? this.zones?.delete() : false;
+      if (done) this.pushMarks();
+      return done === true;
+    }
     const taken = ((): boolean => {
       switch (event.key) {
         case 'Escape':
-          if (this.doors.active) this.doors.cancel();
+          // A light being dragged goes back; the light's popover closes; else the chain, the door, the selection.
+          if (this.lights.held) this.lights.cancel();
+          else if (this.popover.light !== null) this.view.getState().closeLightPopover();
+          else if (this.doors.active) this.doors.cancel();
           else if (this.tool.isCurrentlyDrawing()) this.tool.cancelDrawing();
           else if (this.walls.hasSelection()) this.walls.clearSelection();
           else return false;
@@ -470,7 +626,7 @@ export class BoardWallTool {
 
   /** Atlas's wall menu where a right-click landed: on a wall, a wall's end, or anywhere while walls are selected. */
   menuTakes(clientX: number, clientY: number): boolean {
-    if (this.mode() !== 'draw') return false;
+    if (this.mode() !== 'draw' && this.mode() !== 'place-light') return false;
     const point = this.aim(clientX, clientY);
     return point !== null && wallMenuAt(this.menuContext(), point.x, point.y);
   }
@@ -478,7 +634,7 @@ export class BoardWallTool {
   /** Opens Atlas's wall menu at a right-click (where `menuTakes` says it has one). */
   menu(clientX: number, clientY: number): void {
     const point = this.aim(clientX, clientY);
-    if (!point || this.mode() !== 'draw') return;
+    if (!point || (this.mode() !== 'draw' && this.mode() !== 'place-light')) return;
     showWallMenu(this.menuContext(), point.x, point.y, clientX, clientY);
     this.pushMarks();
   }
@@ -493,6 +649,9 @@ export class BoardWallTool {
     this.stand.preview.clear();
     this.stand.preview.clearStroke();
     this.rooms.stop();
+    this.lights.cancel();
+    this.zones?.stop();
+    this.popover = { light: null, zone: null };
     this.pressed = false;
     this.pressBeganChain = false;
     this.deps.board()?.showWallMarks(null);
@@ -524,6 +683,9 @@ export class BoardWallTool {
       stroke: [...this.stand.stroke],
       door: this.stand.door ?? this.rooms.doorPreview(),
       rooms: this.mode() === 'rooms' ? this.rooms.preview() : null,
+      lights: this.selectedLights,
+      zones: this.mode() === 'light-zone' ? this.zones?.marks?.zones ?? null : null,
+      zoneDraft: this.mode() === 'light-zone' && this.zones?.marks && this.zones.marks.draft.length > 0 ? { points: this.zones.marks.draft, cursor: this.zones.marks.cursor } : null,
     };
   }
 
@@ -619,7 +781,7 @@ export class BoardWallTool {
   }
 
   private menuContext(): Parameters<typeof showWallMenu>[0] {
-    return { store: this.view as never, walls: this.walls, doors: this.doors, wallRenderer: this.stand as never, lightAt: () => null };
+    return { store: this.view as never, walls: this.walls, doors: this.doors, wallRenderer: this.stand as never, lightAt: () => { const at = this.stand.client; return at ? this.deps.board()?.lightAt(at.x, at.y) ?? null : null; } };
   }
 
   /** The tool's chain and stroke events: Atlas's `WallEditor.listen`, into the session that makes a chain one undo step. */

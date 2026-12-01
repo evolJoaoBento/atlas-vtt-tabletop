@@ -102,6 +102,9 @@ export class LightRig {
   readonly object3d = new THREE.Group();
   private readonly entries = new Map<string, Entry>();
   private signature = '';
+  /** The lights selected (the Wall tool's), each bulb ringed in `selectionColor`. */
+  private selected: ReadonlySet<string> = new Set();
+  private selectionColor = '#ffffff';
   /** Below the lit threshold: only then do flames flicker (in daylight nobody sees it, and it would cost frames). */
   private dark = false;
   /** Whether flames get Atlas's halo. */
@@ -175,7 +178,9 @@ export class LightRig {
       bulb.userData.gmOnly = true;
       this.object3d.add(bulb);
     }
-    this.entries.set(light.id, { light, lamp, extra: [], bulb, seed: seedOf(light.id), height: layout.heightOf(light), share: brightShare });
+    const entry: Entry = { light, lamp, extra: [], bulb, seed: seedOf(light.id), height: layout.heightOf(light), share: brightShare };
+    this.entries.set(light.id, entry);
+    this.ring(entry);
   }
 
   /**
@@ -205,7 +210,42 @@ export class LightRig {
     bulb.userData.lightId = light.id;
     bulb.userData.gmOnly = true;
     this.object3d.add(bulb);
-    this.entries.set(light.id, { light, lamp: first, extra, bulb, seed: seedOf(light.id), height, share: null });
+    const entry: Entry = { light, lamp: first, extra, bulb, seed: seedOf(light.id), height, share: null };
+    this.entries.set(light.id, entry);
+    this.ring(entry);
+  }
+
+  /** Rings the bulb of a selected light (a shell a little larger, drawn over everything), and takes the ring off one that is not. */
+  private ring(entry: Entry): void {
+    const bulb = entry.bulb;
+    if (!bulb) return;
+    const shell = bulb.children[0] as THREE.Mesh | undefined;
+    const on = this.selected.has(entry.light.id);
+    if (on && !shell) {
+      const made = new THREE.Mesh(BULB_GEOMETRY, new THREE.MeshBasicMaterial({ color: this.selectionColor, side: THREE.BackSide, depthTest: false, transparent: true, opacity: 0.9 }));
+      made.scale.setScalar(1.7);
+      made.renderOrder = 11;
+      made.name = 'light-selection';
+      bulb.add(made);
+    } else if (on && shell) {
+      (shell.material as THREE.MeshBasicMaterial).color.set(this.selectionColor);
+    } else if (!on && shell) {
+      shell.removeFromParent();
+      (shell.material as THREE.Material).dispose();
+    }
+  }
+
+  /** Marks these lights as selected (a ring on each bulb). */
+  setSelected(ids: readonly string[], color: string): void {
+    this.selected = new Set(ids);
+    this.selectionColor = color;
+    for (const entry of this.entries.values()) this.ring(entry);
+  }
+
+  /** The place of a placed light's bulb, in the scene; null for one without a bulb (a token's). */
+  bulbPosition(id: string): { x: number; y: number; z: number; radius: number } | null {
+    const bulb = this.entries.get(id)?.bulb;
+    return bulb ? { x: bulb.position.x, y: bulb.position.y, z: bulb.position.z, radius: bulb.scale.x } : null;
   }
 
   /** Moves a light (a token's, as the token moves) to a point of the map. */

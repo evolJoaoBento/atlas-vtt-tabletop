@@ -2520,6 +2520,10 @@ export const ATLAS_TEXT_DATA: Readonly<Record<string, Readonly<Record<string, At
     "light.zoneName": "Name",
     "light.zoneNamePlaceholder": "Höhle, beleuchtete Halle…",
     "light.zoneTime": "Tageszeit in der Zone",
+    "light.zonesFull": {
+      "one": "Eine Karte kann {count} Lichtzone haben. Lösche eine, um eine weitere zu zeichnen.",
+      "other": "Eine Karte kann {count} Lichtzonen haben. Lösche eine, um eine weitere zu zeichnen."
+    },
     "loot.card.openNote": "Notiz von {name} öffnen",
     "loot.close": "Zufallstabellen schließen",
     "loot.count": "Wie viele würfeln",
@@ -6076,6 +6080,10 @@ export const ATLAS_TEXT_DATA: Readonly<Record<string, Readonly<Record<string, At
     "light.zoneName": "Name",
     "light.zoneNamePlaceholder": "Cave, lit hall…",
     "light.zoneTime": "Time of day in the zone",
+    "light.zonesFull": {
+      "one": "A map can have {count} light zone. Delete one to draw another.",
+      "other": "A map can have {count} light zones. Delete one to draw another."
+    },
     "loot.card.openNote": "Open the note of {name}",
     "loot.close": "Close random tables",
     "loot.count": "How many to roll",
@@ -9632,6 +9640,10 @@ export const ATLAS_TEXT_DATA: Readonly<Record<string, Readonly<Record<string, At
     "light.zoneName": "Nombre",
     "light.zoneNamePlaceholder": "Cueva, sala iluminada…",
     "light.zoneTime": "Hora del día en la zona",
+    "light.zonesFull": {
+      "one": "Un mapa puede tener {count} zona de luz. Elimina una para dibujar otra.",
+      "other": "Un mapa puede tener {count} zonas de luz. Elimina una para dibujar otra."
+    },
     "loot.card.openNote": "Abrir la nota de {name}",
     "loot.close": "Cerrar tablas aleatorias",
     "loot.count": "Cuántos tirar",
@@ -13188,6 +13200,10 @@ export const ATLAS_TEXT_DATA: Readonly<Record<string, Readonly<Record<string, At
     "light.zoneName": "Nom",
     "light.zoneNamePlaceholder": "Grotte, salle éclairée…",
     "light.zoneTime": "Moment de la journée dans la zone",
+    "light.zonesFull": {
+      "one": "Une carte peut avoir {count} zone de lumière. Supprimez-en une pour en dessiner une autre.",
+      "other": "Une carte peut avoir {count} zones de lumière. Supprimez-en une pour en dessiner une autre."
+    },
     "loot.card.openNote": "Ouvrir la note de {name}",
     "loot.close": "Fermer les tables aléatoires",
     "loot.count": "Nombre à tirer",
@@ -16744,6 +16760,10 @@ export const ATLAS_TEXT_DATA: Readonly<Record<string, Readonly<Record<string, At
     "light.zoneName": "Nome",
     "light.zoneNamePlaceholder": "Caverna, sala illuminata…",
     "light.zoneTime": "Ora del giorno nella zona",
+    "light.zonesFull": {
+      "one": "Una mappa può avere {count} zona di luce. Eliminane una per disegnarne un’altra.",
+      "other": "Una mappa può avere {count} zone di luce. Eliminane una per disegnarne un’altra."
+    },
     "loot.card.openNote": "Apri la nota di {name}",
     "loot.close": "Chiudi tabelle casuali",
     "loot.count": "Quantità da estrarre",
@@ -20300,6 +20320,10 @@ export const ATLAS_TEXT_DATA: Readonly<Record<string, Readonly<Record<string, At
     "light.zoneName": "Nome",
     "light.zoneNamePlaceholder": "Caverna, salão iluminado…",
     "light.zoneTime": "Hora do dia na zona",
+    "light.zonesFull": {
+      "one": "Um mapa pode ter {count} zona de luz. Exclua uma para desenhar outra.",
+      "other": "Um mapa pode ter {count} zonas de luz. Exclua uma para desenhar outra."
+    },
     "loot.card.openNote": "Abrir a nota de {name}",
     "loot.close": "Fechar tabelas aleatórias",
     "loot.count": "Quantos rolar",
@@ -24042,6 +24066,12 @@ export const ATLAS_TEXT_DATA: Readonly<Record<string, Readonly<Record<string, At
     "light.zoneName": "Название",
     "light.zoneNamePlaceholder": "Пещера, освещённый зал…",
     "light.zoneTime": "Время суток в зоне",
+    "light.zonesFull": {
+      "one": "На карте может быть {count} зона света. Удалите одну, чтобы нарисовать другую.",
+      "few": "На карте может быть {count} зоны света. Удалите одну, чтобы нарисовать другую.",
+      "many": "На карте может быть {count} зон света. Удалите одну, чтобы нарисовать другую.",
+      "other": "На карте может быть {count} зоны света. Удалите одну, чтобы нарисовать другую."
+    },
     "loot.card.openNote": "Открыть заметку «{name}»",
     "loot.close": "Закрыть случайные таблицы",
     "loot.count": "Количество предметов",
@@ -27560,6 +27590,9 @@ export const ATLAS_TEXT_DATA: Readonly<Record<string, Readonly<Record<string, At
     "light.zoneName": "名称",
     "light.zoneNamePlaceholder": "洞穴、明亮的大厅…",
     "light.zoneTime": "区域内的时段",
+    "light.zonesFull": {
+      "other": "一张地图最多有 {count} 个光照区域。删除一个才能再画一个。"
+    },
     "loot.card.openNote": "打开 {name} 的笔记",
     "loot.close": "关闭随机表",
     "loot.count": "抽取数量",

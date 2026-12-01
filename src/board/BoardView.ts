@@ -45,7 +45,7 @@ import type { UndoHistory } from './undoHistory';
 import { watchAtlasHistory } from './undoRecorders';
 import { ASSETS_METADATA_PATH, collectionOf, emptyRules, readCollectionRules, type CollectionRules } from './conditions';
 import { capToReach, levelName, levelRise, onFirstLevel, onLevelRecord, propsOnLevel, resolveLevel } from './levels';
-import { mapStateChanged, readMap, readMapAnnotations, readMapMeasures, readMapState, readMapWalls, type BoardMap, type BoardToken } from './mapModel';
+import { mapStateChanged, readMap, readMapAnnotations, readMapLights, readMapMeasures, readMapState, readMapWalls, type BoardMap, type BoardToken } from './mapModel';
 import { feetPerSquare, readMeasurement } from './measure';
 import { reconcileSpells } from './spellReconciler';
 import { defeatedResources, isDefeated, tokenFromFile } from './resources';
@@ -2283,6 +2283,7 @@ export class BoardView extends ItemView {
   /** Atlas's Wall tool on this board, made once. */
   private wallToolOf(): BoardWallTool {
     this.wallTool ??= new BoardWallTool({
+      app: () => this.app,
       store: () => this.toolStore() as never,
       gmView: () => this.board?.sessionView !== true,
       board: () => this.board,
@@ -2461,6 +2462,7 @@ export class BoardView extends ItemView {
       let liquids = view.atlasStore.getState().objects?.liquids;
       let annotations = view.atlasStore.getState().objects as { drawings?: unknown; texts?: unknown } | undefined;
       let builtWalls = view.atlasStore.getState().objects as { walls?: unknown; rooms?: unknown } | undefined;
+      let builtLights = (view.atlasStore.getState().objects as { lights?: unknown } | undefined)?.lights;
       let derived = view.atlasStore.getState().objects;
       let extrasOf3d = view.atlasStore.getState().objects;
       let gmView = readGmView(view.atlasStore.getState());
@@ -2486,6 +2488,16 @@ export class BoardView extends ItemView {
           if (map && map.path === this.path && state.mapLoaded !== false && state.isMapLoading !== true) {
             map.walls = readMapWalls(wallsNow, map.level, map.levels);
             this.board?.wallsChanged();
+          }
+        }
+        // A light placed, dragged, changed or taken off (the board's Lights mode, Atlas, an undo): lit at once, ahead of the map's next read.
+        const lightsNow = (objects as { lights?: unknown } | undefined)?.lights;
+        if (lightsNow !== builtLights) {
+          builtLights = lightsNow;
+          const map = this.map;
+          if (map && map.path === this.path && state.mapLoaded !== false && state.isMapLoading !== true) {
+            map.lights = readMapLights(objects as { lights?: unknown; tokens?: unknown }, map.level, map.levels);
+            this.board?.lightsChanged();
           }
         }
         // What the GM set in 3D on a wall, a door or a light (on its record): shown at once, ahead of the map's next read.

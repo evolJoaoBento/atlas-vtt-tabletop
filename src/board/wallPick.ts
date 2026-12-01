@@ -85,6 +85,22 @@ export interface WallMarks {
   door: { p1: Point; p2: Point; type: 'door' | 'secret-door' } | null;
   /** The Rooms mode's shape under way, and its brush under the pointer. */
   rooms: RoomsPreview | null;
+  /** The lights selected (their bulbs are drawn marked). */
+  lights: readonly string[];
+  /** The light zones of the level, while the Light zones mode is in hand (null: not shown). */
+  zones: readonly ZoneMark[] | null;
+  /** The zone being drawn: its corners and where the pointer is. */
+  zoneDraft: { points: Point[]; cursor: Point | null } | null;
+}
+
+/** A light zone as the board marks it: its outline on the floor, its handle (where its popover opens), in the zone's own light. */
+export interface ZoneMark {
+  id: string;
+  polygon: readonly Point[];
+  handle: Point;
+  /** `#rrggbb`: the light the zone gives. */
+  color: string;
+  selected: boolean;
 }
 
 /** The Rooms mode's shape under way, in map pixels: drawn on the floor, red where it fills rock back in. */

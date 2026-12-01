@@ -39,7 +39,7 @@ import { BoardDrawTool } from '../src/board/drawTool';
 import { BoardDrawBars } from '../src/board/drawToolBar';
 import { BoardWallTool } from '../src/board/wallTool';
 import { BoardWallBars } from '../src/board/wallToolBar';
-import { readMapWalls } from '../src/board/mapModel';
+import { readMapLights, readMapWalls } from '../src/board/mapModel';
 import { addObjectIn, patchObjectIn, removeObjectsIn } from '../src/atlasPort/app/stores/sceneObjectWrites';
 import { BoardDrawSelection } from '../src/board/drawSelection';
 import { BoardDrawSelectionBar } from '../src/board/drawSelectionBar';
@@ -849,7 +849,10 @@ async function main(): Promise<void> {
     setSelection: (ids: string[]) => set({ selectedIds: ids }),
     mapPath: 'map.atlasmap', mapLoaded: true, isGMView: true, activeTool: 'move', levels: [], toolSwitches: {},
     grid: { enabled: true, visible: true, type: 'square', size: 70, offsetX: 0, offsetY: 0 },
-    objects: { drawings: {}, texts: {}, walls: Object.fromEntries(map.walls.map((w) => [w.id, { id: w.id, kind: 'wall', type: w.type, p1: w.p1, p2: w.p2, ...(w.chain && { chainId: w.chain }), ...(w.type !== 'solid' && { closed: w.closed }), ...(w.direction && { direction: w.direction }) }])), pins: Object.fromEntries(map.pins.map((pin) => [pin.id, { id: pin.id, kind: 'pin', x: pin.x, y: pin.y, notePath: pin.notePath, icon: pin.icon, ...(pin.label && { label: pin.label }) }])) },
+    lighting: { enabled: true, ambient: 0.1 },
+    // Atlas's light popovers (the board's Wall tool keeps its own open state; these say the Atlas has them).
+    openLightPopover: () => {}, closeLightPopover: () => {}, openLightZonePopover: () => {}, closeLightZonePopover: () => {},
+    objects: { drawings: {}, texts: {}, lights: {}, lightZones: {}, walls: Object.fromEntries(map.walls.map((w) => [w.id, { id: w.id, kind: 'wall', type: w.type, p1: w.p1, p2: w.p2, ...(w.chain && { chainId: w.chain }), ...(w.type !== 'solid' && { closed: w.closed }), ...(w.direction && { direction: w.direction }) }])), pins: Object.fromEntries(map.pins.map((pin) => [pin.id, { id: pin.id, kind: 'pin', x: pin.x, y: pin.y, notePath: pin.notePath, icon: pin.icon, ...(pin.label && { label: pin.label }) }])) },
     addNotePin: (x: number, y: number, notePath: string, icon?: string, options: { hex?: boolean } = {}) => {
       const id = `pin-${Object.keys((get().objects as { pins: object }).pins).length + 1}`;
       pinRecord.adds.push({ x, y, notePath, icon, ...options });
@@ -859,7 +862,7 @@ async function main(): Promise<void> {
       return id;
     },
     patchObject: (kind: string, id: string, patch: Record<string, unknown>) => {
-      if (kind === 'walls') { wallRecord.patches.push({ id, ...patch }); sceneWrite((draft) => patchObjectIn(draft as never, 'walls', id, patch as never)); return; }
+      if (kind === 'walls' || kind === 'lights' || kind === 'lightZones') { wallRecord.patches.push({ kind, id, ...patch }); sceneWrite((draft) => patchObjectIn(draft as never, kind as never, id, patch as never)); return; }
       pinRecord.patches.push({ kind, id, ...patch });
       const all = (get().objects as { pins: Record<string, Record<string, unknown>> }).pins;
       const pins = { ...all, [id]: { ...all[id], ...patch } };
@@ -867,7 +870,8 @@ async function main(): Promise<void> {
       showPins(pins as never);
     },
     removeObjects: (ids: string[]) => {
-      if (ids.some((id) => (get().objects as { walls: Record<string, unknown> }).walls[id])) { wallRecord.removed.push(...ids); sceneWrite((draft) => removeObjectsIn(draft as never, ids, 'stay')); return; }
+      const sceneObjects = get().objects as { walls: Record<string, unknown>; lights?: Record<string, unknown>; lightZones?: Record<string, unknown> };
+      if (ids.some((id) => sceneObjects.walls[id] || sceneObjects.lights?.[id] || sceneObjects.lightZones?.[id])) { wallRecord.removed.push(...ids); sceneWrite((draft) => removeObjectsIn(draft as never, ids, 'stay')); return; }
       pinRecord.removed.push(...ids);
       const objects = get().objects as { pins: Record<string, never>; drawings: Record<string, never>; texts: Record<string, never> };
       const without = (record: Record<string, never>): Record<string, never> => Object.fromEntries(Object.entries(record).filter(([id]) => !ids.includes(id)));
@@ -930,6 +934,7 @@ async function main(): Promise<void> {
   host.drawHotkey = () => 'B';
   // Atlas's Wall tool (copied, `wallTool.ts`) over the same store: Atlas's wall actions write the walls, and the board's map stands them.
   const wallTool = new BoardWallTool({
+    app: () => pinApp as never,
     store: () => pinStore as never,
     gmView: () => pinBoard?.sessionView !== true,
     board: () => pinBoard,
@@ -954,6 +959,9 @@ async function main(): Promise<void> {
     if (now.drawings !== before.drawings || now.texts !== before.texts) showDrawings(now);
     // As the board's tab does: the walls stood at once from Atlas's store, ahead of the map's next read.
     const wallsNow = state.objects as { walls?: unknown };
+    // As the board's tab does: the lights lit at once from Atlas's store.
+    const lightsNow = state.objects as { lights?: unknown; tokens?: unknown };
+    if (lightsNow.lights !== (before as { lights?: unknown }).lights && pinBoard?.map) { pinBoard.map.lights = readMapLights(lightsNow, pinBoard.map.level, pinBoard.map.levels ?? []); pinBoard.lightsChanged(); }
     if (wallsNow.walls !== (before as { walls?: unknown }).walls && pinBoard?.map) { pinBoard.map.walls = readMapWalls(wallsNow, pinBoard.map.level, pinBoard.map.levels ?? []); pinBoard.wallsChanged(); }
   });
   host.pinMenu = (id, event) => {

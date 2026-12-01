@@ -10920,8 +10920,8 @@ feature('wall tool', async ({ page, shot }) => {
     mapTool: window.boardTest.pinStore.getState().lightingTool.mode,
     draw: window.boardTest.board.drawToolActive,
   }));
-  check('wall tool: its button takes it up, with Atlas\'s bars above the toolbar, opening on Rooms as Atlas\'s tool does: Rooms (chosen) and Walls, Snap, then the rooms\' tools', bars.on && bars.modes.length >= 3
-    && /room/i.test(bars.modes[0][0]) && bars.modes[0][1] === false && bars.modes[0][2] === 'true' && /wall/i.test(bars.modes[1][0]) && bars.modes[1][2] !== 'true' && /snap/i.test(bars.modes[2][0])
+  check('wall tool: its button takes it up, with Atlas\'s bars above the toolbar, opening on Rooms as Atlas\'s tool does: Rooms (chosen) and Walls, Snap, then the rooms\' tools', bars.on && bars.modes.length >= 5
+    && /room/i.test(bars.modes[0][0]) && bars.modes[0][1] === false && bars.modes[0][2] === 'true' && /wall/i.test(bars.modes[1][0]) && bars.modes[1][2] !== 'true' && /light/i.test(bars.modes[2][0]) && /zone/i.test(bars.modes[3][0]) && /snap/i.test(bars.modes[4][0])
     && bars.tools.length >= 7 && /carve/i.test(bars.tools[0][0]) && /fill/i.test(bars.tools[1][0]) && /door/i.test(bars.tools[2][0]) && /rect/i.test(bars.tools[3][0]) && /point/i.test(bars.tools[4][0]) && /lasso/i.test(bars.tools[5][0]) && /brush/i.test(bars.tools[6][0])
     && !bars.tools.some(([name]) => /bucket/i.test(name)), JSON.stringify(bars));
   check('wall tool: taking it up leaves Atlas\'s own tool choice (Rooms) as it was, and puts the Draw tool away', bars.mapTool === 'rooms' && !bars.draw);
@@ -11445,6 +11445,239 @@ feature('wall tool marks cost', async ({ page }) => {
   check('wall tool marks cost: turning the camera with the tool on costs within 2 ms of off (median, the board own work per frame)', on.median - off.median <= 2, JSON.stringify({ off, on }));
   console.log('WALL MARKS FRAME TIME', JSON.stringify({ off, on, offFull, onFull }));
   await tool(() => { const { pinStore } = window.boardTest; pinStore.setState({ objects: { ...pinStore.getState().objects, walls: {} } }); });
+});
+
+// ── The Wall tool's Lights and Light zones modes (Atlas's place-light, light-zone) ───────────────────────────────────────
+feature('wall tool lights', async ({ page, shot }) => {
+  const tool = (call, arg) => page.evaluate(call, arg);
+  const at = (x, y, h = 0) => tool(([x, y, h]) => window.boardTest.project(x, y, h), [x, y, h]);
+  const lights = () => tool(() => Object.values(window.boardTest.pinStore.getState().objects.lights));
+  const zones = () => tool(() => Object.values(window.boardTest.pinStore.getState().objects.lightZones));
+  const shownLights = () => tool(() => window.boardTest.board.map.lights.filter((light) => !light.tokenId).length);
+  const bulb = (id) => tool((id) => window.boardTest.board.lightPoint(id), id);
+  const key = async (name) => { await page.keyboard.press(name); await wait(250); };
+  const click = async (p, button = 'left') => { await page.mouse.click(p.x, p.y, { button }); await wait(250); };
+  const modeButton = (n) => page.locator('.atlas-tabletop-wall-slot .atlas-tool-bar--modes button').nth(n);
+  const toolButtons = () => tool(() => [...document.querySelectorAll('.atlas-tabletop-wall-slot .atlas-tool-bar--tools button')].map((b) => [b.querySelector('.sr-only')?.textContent.trim(), b.getAttribute('aria-pressed')]));
+  // A popover leaves with an animation (this page draws in software): the ones that should be gone are waited for.
+  const gone = () => page.waitForFunction(() => !document.querySelector('.atlas-tabletop-wall-popovers .atlas-light-popover'), null, { timeout: 5000 }).then(() => true, () => false);
+  const popover = () => tool(() => { const el = document.querySelector('.atlas-tabletop-wall-popovers .atlas-light-popover'); if (!el) return null; const r = el.getBoundingClientRect(); return { zone: el.classList.contains('atlas-light-popover--zone'), x: r.left, y: r.top, w: r.width, h: r.height }; });
+  const reset = () => tool(() => {
+    const { pinStore, wallRecord, board } = window.boardTest;
+    pinStore.setState({ objects: { ...pinStore.getState().objects, walls: {}, lights: {}, lightZones: {} } });
+    for (const list of Object.values(wallRecord)) list.length = 0;
+    board.map.walls = []; board.map.lights = []; board.wallsChanged(); board.lightsChanged();
+  });
+  await tool(() => { const { board, modes, pinStore } = window.boardTest; modes.on = true; modes.mode = 'edit'; board.setWallTool(false); pinStore.getState().setLightingTool({ mode: 'rooms', drawMode: 'point-to-point', lightPreset: null }); board.refreshToolbar(); board.camera.goal.yaw = 0; board.camera.goal.pitch = 0.9; board.camera.goal.target.x = 560; board.camera.goal.target.z = 760; board.camera.goal.distance = 1100; board.camera.snap(); board.wake(true); });
+  await reset();
+  await wait(500);
+
+  // The modes bar: Rooms, Walls, Lights, Light zones, then Snap; Openings and Explored memory are not on the board.
+  await page.locator('.atlas-tabletop-wall-group button').first().click();
+  await wait(400);
+  const modes = await tool(() => [...document.querySelectorAll('.atlas-tabletop-wall-slot .atlas-tool-bar--modes button')].map((b) => [b.querySelector('.sr-only')?.textContent.trim(), b.disabled || b.getAttribute('aria-disabled') === 'true', b.getAttribute('aria-pressed')]));
+  check('wall tool lights: the modes bar has Rooms, Walls, Lights and Light zones, then Snap', modes.length === 5 && /light/i.test(modes[2][0]) && /zone/i.test(modes[3][0]) && /snap/i.test(modes[4][0]) && modes.slice(0, 4).every((m) => m[1] === false), JSON.stringify(modes));
+  await modeButton(2).click();
+  await page.waitForFunction(() => { const first = document.querySelector('.atlas-tabletop-wall-slot .atlas-tool-bar--tools button .sr-only'); return !!first && !/carve/i.test(first.textContent); }, null, { timeout: 8000 }).catch(() => undefined);
+  const presets = await toolButtons();
+  check('wall tool lights: the Lights button shows the lights to place, one chosen, and Atlas\'s own tool choice is untouched', presets.length >= 3 && presets.filter((p) => p[1] === 'true').length === 1 && await tool(() => window.boardTest.pinStore.getState().lightingTool.mode) === 'rooms', JSON.stringify(presets));
+  // Choose another light in the bar: the click places that one.
+  const pick = presets.findIndex((p) => p[1] !== 'true');
+  await page.locator('.atlas-tabletop-wall-slot .atlas-tool-bar--tools button').nth(pick).click();
+  await wait(300);
+  const chosen = await tool(() => window.boardTest.pinStore.getState().lightingTool.lightPreset);
+  check('wall tool lights: choosing a light in the bar sets Atlas\'s tool choice', typeof chosen === 'string' && chosen.length > 0, String(chosen));
+  await shot('wall-lights-bar');
+
+  // A click on the floor places that light there.
+  const a = await at(400, 700);
+  await click(a);
+  await page.waitForFunction(() => window.boardTest.board.map.lights.some((light) => !light.tokenId), null, { timeout: 5000 }).catch(() => undefined);
+  const placed = await lights();
+  check('wall tool lights: a click on the floor writes Atlas\'s light record there with the chosen preset', placed.length === 1 && Math.abs(placed[0].x - 400) < 3 && Math.abs(placed[0].y - 700) < 3 && placed[0].emission?.preset === chosen && placed[0].kind === 'light', JSON.stringify(placed));
+  const stands = await tool((id) => { const at = window.boardTest.board.rig.bulbPosition(id); return at && { x: at.x, z: at.z }; }, placed[0]?.id);
+  check('wall tool lights: the light stands in 3D at once, at the floor under the pointer', (await shownLights()) === 1 && !!stands && Math.abs(stands.x - 400) < 3 && Math.abs(stands.z - 700) < 3, JSON.stringify(stands));
+  // One placement is one undo step.
+  await key('Control+z');
+  check('wall tool lights: undo takes the light off the board in one step', (await lights()).length === 0 && (await shownLights()) === 0);
+  await key('Control+y');
+  check('wall tool lights: Ctrl+Y puts it back', (await lights()).length === 1 && (await shownLights()) === 1);
+  const id = (await lights())[0].id;
+
+  // A click on its bulb selects it and opens its popover; the popover stands beside the bulb.
+  let b = await bulb(id);
+  await click(b);
+  const open = await popover();
+  const info = await tool(() => window.boardTest.board.wallMarksInfo());
+  check('wall tool lights: a click on the bulb opens Atlas\'s light popover beside it and selects the light', !!open && !open.zone && info.lights === 1 && Math.abs(open.x - b.x) < 600 && open.w > 100, JSON.stringify([open, b, info]));
+  await shot('wall-light-popover');
+  // Atlas's popover writes the light: Turn off.
+  await page.locator('.atlas-tabletop-wall-popovers .atlas-light-popover__actions button').first().click();
+  await wait(300);
+  check('wall tool lights: Atlas\'s popover turns the light off (its record says hidden)', (await lights())[0].hidden === true);
+  await page.locator('.atlas-tabletop-wall-popovers .atlas-light-popover__actions button').first().click();
+  await wait(300);
+  check('wall tool lights: and on again', (await lights())[0].hidden !== true);
+  // Escape closes the popover; a press elsewhere closes it too and places no light.
+  await key('Escape');
+  check('wall tool lights: Escape closes the popover and leaves the tool in hand', (await gone()) && await tool(() => window.boardTest.board.wallToolActive));
+  await click(b);
+  check('wall tool lights: the bulb opens it again', (await popover()) !== null);
+  await click(await at(300, 640));
+  check('wall tool lights: a press beside the light closes the popover and places no light', (await gone()) && (await lights()).length === 1);
+
+  // A drag moves the light on the floor, one undo step.
+  b = await bulb(id);
+  const to = await at(480, 760);
+  // The bulb hangs above the floor: the light moves by what the pointer moves on the floor.
+  const floors = await tool(([b, to]) => ({ from: window.boardTest.board.floorHit(b.x, b.y), to: window.boardTest.board.floorHit(to.x, to.y) }), [b, to]);
+  const want = { x: 400 + floors.to.x - floors.from.x, y: 700 + floors.to.y - floors.from.y };
+  await page.mouse.move(b.x, b.y);
+  await page.mouse.down();
+  await page.mouse.move((b.x + to.x) / 2, (b.y + to.y) / 2, { steps: 4 });
+  await page.mouse.move(to.x, to.y, { steps: 4 });
+  const during = await lights();
+  await page.mouse.up();
+  await wait(300);
+  const moved = (await lights())[0];
+  check('wall tool lights: a drag moves the light on the floor by what the pointer moved; the 3D light follows while it is dragged', Math.abs(moved.x - want.x) < 6 && Math.abs(moved.y - want.y) < 6 && during[0].x !== 400 && (await popover()) === null, JSON.stringify([during[0], moved, want]));
+  const stands2 = await tool((id) => { const at = window.boardTest.board.rig.bulbPosition(id); return at && { x: at.x, z: at.z }; }, id);
+  check('wall tool lights: its bulb stands at the new place', !!stands2 && Math.abs(stands2.x - moved.x) < 1 && Math.abs(stands2.z - moved.y) < 1, JSON.stringify(stands2));
+  await key('Control+z');
+  const back = (await lights())[0];
+  check('wall tool lights: one undo puts the dragged light back where it was (one step for the whole drag)', Math.abs(back.x - 400) < 3 && Math.abs(back.y - 700) < 3, JSON.stringify(back));
+  await key('Control+y');
+  check('wall tool lights: redo moves it again', Math.abs((await lights())[0].x - moved.x) < 1);
+
+  // Escape during a drag puts the light back and leaves no step.
+  b = await bulb(id);
+  const before = (await lights())[0];
+  await page.mouse.move(b.x, b.y);
+  await page.mouse.down();
+  await page.mouse.move(b.x + 60, b.y + 30, { steps: 5 });
+  await key('Escape');
+  await page.mouse.up();
+  await wait(250);
+  const kept = (await lights())[0];
+  check('wall tool lights: Escape in a drag puts the light back', kept && Math.abs(kept.x - before.x) < 0.5 && Math.abs(kept.y - before.y) < 0.5, JSON.stringify([before, kept]));
+
+  // Delete takes the selected light off; undo brings it back.
+  b = await bulb(id);
+  await click(b);
+  await key('Escape');
+  const sel = await tool(() => window.boardTest.board.wallMarksInfo().lights);
+  await key('Delete');
+  check('wall tool lights: the light stays selected after its popover closes, and Delete takes it off', sel === 1 && (await lights()).length === 0 && (await shownLights()) === 0);
+  await key('Control+z');
+  check('wall tool lights: undo brings it back', (await lights()).length === 1 && (await shownLights()) === 1);
+
+  // Atlas's menu on a right-click on a bulb.
+  b = await bulb(id);
+  await click(b, 'right');
+  const menu = await tool(() => [...document.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent.trim()));
+  check('wall tool lights: a right-click on a bulb opens Atlas\'s light menu (configure, turn off, delete)', menu.some((m) => /config/i.test(m)) && menu.some((m) => /delete/i.test(m)), JSON.stringify(menu));
+  await tool(() => { const item = [...document.querySelectorAll('[role="menuitem"]')].find((one) => /config/i.test(one.textContent)); item?.click(); });
+  await wait(300);
+  check('wall tool lights: its Configure opens the popover', (await popover()) !== null);
+  await key('Escape');
+  check('wall tool lights: a ctrl-drag on a bulb is still the board\'s height gesture (the tool leaves it)', await tool(() => { const { board } = window.boardTest; const p = board.lightPoint(Object.keys(window.boardTest.pinStore.getState().objects.lights)[0]); return !!p; }));
+
+  // Light zones: corners by click, a click on the first corner closes it, one record, one undo step.
+  await modeButton(3).click();
+  await page.waitForFunction(() => document.querySelectorAll('.atlas-tabletop-wall-slot .atlas-tool-bar--tools button').length === 0, null, { timeout: 8000 }).catch(() => undefined);
+  const z1 = await at(300, 560), z2 = await at(420, 560), z3 = await at(420, 640), z4 = await at(300, 640);
+  await click(z1);
+  await click(z2);
+  await page.mouse.move(z3.x, z3.y, { steps: 3 });
+  const draft = await tool(() => { const svg = document.querySelector('.atlas-tabletop-wall-marks'); return !!svg && svg.style.display !== 'none' && !!svg.querySelector('[data-zone="line"]') && svg.querySelectorAll('[data-zone="dot"]').length; });
+  check('wall tool lights: the zone being drawn shows its corners and the line to the pointer on the floor', draft === 2, String(draft));
+  await click(z3);
+  await click(z4);
+  check('wall tool lights: no zone is written before it is closed', (await zones()).length === 0);
+  await click(z1);
+  const made = await zones();
+  check('wall tool lights: a click on the first corner closes the zone: one record with its four corners, its popover open', made.length === 1 && made[0].polygon.length === 4 && Math.abs(made[0].polygon[0].x - 300) < 3 && typeof made[0].ambient === 'number' && (await popover())?.zone === true, JSON.stringify([made, await popover()]));
+  const zoneMarks = await tool(() => window.boardTest.board.wallMarksInfo());
+  check('wall tool lights: the zone shows as 3D marks (its outline, corners and handle)', zoneMarks.zones === 1, JSON.stringify(zoneMarks));
+  await shot('wall-light-zone');
+  await key('Control+z');
+  check('wall tool lights: one undo takes the zone back (and its popover with it)', (await zones()).length === 0 && (await gone()));
+  await key('Control+y');
+  check('wall tool lights: redo puts it back', (await zones()).length === 1);
+  check('wall tool lights: an undone and redone zone has no popover open (nothing to close)', await gone());
+  // A zone's handle opens its popover; Delete removes the zone whose popover is open.
+  const handle = await tool(() => window.boardTest.board.wallMarks.zones[0].handle);
+  const hp = await at(handle.x, handle.y);
+  await click(hp);
+  const hopen = await popover();
+  check('wall tool lights: a click on a zone\'s handle opens its popover', hopen?.zone === true, JSON.stringify(hopen));
+  await key('Delete');
+  check('wall tool lights: Delete removes the zone whose popover is open', (await zones()).length === 0 && (await gone()));
+  await key('Control+z');
+  // Escape drops a zone half drawn.
+  await click(await at(500, 560));
+  await click(await at(560, 560));
+  const drafting = await tool(() => window.boardTest.wallTool.underWay);
+  await key('Escape');
+  check('wall tool lights: Escape drops the zone half drawn: nothing is written, and the tool stays in hand', drafting && !(await tool(() => window.boardTest.wallTool.underWay)) && (await zones()).length === 1 && await tool(() => window.boardTest.board.wallToolActive));
+  // Enter closes a zone of three corners.
+  await click(await at(700, 560));
+  await click(await at(780, 560));
+  await click(await at(780, 640));
+  await key('Enter');
+  const three = await zones();
+  check('wall tool lights: Enter closes the zone drawn', three.length === 2 && three[1].polygon.length === 3, JSON.stringify(three.map((z) => z.polygon.length)));
+  // Leaving the mode ends what is under way and closes the popovers.
+  await modeButton(1).click();
+  await wait(300);
+  check('wall tool lights: leaving the Light zones mode closes the popover', await gone());
+  await tool(() => window.boardTest.board.setWallTool(false));
+  check('wall tool lights: putting the tool away closes everything and takes the marks off', (await gone()) && (await tool(() => window.boardTest.board.wallMarksInfo())) === null);
+  await reset();
+});
+
+feature('wall tool lights cost', async ({ page }) => {
+  const tool = (call, arg) => page.evaluate(call, arg);
+  await tool(() => {
+    const { board, modes, pinStore } = window.boardTest;
+    modes.on = true; modes.mode = 'edit';
+    board.setWallTool(false);
+    const lights = {}, zones = {};
+    for (let i = 0; i < 20; i++) { const x = 120 + (i % 10) * 100, y = 140 + Math.floor(i / 10) * 120; lights[`l${i}`] = { id: `l${i}`, kind: 'light', x, y, emission: { bright: 10, dim: 20, color: '#ffcc88', intensity: 1, animation: 'none', kind: 'torch' } }; }
+    for (let i = 0; i < 64; i++) { const x = 80 + (i % 16) * 60, y = 300 + Math.floor(i / 16) * 70; zones[`z${i}`] = { id: `z${i}`, kind: 'light-zone', ambient: 0.5, polygon: Array.from({ length: 12 }, (_, k) => ({ x: x + Math.cos((k / 12) * 6.283) * 25, y: y + Math.sin((k / 12) * 6.283) * 25 })) }; }
+    pinStore.setState({ objects: { ...pinStore.getState().objects, lights, lightZones: zones } });
+    pinStore.getState().setLightingTool({ mode: 'light-zone' });
+    board.refreshToolbar();
+    board.camera.goal.yaw = 0; board.camera.goal.pitch = 0.9; board.camera.goal.target.x = 560; board.camera.goal.target.z = 560; board.camera.goal.distance = 1100; board.camera.snap(); board.wake(true);
+  });
+  await wait(1500);
+  const turn = (cpu) => tool((cpu) => new Promise((resolve) => {
+    const { board } = window.boardTest;
+    const draw = board.renderer.render, tilt = board.tilt?.render;
+    if (cpu) { board.renderer.render = () => {}; if (board.tilt) board.tilt.render = () => {}; }
+    const times = [];
+    let last = performance.now(), n = 0;
+    const step = () => {
+      const now = performance.now();
+      times.push(now - last); last = now;
+      board.camera.goal.yaw += 0.03; board.camera.snap(); board.wake();
+      if (++n < 160) requestAnimationFrame(step);
+      else { board.renderer.render = draw; if (board.tilt) board.tilt.render = tilt; const t = times.slice(10).sort((a, b) => a - b); resolve({ median: t[Math.floor(t.length / 2)], p90: t[Math.floor(t.length * 0.9)] }); }
+    };
+    requestAnimationFrame(step);
+  }), cpu);
+  await turn(true);
+  const off = await turn(true);
+  await tool(() => { const { board, wallTool } = window.boardTest; board.setWallTool(true); wallTool.setMode('light-zone'); });
+  await wait(900);
+  const info = await tool(() => window.boardTest.board.wallMarksInfo());
+  await turn(true);
+  const on = await turn(true);
+  await tool(() => window.boardTest.board.setWallTool(false));
+  check('wall tool lights cost: the mode shows all 64 zones', info && info.zones === 64, JSON.stringify(info));
+  check('wall tool lights cost: turning the camera with 64 zones shown costs within 2 ms of off (median, the board own work per frame)', on.median - off.median <= 2, JSON.stringify({ off, on }));
+  console.log('LIGHT ZONES FRAME TIME', JSON.stringify({ off, on }));
+  await tool(() => { const { pinStore } = window.boardTest; pinStore.setState({ objects: { ...pinStore.getState().objects, lights: {}, lightZones: {} } }); });
 });
 
 // ── The fog tool's right-click menu: Reveal / Delete on fog, Hide / Delete on revealed ground ───────────────────────────

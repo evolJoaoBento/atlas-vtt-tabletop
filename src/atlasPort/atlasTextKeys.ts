@@ -39,6 +39,8 @@ export const ATLAS_TEXT_KEYS = [
   'toolbar.drawRooms',
   'toolbar.snapNeedsSquares',
   'fog.more',
+  // Light zones mode: the notice when the map holds as many zones as it may.
+  'light.zonesFull',
 ] as const;
 
 /** The fog tool's texts are Atlas 0.18's, the synced snapshot lacks them: `atlasTextFog.ts` has them (generated from 0.18). */

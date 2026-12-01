@@ -473,6 +473,12 @@ export function readMapWalls(objects: { walls?: unknown; rooms?: unknown } | und
   return [...readWalls(here(objects?.walls)), ...(hasConvertedRoomWalls(objects?.walls) ? [] : readWalls(Object.fromEntries(roomWalls(readRooms(here(objects?.rooms))).map((wall) => [wall.id, wall]))))];
 }
 
+/** The lights of the level shown (placed, and carried by tokens), read again at once where Atlas's lights change (the Wall tool's Lights mode, an undo). */
+export function readMapLights(objects: { lights?: unknown; tokens?: unknown } | undefined, level: string | null, levels: readonly BoardLevel[]): BoardLight[] {
+  const here = (record: unknown): unknown => onLevelRecord(record, level, levels);
+  return readLights(here(objects?.lights), here(objects?.tokens));
+}
+
 /**
  * A map as Atlas holds it: the `state` of a map file, or the state of the store of the Atlas view that has the map
  * loaded (the same shape, with tokens' resources in their in-memory form and the levels' alignments apart).
@@ -509,7 +515,7 @@ export function readMapState(path: string, given: unknown, viewedLevel?: string 
     // A 0.14 file Atlas 0.15 has not saved yet: the outline of the shown rooms on this level stands as solid walls (all
     // outside is rock). Once the walls hold 0.15's room walls the rooms are those walls, and no outline is added.
     walls: readMapWalls(objects, level, levels),
-    lights: readLights(here(objects.lights), here(objects.tokens)),
+    lights: readMapLights(objects, level, levels),
     lighting: readSceneLighting(state.lighting),
     rawGrid: state.grid ?? null,
     ...readMapMeasures(objects.measures, level, levels),

@@ -882,7 +882,11 @@ export class Board {
   private wallMarkGroup: THREE.Group | null = null;
   private wallMarkedWalls: WallMarks['walls'] | null = null;
   private wallMarkedGround = '';
-  private wallMarksStat: { walls: number; selected: number; handles: number } | null = null;
+  private wallMarkedZones: WallMarks['zones'] = null;
+  private wallMarkedLights: WallMarks['lights'] | null = null;
+  private wallMarksStat: { walls: number; selected: number; handles: number; zones: number; lights: number } | null = null;
+  /** The lights changed (the Wall tool, an undo): stood again in the next frame, as the walls are. */
+  private lightsDirty = false;
   private wallDot: THREE.Texture | null = null;
   /** The map's walls changed (the Wall tool, an undo): stood again in the next frame, however many changes came before it. */
   private wallsDirty = false;
@@ -2949,6 +2953,7 @@ export class Board {
     if (this.wallMarks) this.drawWallMarks();
     // The walls changed since the last frame (a chain's corner, a dragged end, an undo): stood again once.
     if (this.wallsDirty) { this.wallsDirty = false; this.updateWalls(); }
+    if (this.lightsDirty) { this.lightsDirty = false; this.applyLighting(); }
     this.spellTick();
     const viewHeight = this.renderer.domElement.clientHeight || 1;
     const context: PoseContext = {
@@ -3807,7 +3812,7 @@ export class Board {
   }
 
   /** The light whose bulb is under a point of the screen. */
-  private lightAt(clientX: number, clientY: number): string | null {
+  lightAt(clientX: number, clientY: number): string | null {
     this.ray(clientX, clientY);
     return this.rig.lightAt(this.raycaster);
   }
@@ -5781,6 +5786,33 @@ export class Board {
     return this.audience === 'gm' && this.wallToolOn && this.editing && this.host.wallTool?.key(event) === true;
   }
 
+  /** The map's lights were read again (the Wall tool's Lights mode, Atlas, an undo): lit in the next frame, all the changes before it as one. */
+  lightsChanged(): void {
+    if (!this.map) return;
+    this.lightsDirty = true;
+    this.wake(true);
+  }
+
+  /** Where a placed light's bulb is on the screen (client pixels), and the radius it shows at; null for one that has none. */
+  lightPoint(id: string): { x: number; y: number; radius: number } | null {
+    const at = this.rig.bulbPosition(id);
+    if (!at) return null;
+    const rect = this.canvas.getBoundingClientRect();
+    this.view.updateMatrixWorld();
+    const centre = new THREE.Vector3(at.x, at.y, at.z).project(this.view);
+    if (centre.z >= 1) return null;
+    // The bulb's size on the screen: a point one radius to the side of it.
+    const side = new THREE.Vector3(at.x + at.radius, at.y, at.z).project(this.view);
+    const x = rect.left + ((centre.x + 1) / 2) * rect.width;
+    const y = rect.top + ((1 - centre.y) / 2) * rect.height;
+    return { x, y, radius: Math.max(10, Math.abs(((side.x - centre.x) / 2) * rect.width)) };
+  }
+
+  /** The board's canvas. */
+  canvasElement(): HTMLCanvasElement {
+    return this.canvas;
+  }
+
   /** The map's walls were read again (the Wall tool, Atlas, an undo): stood in the next frame, all the changes before it as one. */
   wallsChanged(): void {
     if (!this.map) return;
@@ -5813,9 +5845,12 @@ export class Board {
     if (!marks) {
       if (this.wallMarkGroup) this.wallMarkGroup.visible = false;
       this.wallMarkedWalls = null;
+      this.wallMarkedZones = null;
       this.wallMarksStat = null;
+      if (this.wallMarkedLights) { this.wallMarkedLights = null; this.rig.setSelected([], accent(this.container)); this.wake(true); }
     } else {
-      if (marks.walls !== this.wallMarkedWalls || this.wallMarkedGround !== this.inkGround().key) this.buildWallMarks(marks);
+      if (marks.walls !== this.wallMarkedWalls || marks.zones !== this.wallMarkedZones || this.wallMarkedGround !== this.inkGround().key) this.buildWallMarks(marks);
+      if (marks.lights !== this.wallMarkedLights) { this.wallMarkedLights = marks.lights; this.rig.setSelected(marks.lights, accent(this.container)); this.wake(true); }
       if (this.wallMarkGroup) this.wallMarkGroup.visible = true;
     }
     this.drawWallMarks();
@@ -5823,15 +5858,16 @@ export class Board {
   }
 
   /** What the Wall tool's marks show now, for a test: walls, those selected, their ends; null while hidden. */
-  wallMarksInfo(): { walls: number; selected: number; handles: number; transient: boolean } | null {
+  wallMarksInfo(): { walls: number; selected: number; handles: number; zones: number; lights: number; transient: boolean } | null {
     const marks = this.wallMarks;
     if (!marks || !this.wallMarksStat) return null;
-    return { ...this.wallMarksStat, transient: marks.anchor !== null || marks.stroke.length > 0 || marks.door !== null };
+    return { ...this.wallMarksStat, lights: marks.lights.length, transient: marks.anchor !== null || marks.stroke.length > 0 || marks.door !== null || marks.zoneDraft !== null };
   }
 
   /** Builds the 3D marks: a flat strip along each wall's foot, and a dot at each end that keeps its size on the screen. */
   private buildWallMarks(marks: WallMarks): void {
     this.wallMarkedWalls = marks.walls;
+    this.wallMarkedZones = marks.zones;
     this.wallMarkedGround = this.inkGround().key;
     if (!this.wallMarkGroup) {
       this.wallMarkGroup = new THREE.Group();
@@ -5891,8 +5927,63 @@ export class Board {
     points.frustumCulled = false;
     points.name = 'wall-marks-ends';
     group.add(points);
-    this.wallMarksStat = { walls: dots.length / 6, selected, handles: dots.length / 3 };
+    this.wallMarksStat = { walls: dots.length / 6, selected, handles: dots.length / 3, zones: marks.zones?.length ?? 0, lights: 0 };
+    if (marks.zones && marks.zones.length > 0) this.buildZoneMarks(group, marks.zones, ground, cell, tint);
     this.wake();
+  }
+
+  /**
+   * The light zones of the level, while the Light zones mode is in hand: a strip along each zone's outline (cut so it follows uneven
+   * ground), a dot at each corner, and a larger dot in the zone's own light where its handle is (a click there opens its popover).
+   * Built with the walls' marks, only when the zones or the selection change.
+   */
+  private buildZoneMarks(group: THREE.Group, zones: NonNullable<WallMarks['zones']>, ground: ((x: number, y: number) => number) | null | undefined, cell: number, tint: THREE.Color): void {
+    const half = cell * 0.03;
+    const strips: number[] = [];
+    const stripColors: number[] = [];
+    const corners: number[] = [];
+    const handles: number[] = [];
+    const handleColors: number[] = [];
+    const y = (x: number, z: number): number => (ground?.(x, z) ?? 0) + 0.8;
+    for (const zone of zones) {
+      const color = zone.selected ? tint : new THREE.Color(zone.color);
+      const ring = resampled(zone.polygon, cell * 1.5, true);
+      for (let i = 0; i < ring.length; i++) {
+        const a = ring[i]!;
+        const b = ring[(i + 1) % ring.length]!;
+        const length = Math.hypot(b.x - a.x, b.y - a.y);
+        if (length === 0) continue;
+        const nx = (-(b.y - a.y) / length) * half;
+        const nz = ((b.x - a.x) / length) * half;
+        const ya = y(a.x, a.y);
+        const yb = y(b.x, b.y);
+        strips.push(a.x - nx, ya, a.y - nz, a.x + nx, ya, a.y + nz, b.x + nx, yb, b.y + nz, a.x - nx, ya, a.y - nz, b.x + nx, yb, b.y + nz, b.x - nx, yb, b.y - nz);
+        for (let k = 0; k < 6; k++) stripColors.push(color.r, color.g, color.b);
+      }
+      for (const corner of zone.polygon) corners.push(corner.x, y(corner.x, corner.y) + 0.4, corner.y);
+      handles.push(zone.handle.x, y(zone.handle.x, zone.handle.y) + 0.6, zone.handle.y);
+      handleColors.push(color.r, color.g, color.b);
+    }
+    const lines = new THREE.BufferGeometry();
+    lines.setAttribute('position', new THREE.Float32BufferAttribute(strips, 3));
+    lines.setAttribute('color', new THREE.Float32BufferAttribute(stripColors, 3));
+    const outline = new THREE.Mesh(lines, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.95, depthTest: false, depthWrite: false, side: THREE.DoubleSide }));
+    outline.renderOrder = 9;
+    outline.frustumCulled = false;
+    outline.name = 'zone-marks-lines';
+    group.add(outline);
+    const dots = (positions: number[], colors: number[] | null, size: number, name: string): void => {
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      if (colors) geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+      const points = new THREE.Points(geometry, new THREE.PointsMaterial({ size, sizeAttenuation: false, ...(colors ? { vertexColors: true } : { color: 0xffffff }), map: this.wallDotTexture(), alphaTest: 0.4, transparent: true, depthTest: false, depthWrite: false }));
+      points.renderOrder = 10;
+      points.frustumCulled = false;
+      points.name = name;
+      group.add(points);
+    };
+    dots(corners, null, 8, 'zone-marks-corners');
+    dots(handles, handleColors, 20, 'zone-marks-handles');
   }
 
   /** A round dot, the shape of a wall end's handle. */
@@ -5915,7 +6006,7 @@ export class Board {
   private drawWallMarks(): void {
     const marks = this.wallMarks;
     const svg = this.wallMarksSvg;
-    const live = !!marks && (marks.anchor !== null || marks.stroke.length > 0 || marks.door !== null || marks.rooms !== null);
+    const live = !!marks && (marks.anchor !== null || marks.stroke.length > 0 || marks.door !== null || marks.rooms !== null || marks.zoneDraft !== null);
     if (!marks || !live) { if (svg) svg.style.display = 'none'; return; }
     const doc = this.canvas.ownerDocument;
     const NS = 'http://www.w3.org/2000/svg';
@@ -5978,6 +6069,17 @@ export class Board {
     }
     // The Rooms mode's shape, flat on the floor (its points cut so a line follows the ground), and its brush's ring under the pointer.
     if (marks.rooms) parts.push(...this.roomsMarks(marks.rooms, project, f));
+    // The light zone being drawn: its corners, the line round them and the pointer's line to the next one, on the floor.
+    if (marks.zoneDraft) {
+      const step = (map?.grid.size ?? 70) * 1.5;
+      const open = [...marks.zoneDraft.points, ...(marks.zoneDraft.cursor ? [marks.zoneDraft.cursor] : [])];
+      const spots = resampled(open, step, false).map((p) => project(p)).filter((p): p is { x: number; y: number } => p !== null);
+      if (spots.length >= 2) parts.push(`<polyline data-zone="line" points="${spots.map((p) => `${f(p.x)},${f(p.y)}`).join(' ')}" fill="none" stroke="${tint}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="7 4"/>`);
+      for (const corner of marks.zoneDraft.points) {
+        const spot = project(corner);
+        if (spot) parts.push(`<circle data-zone="dot" cx="${f(spot.x)}" cy="${f(spot.y)}" r="4.5" fill="${tint}" stroke="#000" stroke-opacity="0.5"/>`);
+      }
+    }
     out.innerHTML = parts.join('');
   }
 
