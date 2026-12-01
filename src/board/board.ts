@@ -49,6 +49,7 @@ import { facesUp, type BoardDrawTool, type DrawHit, type DrawToolBoard, type Scr
 import type { BoardWallTool, WallToolBoard } from './wallTool';
 import { markColor, resampled, thinnedTo, type Project, type WallMarks } from './wallPick';
 import { rockShapes } from './wallRock';
+import { arrowOf, kindPieces } from './wallKindMarks';
 import type { Point3, WallFrame } from './drawSurface';
 import { PaintDepth } from './paintDepth';
 import { disposePinCell, pinCellMesh } from './pinCellMesh';
@@ -888,7 +889,7 @@ export class Board {
   private wallMarkedGround = '';
   private wallMarkedZones: WallMarks['zones'] = null;
   private wallMarkedLights: WallMarks['lights'] | null = null;
-  private wallMarksStat: { walls: number; selected: number; handles: number; zones: number; lights: number } | null = null;
+  private wallMarksStat: { walls: number; selected: number; handles: number; zones: number; lights: number; arrows: number; dashes: number; dots: number } | null = null;
   /** The lights changed (the Wall tool, an undo): stood again in the next frame, as the walls are. */
   private lightsDirty = false;
   private wallDot: THREE.Texture | null = null;
@@ -5913,7 +5914,7 @@ export class Board {
   }
 
   /** What the Wall tool's marks show now, for a test: walls, those selected, their ends; null while hidden. */
-  wallMarksInfo(): { walls: number; selected: number; handles: number; zones: number; lights: number; transient: boolean } | null {
+  wallMarksInfo(): { walls: number; selected: number; handles: number; zones: number; lights: number; arrows: number; dashes: number; dots: number; transient: boolean } | null {
     const marks = this.wallMarks;
     if (!marks || !this.wallMarksStat) return null;
     return { ...this.wallMarksStat, lights: marks.lights.length, transient: marks.anchor !== null || marks.stroke.length > 0 || marks.door !== null || marks.zoneDraft !== null };
@@ -5946,7 +5947,15 @@ export class Board {
     const dots: number[] = [];
     const dotColors: number[] = [];
     const white = new THREE.Color('#ffffff');
+    const kindDots: number[] = [];
+    const kindDotColors: number[] = [];
+    const arrows: number[] = [];
+    const arrowColors: number[] = [];
+    // Atlas's look in map pixels: one of its pixels is this many (its 3 px line is the strip's width).
+    const scale = (half * 2) / 3;
+    const yellow = new THREE.Color('#ffffcc');
     let selected = 0;
+    let dashes = 0;
     for (const mark of marks.walls) {
       const color = new THREE.Color(markColor(mark, accent(this.container)));
       const a = mark.p1;
@@ -5958,9 +5967,30 @@ export class Board {
       const ya = (ground?.(a.x, a.y) ?? 0) + 0.6;
       const yb = (ground?.(b.x, b.y) ?? 0) + 0.6;
       // Two triangles: (a-n, a+n, b+n) and (a-n, b+n, b-n); x east, y up, z the map's y.
-      const quad = [a.x - nx, ya, a.y - nz, a.x + nx, ya, a.y + nz, b.x + nx, yb, b.y + nz, a.x - nx, ya, a.y - nz, b.x + nx, yb, b.y + nz, b.x - nx, yb, b.y - nz];
-      strips.push(...quad);
-      for (let i = 0; i < 6; i++) stripColors.push(color.r, color.g, color.b);
+      const quad = (from: { x: number; y: number }, to: { x: number; y: number }): number[] => {
+        const y0 = (ground?.(from.x, from.y) ?? 0) + 0.6;
+        const y1 = (ground?.(to.x, to.y) ?? 0) + 0.6;
+        return [from.x - nx, y0, from.y - nz, from.x + nx, y0, from.y + nz, to.x + nx, y1, to.y + nz, from.x - nx, y0, from.y - nz, to.x + nx, y1, to.y + nz, to.x - nx, y1, to.y - nz];
+      };
+      // A wall that stops one thing only is dashes, a limited one a row of dots (Atlas's look); the rest a line.
+      const pieces = mark.dashed ? kindPieces(a, b, mark.look, scale) : null;
+      if (pieces && pieces.strokes.length > 0) {
+        dashes += pieces.strokes.length;
+        for (const [from, to] of pieces.strokes) { strips.push(...quad(from, to)); for (let i = 0; i < 6; i++) stripColors.push(color.r, color.g, color.b); }
+      } else if (pieces) {
+        for (const dot of pieces.dots) { kindDots.push(dot.x, (ground?.(dot.x, dot.y) ?? 0) + 0.8, dot.y); kindDotColors.push(color.r, color.g, color.b); }
+      } else {
+        strips.push(...quad(a, b));
+        for (let i = 0; i < 6; i++) stripColors.push(color.r, color.g, color.b);
+      }
+      // A one-way wall's arrow, to the side light passes through.
+      const arrow = mark.direction ? arrowOf(a, b, mark.direction, scale) : null;
+      if (arrow) {
+        const hue = mark.selected ? tint : yellow;
+        for (const triangle of [[arrow.tip, arrow.left, arrow.stem], [arrow.tip, arrow.stem, arrow.right]]) {
+          for (const p of triangle) { arrows.push(p.x, (ground?.(p.x, p.y) ?? 0) + 0.7, p.y); arrowColors.push(hue.r, hue.g, hue.b); }
+        }
+      }
       const handle = mark.selected ? tint : white;
       dots.push(a.x, ya + 0.4, a.y, b.x, yb + 0.4, b.y);
       dotColors.push(handle.r, handle.g, handle.b, handle.r, handle.g, handle.b);
@@ -5974,6 +6004,26 @@ export class Board {
     lines.frustumCulled = false;
     lines.name = 'wall-marks-lines';
     group.add(lines);
+    if (arrows.length > 0) {
+      const arrowGeometry = new THREE.BufferGeometry();
+      arrowGeometry.setAttribute('position', new THREE.Float32BufferAttribute(arrows, 3));
+      arrowGeometry.setAttribute('color', new THREE.Float32BufferAttribute(arrowColors, 3));
+      const glyphs = new THREE.Mesh(arrowGeometry, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.95, depthTest: false, depthWrite: false, side: THREE.DoubleSide }));
+      glyphs.renderOrder = 9;
+      glyphs.frustumCulled = false;
+      glyphs.name = 'wall-marks-arrows';
+      group.add(glyphs);
+    }
+    if (kindDots.length > 0) {
+      const kindGeometry = new THREE.BufferGeometry();
+      kindGeometry.setAttribute('position', new THREE.Float32BufferAttribute(kindDots, 3));
+      kindGeometry.setAttribute('color', new THREE.Float32BufferAttribute(kindDotColors, 3));
+      const limited = new THREE.Points(kindGeometry, new THREE.PointsMaterial({ size: 5, sizeAttenuation: false, vertexColors: true, map: this.wallDotTexture(), alphaTest: 0.4, transparent: true, depthTest: false, depthWrite: false }));
+      limited.renderOrder = 9;
+      limited.frustumCulled = false;
+      limited.name = 'wall-marks-limited';
+      group.add(limited);
+    }
     const dotGeometry = new THREE.BufferGeometry();
     dotGeometry.setAttribute('position', new THREE.Float32BufferAttribute(dots, 3));
     dotGeometry.setAttribute('color', new THREE.Float32BufferAttribute(dotColors, 3));
@@ -5982,7 +6032,7 @@ export class Board {
     points.frustumCulled = false;
     points.name = 'wall-marks-ends';
     group.add(points);
-    this.wallMarksStat = { walls: dots.length / 6, selected, handles: dots.length / 3, zones: marks.zones?.length ?? 0, lights: 0 };
+    this.wallMarksStat = { walls: dots.length / 6, selected, handles: dots.length / 3, zones: marks.zones?.length ?? 0, lights: 0, arrows: arrows.length / 18, dashes: dashes, dots: kindDots.length / 3 };
     if (marks.zones && marks.zones.length > 0) this.buildZoneMarks(group, marks.zones, ground, cell, tint);
     this.wake();
   }

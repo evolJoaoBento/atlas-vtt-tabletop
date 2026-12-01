@@ -11408,7 +11408,7 @@ feature('wall tool marks cost', async ({ page }) => {
     const { board, modes, pinStore } = window.boardTest;
     modes.on = true; modes.mode = 'edit';
     const walls = {};
-    for (let i = 0; i < 300; i++) { const x = 100 + (i % 20) * 60, y = 120 + Math.floor(i / 20) * 50; walls[`w${i}`] = { id: `w${i}`, kind: 'wall', type: 'solid', p1: { x, y }, p2: { x: x + 45, y: y + 10 }, chainId: `c${Math.floor(i / 3)}` }; }
+    for (let i = 0; i < 300; i++) { const x = 100 + (i % 20) * 60, y = 120 + Math.floor(i / 20) * 50; walls[`w${i}`] = { id: `w${i}`, kind: 'wall', type: 'solid', p1: { x, y }, p2: { x: x + 45, y: y + 10 }, chainId: `c${Math.floor(i / 3)}`, ...(i % 4 === 1 && { blocks: 'sight' }), ...(i % 4 === 2 && { limited: true }), ...(i % 4 === 3 && { direction: 'left' }) }; }
     board.setWallTool(false);
     pinStore.setState({ objects: { ...pinStore.getState().objects, walls } });
     board.refreshToolbar();
@@ -11441,7 +11441,7 @@ feature('wall tool marks cost', async ({ page }) => {
   const on = await turn(true);
   const onFull = await turn(false);
   await tool(() => window.boardTest.board.setWallTool(false));
-  check('wall tool marks cost: the tool shows all 300 walls with their ends', info && info.walls === 300 && info.handles === 600, JSON.stringify(info));
+  check('wall tool marks cost: the tool shows all 300 walls with their ends, dashed where they stop one thing only and with arrows where they are one way (limited walls are off in this Atlas, so no dots)', info && info.walls === 300 && info.handles === 600 && info.dashes > 75 && info.arrows === 75, JSON.stringify(info));
   check('wall tool marks cost: turning the camera with the tool on costs within 2 ms of off (median, the board own work per frame)', on.median - off.median <= 2, JSON.stringify({ off, on }));
   console.log('WALL MARKS FRAME TIME', JSON.stringify({ off, on, offFull, onFull }));
   await tool(() => { const { pinStore } = window.boardTest; pinStore.setState({ objects: { ...pinStore.getState().objects, walls: {} } }); });

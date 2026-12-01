@@ -359,6 +359,8 @@ export const NEWER_ENTRIES = [
   'pixi/lighting/lightZoneGeometry.ts',
   // Atlas 0.21's Wall tool, Openings mode: an opening's popover (open or floor, delete); the editor is the board's own (wallOpenings.ts).
   'pixi/levelSurfaces/LevelSurfacePopover.tsx',
+  // Atlas 0.21's wall look: the dashes of a wall that blocks one thing only and the dots of a limited one (the board lays them out in map pixels).
+  'pixi/vision/wallKindLook.ts',
   // Atlas 0.19: dice sets that offer advantage only where they have a rule for it (a Plain d20 for a collection without a system).
   'gameSystems/builtInDiceSets.ts',
   'gameSystems/diceSetResolution.ts',

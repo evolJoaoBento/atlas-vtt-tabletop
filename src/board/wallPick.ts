@@ -71,6 +71,10 @@ export interface WallMark {
   open: boolean;
   /** A wall that stops one thing only, or a limited one: Atlas draws it dashed. */
   dashed: boolean;
+  /** What a wall that stops one thing only blocks, and whether it is limited (Atlas's look of the wall, `kindMarks`). */
+  look: { blocks?: 'sight' | 'light' | 'movement'; limited: boolean };
+  /** A one-way wall: the side light passes through (Atlas draws an arrow to it). */
+  direction: 'left' | 'right' | null;
 }
 
 /** What the Wall tool has the board draw over the 3D view: every wall of the level, and what is being drawn. */
@@ -149,13 +153,18 @@ export function thinnedTo(points: readonly Point[], limit: number): Point[] {
 }
 
 /** A raw wall of Atlas's store as a mark; null for a record that is no wall. */
-export function markOf(wall: { id: string; type?: string; p1: Point; p2: Point; closed?: boolean; blocks?: unknown; limited?: boolean }, selected: ReadonlySet<string>): WallMark {
+export function markOf(wall: { id: string; type?: string; p1: Point; p2: Point; closed?: boolean; blocks?: unknown; limited?: boolean; direction?: unknown }, selected: ReadonlySet<string>): WallMark {
   const type = wall.type === 'door' || wall.type === 'secret-door' ? wall.type : 'solid';
   return {
     id: wall.id, p1: wall.p1, p2: wall.p2, type,
     selected: selected.has(wall.id),
     open: type !== 'solid' && wall.closed === false,
     dashed: type === 'solid' && (wall.blocks !== undefined && wall.blocks !== null || wall.limited === true),
+    look: {
+      ...(wall.blocks === 'sight' || wall.blocks === 'light' || wall.blocks === 'movement' ? { blocks: wall.blocks } : {}),
+      limited: wall.limited === true,
+    },
+    direction: wall.direction === 'left' || wall.direction === 'right' ? wall.direction : null,
   };
 }
 
