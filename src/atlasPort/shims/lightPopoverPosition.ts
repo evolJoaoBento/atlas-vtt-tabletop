@@ -12,7 +12,7 @@ export interface PopoverAnchor { x: number; y: number; radius: number }
 
 /** What the board knows of where lights and zones are on the screen. */
 export interface PopoverAnchors {
-  anchor(kind: 'light' | 'zone', id: string): PopoverAnchor | null;
+  anchor(kind: 'light' | 'zone' | 'opening', id: string): PopoverAnchor | null;
 }
 
 export const PopoverAnchorContext = createContext<PopoverAnchors | null>(null);
@@ -32,7 +32,7 @@ export function popoverPlace(anchor: PopoverAnchor, size: { width: number; heigh
 }
 
 /** Keeps the popover in `ref` beside the anchor of `id`, a frame behind the camera at most. */
-function useBesideAnchor(ref: React.RefObject<HTMLElement | null>, kind: 'light' | 'zone', id: string): void {
+function useBesideAnchor(ref: React.RefObject<HTMLElement | null>, kind: 'light' | 'zone' | 'opening', id: string): void {
   const anchors = useContext(PopoverAnchorContext);
   useLayoutEffect(() => {
     const element = ref.current;
@@ -68,4 +68,9 @@ export function useLightPopoverPosition(ref: React.RefObject<HTMLElement | null>
 /** The popover of the light zone `zoneId`, beside the zone's handle. */
 export function useZonePopoverPosition(ref: React.RefObject<HTMLElement | null>, zoneId: string): void {
   useBesideAnchor(ref, 'zone', zoneId);
+}
+
+/** The popover of an opening (or floor) of a level, beside its badge: the board says where the badge is on the screen. */
+export function useMapPopoverPosition(ref: React.RefObject<HTMLElement | null>, surfaceId: string, _where: unknown): void {
+  useBesideAnchor(ref, 'opening', surfaceId);
 }
