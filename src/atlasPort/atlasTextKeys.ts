@@ -35,6 +35,10 @@ export const ATLAS_TEXT_KEYS = [
   'toolbar.snap',
   'toolbar.lightingNeedsGmView',
   'toolbar.drawWalls',
+  // Rooms mode: its modes' name, the Snap switch's reason, and the menu's Stabilization row.
+  'toolbar.drawRooms',
+  'toolbar.snapNeedsSquares',
+  'fog.more',
 ] as const;
 
 /** The fog tool's texts are Atlas 0.18's, the synced snapshot lacks them: `atlasTextFog.ts` has them (generated from 0.18). */

@@ -10919,10 +10919,16 @@ feature('wall tool', async ({ page, shot }) => {
     mapTool: window.boardTest.pinStore.getState().lightingTool.mode,
     draw: window.boardTest.board.drawToolActive,
   }));
-  check('wall tool: its button takes it up, with Atlas\'s bars above the toolbar: Rooms (disabled) and Walls (chosen), Snap, point to point and freehand', bars.on && bars.modes.length >= 3
-    && /room/i.test(bars.modes[0][0]) && bars.modes[0][1] === true && /wall/i.test(bars.modes[1][0]) && bars.modes[1][2] === 'true' && /snap/i.test(bars.modes[2][0])
-    && bars.tools.length === 2 && /point/i.test(bars.tools[0][0]) && bars.tools[0][1] === 'true' && /free/i.test(bars.tools[1][0]), JSON.stringify(bars));
+  check('wall tool: its button takes it up, with Atlas\'s bars above the toolbar, opening on Rooms as Atlas\'s tool does: Rooms (chosen) and Walls, Snap, then the rooms\' tools', bars.on && bars.modes.length >= 3
+    && /room/i.test(bars.modes[0][0]) && bars.modes[0][1] === false && bars.modes[0][2] === 'true' && /wall/i.test(bars.modes[1][0]) && bars.modes[1][2] !== 'true' && /snap/i.test(bars.modes[2][0])
+    && bars.tools.length >= 7 && /carve/i.test(bars.tools[0][0]) && /fill/i.test(bars.tools[1][0]) && /door/i.test(bars.tools[2][0]) && /rect/i.test(bars.tools[3][0]) && /point/i.test(bars.tools[4][0]) && /lasso/i.test(bars.tools[5][0]) && /brush/i.test(bars.tools[6][0])
+    && !bars.tools.some(([name]) => /bucket/i.test(name)), JSON.stringify(bars));
   check('wall tool: taking it up leaves Atlas\'s own tool choice (Rooms) as it was, and puts the Draw tool away', bars.mapTool === 'rooms' && !bars.draw);
+  // The Walls mode: its button in the modes bar (Atlas\'s own tool keeps its choice, whatever the board takes).
+  await page.locator('.atlas-tabletop-wall-slot .atlas-tool-bar--modes button').nth(1).click();
+  await wait(500);
+  const wallBars = await tool(() => ({ modes: [...document.querySelectorAll('.atlas-tabletop-wall-slot .atlas-tool-bar--modes button')].map((b) => [b.querySelector('.sr-only')?.textContent.trim(), b.getAttribute('aria-pressed')]), tools: [...document.querySelectorAll('.atlas-tabletop-wall-slot .atlas-tool-bar--tools button')].map((b) => [b.querySelector('.sr-only')?.textContent.trim(), b.getAttribute('aria-pressed')]), mapTool: window.boardTest.pinStore.getState().lightingTool.mode }));
+  check('wall tool: the Walls button shows point to point and freehand, and Atlas\'s own tool choice is still Rooms', wallBars.modes[1][1] === 'true' && wallBars.modes[0][1] !== 'true' && wallBars.tools.length === 2 && /point/i.test(wallBars.tools[0][0]) && wallBars.tools[0][1] === 'true' && /free/i.test(wallBars.tools[1][0]) && wallBars.mapTool === 'rooms', JSON.stringify(wallBars));
   await shot('wall-bars');
   check('wall tool: one tool in use at a time: Move is not lit while it is', await tool(() => document.querySelector('button[aria-label="Move/Select"]')?.classList.contains('is-active') !== true));
 
@@ -11129,6 +11135,269 @@ feature('wall tool', async ({ page, shot }) => {
   await resetWalls();
   await wait(200);
   check('wall tool: nothing of it is left on the page once it is put down', (await marks()) === null);
+});
+
+// ── The Wall tool, Rooms mode: carve, fill and door, with a rectangle, corners, a lasso and a brush ─────────────────────────
+feature('wall tool rooms', async ({ page, shot }) => {
+  const tool = (call, arg) => page.evaluate(call, arg);
+  const at = (x, y, h = 0) => tool(([x, y, h]) => window.boardTest.project(x, y, h), [x, y, h]);
+  const walls = () => tool(() => Object.values(window.boardTest.pinStore.getState().objects.walls));
+  const shown = () => tool(() => window.boardTest.board.map.walls.length);
+  const key = async (name) => { await page.keyboard.press(name); await wait(250); };
+  const setTool = (changes) => tool((changes) => window.boardTest.pinStore.getState().setRoomTool(changes), changes);
+  const held = async (name, fn) => { await page.keyboard.down(name); try { await fn(); } finally { await page.keyboard.up(name); } };
+  const drag = async (points, hold = null) => {
+    const go = async () => {
+      await page.mouse.move(points[0].x, points[0].y);
+      await page.mouse.down();
+      for (const point of points.slice(1)) await page.mouse.move(point.x, point.y, { steps: 6 });
+      await page.mouse.up();
+      await wait(250);
+    };
+    if (hold) await held(hold, go); else await go();
+  };
+  const rect = async (x1, y1, x2, y2, hold = null) => drag([await at(x1, y1), await at(x2, y2)], hold);
+  const click = async (p) => { await page.mouse.click(p.x, p.y); await wait(200); };
+  const resetWalls = () => tool(() => { const { pinStore, wallRecord } = window.boardTest; pinStore.setState({ objects: { ...pinStore.getState().objects, walls: {} } }); for (const list of Object.values(wallRecord)) list.length = 0; const { board } = window.boardTest; board.map.walls = []; board.wallsChanged(); });
+  const settleWalls = () => page.waitForFunction(() => window.boardTest.board.walls.paintables.length === 0 && window.boardTest.board.map.walls.length === 0, null, { timeout: 5000 }).catch(() => undefined);
+  const edits = () => tool(() => window.boardTest.wallRecord.edits.length);
+  const lastEdit = () => tool(() => window.boardTest.wallRecord.edits.at(-1));
+  const svg = (selector) => tool((selector) => { const el = document.querySelector('.atlas-tabletop-wall-marks'); return !!el && el.style.display !== 'none' ? el.querySelectorAll(selector).length : 0; }, selector);
+  await tool(() => { const { board, modes, pinStore } = window.boardTest; modes.on = true; modes.mode = 'edit'; board.setWallTool(false); window.boardTest.wallTool.setMode('rooms'); pinStore.getState().setToolSwitch('roomSnap', false); board.refreshToolbar(); board.camera.goal.yaw = 0; board.camera.goal.pitch = 0.9; board.camera.goal.target.x = 560; board.camera.goal.target.z = 760; board.camera.goal.distance = 1100; board.camera.snap(); board.wake(true); });
+  await setTool({ action: 'carve', shape: 'rectangle', stabilize: false });
+  await resetWalls();
+  await settleWalls();
+  await tool(() => window.boardTest.board.setWallTool(true));
+  await wait(500);
+  check('wall tool rooms: the tool opens on Rooms', await tool(() => window.boardTest.wallTool.mode()) === 'rooms');
+
+  // A rectangle carves a room: four walls of one chain, in one write, shown on the board.
+  await rect(300, 560, 440, 660);
+  const first = await walls();
+  const corners = new Set(first.flatMap((w) => [`${Math.round(w.p1.x)},${Math.round(w.p1.y)}`, `${Math.round(w.p2.x)},${Math.round(w.p2.y)}`]));
+  check('wall tool rooms: a carved rectangle writes four walls of one chain, closed into a room, in one edit', first.length === 4 && new Set(first.map((w) => w.chainId)).size === 1 && corners.size === 4 && (await edits()) === 1
+    && first.every((w) => w.type === 'solid' && w.closed === true) && Math.abs(Math.min(...first.map((w) => w.p1.x)) - 300) < 4 && Math.abs(Math.max(...first.map((w) => w.p1.y)) - 660) < 4, JSON.stringify(first.map((w) => [w.p1, w.p2])));
+  await page.waitForFunction(() => window.boardTest.board.walls.paintables.length > 0, null, { timeout: 5000 }).catch(() => undefined);
+  check('wall tool rooms: the 3D walls stand on the board at once', (await shown()) === 4);
+  await shot('rooms-carved');
+
+  // A second rectangle over the first opens into it: the shared walls are cut, as one more edit.
+  await rect(400, 600, 560, 700);
+  const second = await walls();
+  const last = await lastEdit();
+  check('wall tool rooms: a rectangle carved overlapping the room opens into it: the walls inside it go, new ones close the rest', (await edits()) === 2 && last.remove.length >= 2 && second.length > 4 && second.length <= 12, JSON.stringify([last.remove.length, second.length]));
+  // Undo takes just that stroke; redo brings it back.
+  await key('Control+z');
+  const undone = (await walls()).length;
+  await key('Control+y');
+  const redone = (await walls()).length;
+  check('wall tool rooms: one stroke is one undo step (Ctrl+Z) and one redo step (Ctrl+Y)', undone === 4 && redone === second.length, JSON.stringify([undone, redone]));
+
+  // Fill back: a rectangle over both rooms puts the rock back, walls and all, in one step.
+  await setTool({ action: 'fill' });
+  await rect(270, 540, 600, 730);
+  const filled = await walls();
+  check('wall tool rooms: Fill over the rooms takes their walls away', filled.length === 0 && (await shown()) === 0, String(filled.length));
+  await key('Control+z');
+  check('wall tool rooms: the fill is one undo step', (await walls()).length === second.length);
+  // Alt does the opposite of the chosen action: Fill with Alt carves; Carve with Alt fills.
+  await resetWalls();
+  await settleWalls();
+  await rect(300, 560, 440, 660, 'Alt');
+  check('wall tool rooms: Alt on Fill carves', (await walls()).length === 4);
+  await setTool({ action: 'carve' });
+  await rect(270, 540, 470, 690, 'Alt');
+  check('wall tool rooms: Alt on Carve fills the rock back', (await walls()).length === 0);
+  await resetWalls();
+  await settleWalls();
+
+  // Points: corners placed by clicks; the shape shows on the floor; Enter closes it; a double click closes it; Escape drops it.
+  await setTool({ shape: 'polygon' });
+  const p1 = await at(300, 560), p2 = await at(440, 560), p3 = await at(380, 680), p4 = await at(300, 660);
+  await click(p1);
+  await click(p2);
+  await page.mouse.move(p3.x, p3.y, { steps: 4 });
+  const draft = { dots: await svg('[data-rooms="dot"]'), line: await svg('[data-rooms="line"]'), area: await svg('[data-rooms="area"]') };
+  check('wall tool rooms: the corners placed show on the floor with the outline to the pointer and the area', draft.dots === 2 && draft.line === 1 && draft.area === 1, JSON.stringify(draft));
+  await click(p3);
+  await key('Escape');
+  check('wall tool rooms: Escape drops the corners, writing nothing, and leaves the tool in hand', (await walls()).length === 0 && await tool(() => window.boardTest.board.wallToolActive) && !await tool(() => window.boardTest.wallTool.underWay));
+  await click(p1);
+  await click(p2);
+  await click(p3);
+  await click(p4);
+  check('wall tool rooms: corners alone write nothing yet', (await walls()).length === 0 && await tool(() => window.boardTest.wallTool.underWay));
+  await key('Enter');
+  const poly = await walls();
+  check('wall tool rooms: Enter closes the corners into a room: four walls, one edit', poly.length === 4 && (await edits()) === 1, String(poly.length));
+  await key('Control+z');
+  await click(p1);
+  await click(p2);
+  await click(p3);
+  await page.mouse.dblclick(p4.x, p4.y);
+  await wait(300);
+  check('wall tool rooms: a double click closes it too (the double click\'s corner counts once)', (await walls()).length === 4 && !await tool(() => window.boardTest.wallTool.underWay), String((await walls()).length));
+  await key('Control+z');
+  await click(p1);
+  await click(p2);
+  await click(p3);
+  await click({ x: p1.x + 3, y: p1.y + 2 });
+  check('wall tool rooms: a click on the first corner closes it', (await walls()).length === 3, String((await walls()).length));
+  await resetWalls();
+  await settleWalls();
+
+  // Lasso: a free outline, closed when let go.
+  await setTool({ shape: 'lasso' });
+  const lasso = [await at(300, 560), await at(440, 560), await at(450, 660), await at(370, 700), await at(300, 650), await at(300, 570)];
+  await page.mouse.move(lasso[0].x, lasso[0].y);
+  await page.mouse.down();
+  for (const point of lasso.slice(1, 4)) await page.mouse.move(point.x, point.y, { steps: 6 });
+  const lassoShown = { line: await svg('[data-rooms="line"]'), area: await svg('[data-rooms="area"]') };
+  for (const point of lasso.slice(4)) await page.mouse.move(point.x, point.y, { steps: 6 });
+  await page.mouse.up();
+  await wait(300);
+  check('wall tool rooms: a lasso shows its path while it is drawn, and carves the room it outlines on release, in one edit', lassoShown.line === 1 && lassoShown.area === 1 && (await walls()).length >= 5 && (await edits()) === 1, JSON.stringify([lassoShown, (await walls()).length]));
+  await key('Control+z');
+  check('wall tool rooms: the lasso is one undo step', (await walls()).length === 0);
+
+  // Brush: a stroke carves its trail, with a ring under the pointer.
+  await setTool({ shape: 'brush' });
+  const b0 = await at(300, 600), b1 = await at(480, 600);
+  const brushEdits = await edits();
+  await page.mouse.move(b0.x, b0.y);
+  const ring = await svg('[data-rooms="ring"]');
+  await page.mouse.down();
+  await page.mouse.move(b1.x, b1.y, { steps: 14 });
+  const trail = await svg('[data-rooms="trail"]');
+  await page.mouse.up();
+  await wait(300);
+  const brushed = await walls();
+  check('wall tool rooms: the brush shows its ring under the pointer, its trail while it drags, and carves the corridor on release', ring === 1 && trail === 1 && brushed.length >= 4 && (await edits()) === brushEdits + 1, JSON.stringify([ring, trail, brushed.length]));
+  const ys = brushed.flatMap((w) => [w.p1.y, w.p2.y]);
+  check('wall tool rooms: the corridor is as wide as the brush (about 2 x 31 map pixels) around the path', Math.max(...ys) - Math.min(...ys) > 40 && Math.max(...ys) - Math.min(...ys) < 90, `${Math.max(...ys) - Math.min(...ys)}`);
+  await key('Control+z');
+  check('wall tool rooms: the brush stroke is one undo step', (await walls()).length === 0);
+
+  // Door: dragged across an opening writes one door wall (Alt: a secret door); a click is no door.
+  await setTool({ action: 'door' });
+  await drag([await at(300, 600), await at(380, 600)]);
+  const door = await walls();
+  check('wall tool rooms: a door dragged across writes one closed door wall', door.length === 1 && door[0].type === 'door' && door[0].closed === true && Math.abs(door[0].p1.x - 300) < 4, JSON.stringify(door));
+  await key('Control+z');
+  await drag([await at(300, 640), await at(380, 640)], 'Alt');
+  const secret = await walls();
+  check('wall tool rooms: with Alt it is a secret door', secret.length === 1 && secret[0].type === 'secret-door', JSON.stringify(secret));
+  await key('Control+z');
+  await click(await at(300, 700));
+  check('wall tool rooms: a click without a drag makes no door', (await walls()).length === 0);
+
+  // Shift snaps a rectangle's corners to the grid's squares (70 px).
+  await setTool({ action: 'carve', shape: 'rectangle' });
+  await rect(311, 573, 433, 662, 'Shift');
+  const snapped = await walls();
+  check('wall tool rooms: Shift snaps the corners to the grid\'s squares', snapped.length === 4 && snapped.every((w) => [w.p1.x, w.p1.y, w.p2.x, w.p2.y].every((v) => Math.abs(v / 70 - Math.round(v / 70)) < 1e-6)), JSON.stringify(snapped.map((w) => [w.p1, w.p2])));
+  await key('Control+z');
+  await rect(311, 573, 433, 662);
+  const free = await walls();
+  check('wall tool rooms: without Shift the corners stay where the pointer put them', free.length === 4 && free.some((w) => Math.abs(w.p1.x / 70 - Math.round(w.p1.x / 70)) > 0.01), JSON.stringify(free.map((w) => [w.p1.x, w.p1.y])));
+  await key('Control+z');
+
+  // Stabilization trails the brush behind the pointer on a rope.
+  await setTool({ shape: 'brush', stabilize: true });
+  await drag([await at(300, 600), await at(480, 600)]);
+  const steady = await walls();
+  check('wall tool rooms: with Stabilization the brush trails the pointer, so the corridor stops short of it', steady.length >= 4 && Math.max(...steady.flatMap((w) => [w.p1.x, w.p2.x])) < 480 - 20, String(Math.max(...steady.flatMap((w) => [w.p1.x, w.p2.x]))));
+  await key('Control+z');
+  await setTool({ shape: 'rectangle', stabilize: false });
+
+  // The modes: Walls and Rooms in turn. A shape under way is dropped on the way out; Walls draws chains; the bars follow.
+  await setTool({ shape: 'polygon' });
+  await click(p1);
+  await click(p2);
+  await page.locator('.atlas-tabletop-wall-slot .atlas-tool-bar--modes button').nth(1).click();
+  await page.waitForFunction(() => document.querySelectorAll('.atlas-tabletop-wall-slot .atlas-tool-bar--tools button').length === 2, null, { timeout: 8000 }).catch(() => undefined);
+  const inWalls = await tool(() => ({ mode: window.boardTest.wallTool.mode(), underWay: window.boardTest.wallTool.underWay, tools: [...document.querySelectorAll('.atlas-tabletop-wall-slot .atlas-tool-bar--tools button')].map((b) => b.querySelector('.sr-only')?.textContent.trim()), atlas: window.boardTest.pinStore.getState().lightingTool.mode }));
+  check('wall tool rooms: choosing Walls drops the corners under way, shows the wall tools, and leaves Atlas\'s own tool choice', inWalls.mode === 'draw' && !inWalls.underWay && inWalls.tools.length === 2 && inWalls.atlas === 'rooms', JSON.stringify(inWalls));
+  await click(p1);
+  await click(p2);
+  const chained = await walls();
+  check('wall tool rooms: in Walls two clicks draw one wall, not a room', chained.length === 1 && chained[0].type === 'solid', String(chained.length));
+  await key('Control+z');
+  await page.locator('.atlas-tabletop-wall-slot .atlas-tool-bar--modes button').nth(0).click();
+  await page.waitForFunction(() => document.querySelectorAll('.atlas-tabletop-wall-slot .atlas-tool-bar--tools button').length >= 7, null, { timeout: 8000 }).catch(() => undefined);
+  const backIn = await tool(() => ({ mode: window.boardTest.wallTool.mode(), tools: [...document.querySelectorAll('.atlas-tabletop-wall-slot .atlas-tool-bar--tools button')].map((b) => b.querySelector('.sr-only')?.textContent.trim()).length }));
+  check('wall tool rooms: back to Rooms, its tools are back', backIn.mode === 'rooms' && backIn.tools >= 7, JSON.stringify(backIn));
+  await setTool({ shape: 'rectangle' });
+  await rect(300, 560, 440, 660);
+  check('wall tool rooms: and a drag carves a room again', (await walls()).length === 4);
+
+  // The Snap switch of the bar is Atlas\'s roomSnap in this mode: switched on, corners snap without Shift.
+  await resetWalls();
+  await settleWalls();
+  await tool(() => window.boardTest.pinStore.getState().setToolSwitch('roomSnap', true));
+  await rect(311, 573, 433, 662);
+  const switched = await walls();
+  check('wall tool rooms: with the Snap switch on, corners snap to the grid without Shift', switched.length === 4 && switched.every((w) => [w.p1.x, w.p1.y].every((v) => Math.abs(v / 70 - Math.round(v / 70)) < 1e-6)), JSON.stringify(switched.map((w) => w.p1)));
+  await tool(() => window.boardTest.pinStore.getState().setToolSwitch('roomSnap', false));
+
+  // Nothing is left behind once it is put down.
+  await key('Escape');
+  await tool(() => window.boardTest.board.setWallTool(false));
+  await wait(200);
+  check('wall tool rooms: put down, nothing of its preview stays on the page', await svg('[data-rooms]') === 0);
+  await resetWalls();
+});
+
+// ── The Rooms mode's shape under way costs the camera next to nothing: a brush ring and a corner draft on a map of 300 walls ──
+feature('wall tool rooms cost', async ({ page }) => {
+  const tool = (call, arg) => page.evaluate(call, arg);
+  await tool(() => {
+    const { board, modes, pinStore } = window.boardTest;
+    modes.on = true; modes.mode = 'edit';
+    const walls = {};
+    for (let i = 0; i < 300; i++) { const x = 100 + (i % 20) * 60, y = 120 + Math.floor(i / 20) * 50; walls[`w${i}`] = { id: `w${i}`, kind: 'wall', type: 'solid', p1: { x, y }, p2: { x: x + 45, y: y + 10 }, chainId: `c${Math.floor(i / 3)}` }; }
+    board.setWallTool(false);
+    pinStore.setState({ objects: { ...pinStore.getState().objects, walls } });
+    window.boardTest.wallTool.setMode('rooms');
+    pinStore.getState().setRoomTool({ action: 'carve', shape: 'polygon' });
+    board.refreshToolbar();
+    board.camera.goal.yaw = 0; board.camera.goal.pitch = 0.9; board.camera.goal.target.x = 560; board.camera.goal.target.z = 560; board.camera.goal.distance = 1100; board.camera.snap(); board.wake(true);
+  });
+  await wait(1500);
+  const turn = (cpu) => tool((cpu) => new Promise((resolve) => {
+    const { board } = window.boardTest;
+    const draw = board.renderer.render, tilt = board.tilt?.render;
+    if (cpu) { board.renderer.render = () => {}; if (board.tilt) board.tilt.render = () => {}; }
+    const times = [];
+    let last = performance.now(), n = 0;
+    const step = () => {
+      const now = performance.now();
+      times.push(now - last); last = now;
+      board.camera.goal.yaw += 0.03; board.camera.snap(); board.wake();
+      if (++n < 160) requestAnimationFrame(step);
+      else { board.renderer.render = draw; if (board.tilt) board.tilt.render = tilt; const t = times.slice(10).sort((a, b) => a - b); resolve({ median: t[Math.floor(t.length / 2)], p90: t[Math.floor(t.length * 0.9)] }); }
+    };
+    requestAnimationFrame(step);
+  }), cpu);
+  await tool(() => window.boardTest.board.setWallTool(true));
+  await wait(600);
+  await turn(true);
+  const off = await turn(true);
+  // Eight corners placed, and the pointer out on the floor: the overlay re-projects every frame the camera turns.
+  const pts = [[420, 420], [560, 400], [680, 460], [720, 560], [660, 660], [540, 700], [430, 650], [390, 540]];
+  for (const [x, y] of pts) { const p = await tool(([x, y]) => window.boardTest.project(x, y, 0), [x, y]); await page.mouse.click(p.x, p.y); await wait(120); }
+  const hover = await tool(() => window.boardTest.project(400, 500, 0));
+  await page.mouse.move(hover.x, hover.y, { steps: 3 });
+  await wait(400);
+  const live = await tool(() => { const el = document.querySelector('.atlas-tabletop-wall-marks'); return { dots: el?.querySelectorAll('[data-rooms="dot"]').length ?? 0, shown: !!el && el.style.display !== 'none', underWay: window.boardTest.wallTool.underWay, on: window.boardTest.board.wallToolActive, mode: window.boardTest.wallTool.mode() }; });
+  await turn(true);
+  const on = await turn(true);
+  const onFull = await turn(false);
+  await tool(() => window.boardTest.board.setWallTool(false));
+  check('wall tool rooms cost: eight corners are shown on the floor while the camera turns', live.shown && live.dots === 8, JSON.stringify(live));
+  check('wall tool rooms cost: turning the camera with the shape on screen costs within 2 ms of without it (median, the board\'s own work per frame)', on.median - off.median <= 2, JSON.stringify({ off, on }));
+  console.log('ROOMS OVERLAY FRAME TIME', JSON.stringify({ off, on, onFull }));
+  await tool(() => { const { pinStore } = window.boardTest; pinStore.setState({ objects: { ...pinStore.getState().objects, walls: {} } }); });
 });
 
 // ── The Wall tool's marks cost the camera nothing: 300 walls, the camera turning, the tool on or off ─────────────────────────

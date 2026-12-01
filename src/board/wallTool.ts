@@ -29,6 +29,7 @@ import { EventEmitter } from '../atlasPort/app/utils/typedEmitter';
 import { wallList } from '../atlasPort/app/vision/wallList';
 import { abandonHistoryTransaction } from '../atlasPort/app/stores/history';
 import { markOf, pickWallEnd, pickWallLine, type Project, type WallLike, type WallMarks } from './wallPick';
+import { BoardRooms } from './wallRooms';
 import type { Point3 } from './drawSurface';
 
 export type { WallMark, WallMarks } from './wallPick';
@@ -134,6 +135,9 @@ export class BoardWallTool {
   /** The store view the bars and the copies are handed: Atlas's map, with the board's tool, level and Walls mode. */
   readonly view: StoreApi<AtlasWallState>;
   private on = false;
+  /** The mode the tool works in: Atlas's tool opens on Rooms. */
+  private chosen: 'rooms' | 'draw' = 'rooms';
+  private readonly rooms: BoardRooms;
   private readonly events = new EventEmitter();
   private readonly tool = new WallTool(this.events);
   private readonly drawing: WallDrawingSession;
@@ -166,12 +170,16 @@ export class BoardWallTool {
       return {
         ...base,
         ...shownLevel,
-        // The bars show the Walls mode whatever Atlas's map has chosen (its tool opens on Rooms): the board has no other yet.
-        lightingTool: { ...DEFAULT_LIGHTING_TOOL, ...base.lightingTool, mode: 'draw' },
+        // The bars show the board's own mode (Rooms or Walls) whatever Atlas's map has chosen: the board has no other, and
+        // taking one here must not change the tool Atlas's own map has.
+        lightingTool: { ...DEFAULT_LIGHTING_TOOL, ...base.lightingTool, mode: this.boardMode(base) },
         setLightingTool: (changes: Record<string, unknown>) => {
-          const { mode: _mode, ...rest } = changes;
+          const { mode, ...rest } = changes;
           if (Object.keys(rest).length > 0) base.setLightingTool?.(rest);
+          if (mode === 'rooms' || mode === 'draw') this.setMode(mode);
         },
+        // The bucket pours over the map's art, which the board cannot read: its shape is the rectangle here.
+        ...(base.roomTool?.shape === 'bucket' ? { roomTool: { ...base.roomTool, shape: 'rectangle' } } : {}),
         addObject: (kind: string, data: Record<string, unknown>) => base.addObject(kind, kind === 'walls' ? placed(data) : data),
         editWalls: (remove: readonly string[], add: readonly Record<string, unknown>[]) => base.editWalls(remove, add.map(placed)),
         activeTool: this.on ? 'wall' : 'move',
@@ -206,6 +214,7 @@ export class BoardWallTool {
       project: () => this.deps.board()?.projector() ?? null,
       changed: () => this.pushMarks(),
     });
+    this.rooms = new BoardRooms({ state: () => this.view.getState(), zoom: () => this.stand.zoom, changed: () => this.pushMarks() });
     this.drawing = new WallDrawingSession(this.view as never);
     this.walls = new WallInteraction(this.view as never, this.stand as never);
     this.doors = new DoorPlacement(this.view as never, this.stand as never, this.walls);
@@ -235,6 +244,7 @@ export class BoardWallTool {
       this.finishStroke();
       this.tool.finishChain();
       this.stand.preview.clearStroke();
+      this.rooms.stop();
     }
     this.refresh();
   }
@@ -258,6 +268,7 @@ export class BoardWallTool {
       // The walls change under the tool (an undo, Atlas's own map, a door opened): its marks follow; so does a mode picked in the bars.
       this.stopWatching = this.deps.store()?.subscribe((state, previous) => {
         if (state.lightingTool !== previous.lightingTool) { this.syncMode(); this.deps.changed(); }
+        if (state.roomTool !== previous.roomTool || state.roomSizes !== previous.roomSizes) this.rooms.choicesChanged();
         this.pushMarks();
       }) ?? null;
     }
@@ -265,14 +276,47 @@ export class BoardWallTool {
   }
 
   /** The mode the tool works in now; null while it is put down, or the board shows the players' look. */
-  mode(): 'draw' | null {
+  mode(): 'rooms' | 'draw' | null {
     if (!this.on || !this.deps.gmView()) return null;
-    return 'draw';
+    return this.boardMode(this.deps.store()?.getState() ?? EMPTY);
+  }
+
+  /** The mode in the bars: Rooms where Atlas's store has its rooms mode, else Walls. */
+  private boardMode(real: AtlasWallState): 'rooms' | 'draw' {
+    return this.chosen === 'rooms' && this.hasRooms(real) ? 'rooms' : 'draw';
+  }
+
+  /** Whether the running Atlas has the rooms mode (its choices in the store, and the write it makes). */
+  hasRooms(real: AtlasWallState | undefined = this.deps.store()?.getState()): boolean {
+    return !!real?.roomTool && typeof real.setRoomTool === 'function' && typeof real.editWalls === 'function';
+  }
+
+  /** Takes Rooms or Walls: what the other had under way ends, and the bars, marks and keys follow. */
+  setMode(mode: 'rooms' | 'draw'): void {
+    if (mode === this.chosen) return;
+    if (this.on) this.leaveMode();
+    this.chosen = mode;
+    this.refresh();
+    this.deps.changed();
+  }
+
+  /** What the mode had under way (a chain, a stroke, a held joint, a door, a selection, a shape) is dropped. */
+  private leaveMode(): void {
+    this.walls.cancelDrag();
+    this.walls.handlePointerUp();
+    this.doors.cancel();
+    this.tool.cancelDrawing();
+    this.walls.clearSelection();
+    this.stand.preview.clear();
+    this.stand.preview.clearStroke();
+    this.rooms.stop();
+    this.pressed = false;
+    this.pressBeganChain = false;
   }
 
   /** A chain, a stroke, a joint or a door is under way: a press, the keys and the pointer are the tool's. */
   get underWay(): boolean {
-    return this.tool.isCurrentlyDrawing() || this.walls.isDragging() || this.doors.active;
+    return this.tool.isCurrentlyDrawing() || this.walls.isDragging() || this.doors.active || this.rooms.busy;
   }
 
   /** Atlas's wall selection holds walls. */
@@ -289,6 +333,11 @@ export class BoardWallTool {
     this.syncMode();
     const point = this.aim(clientX, clientY);
     if (!point) return true;
+    if (this.mode() === 'rooms') {
+      this.pressed = true;
+      this.rooms.pointerDown(point, { alt: keys.alt, shift: keys.shift });
+      return true;
+    }
     const alt = this.placesFreely(keys.alt);
     if (this.doors.active) { this.doors.confirm(); this.pressed = true; this.pushMarks(); return true; }
     this.pressed = true;
@@ -321,6 +370,7 @@ export class BoardWallTool {
     if (this.mode() === null) return;
     const point = this.aim(clientX, clientY);
     if (!point) return;
+    if (this.mode() === 'rooms') { this.rooms.pointerMove(point, { alt: keys.alt, shift: keys.shift }); return; }
     const alt = this.placesFreely(keys.alt);
     this.free = alt;
     if (this.doors.active) { this.doors.move(point); return; }
@@ -340,6 +390,7 @@ export class BoardWallTool {
     if (this.mode() === null) return;
     this.pressBeganChain = false;
     this.pressed = false;
+    if (this.mode() === 'rooms') { this.rooms.pointerUp(); return; }
     const clicked = this.walls.handlePointerUp();
     if (clicked && this.drawsChains && !this.tool.isCurrentlyDrawing()) {
       this.walls.clearSelection();
@@ -354,6 +405,7 @@ export class BoardWallTool {
    * A chain placed corner by corner stays, but for one this very press began: its first corner goes with it.
    */
   lose(): void {
+    this.rooms.abort();
     this.walls.cancelDrag();
     this.pressed = false;
     const began = this.pressBeganChain;
@@ -369,9 +421,15 @@ export class BoardWallTool {
     this.pushMarks();
   }
 
+  /** The pointer left the board: the Rooms mode's brush ring goes. */
+  pointerLeft(): void {
+    if (this.on && this.mode() === 'rooms') this.rooms.pointerLeft();
+  }
+
   /** A double click ends the chain being drawn. */
   doubleClick(): boolean {
     if (this.mode() === null) return false;
+    if (this.mode() === 'rooms') { this.rooms.doubleClick(); return true; }
     this.tool.finishChain();
     this.pushMarks();
     return true;
@@ -383,6 +441,7 @@ export class BoardWallTool {
    */
   key(event: { key: string }): boolean {
     if (this.mode() === null) return false;
+    if (this.mode() === 'rooms') return event.key === 'Enter' ? this.rooms.handleEnter() : event.key === 'Escape' ? this.rooms.handleEscape() : false;
     const taken = ((): boolean => {
       switch (event.key) {
         case 'Escape':
@@ -411,7 +470,7 @@ export class BoardWallTool {
 
   /** Atlas's wall menu where a right-click landed: on a wall, a wall's end, or anywhere while walls are selected. */
   menuTakes(clientX: number, clientY: number): boolean {
-    if (this.mode() === null) return false;
+    if (this.mode() !== 'draw') return false;
     const point = this.aim(clientX, clientY);
     return point !== null && wallMenuAt(this.menuContext(), point.x, point.y);
   }
@@ -419,7 +478,7 @@ export class BoardWallTool {
   /** Opens Atlas's wall menu at a right-click (where `menuTakes` says it has one). */
   menu(clientX: number, clientY: number): void {
     const point = this.aim(clientX, clientY);
-    if (!point || this.mode() === null) return;
+    if (!point || this.mode() !== 'draw') return;
     showWallMenu(this.menuContext(), point.x, point.y, clientX, clientY);
     this.pushMarks();
   }
@@ -433,6 +492,7 @@ export class BoardWallTool {
     this.walls.clearSelection();
     this.stand.preview.clear();
     this.stand.preview.clearStroke();
+    this.rooms.stop();
     this.pressed = false;
     this.pressBeganChain = false;
     this.deps.board()?.showWallMarks(null);
@@ -462,7 +522,8 @@ export class BoardWallTool {
       anchor: this.stand.anchor,
       cursor: this.stand.cursor,
       stroke: [...this.stand.stroke],
-      door: this.stand.door,
+      door: this.stand.door ?? this.rooms.doorPreview(),
+      rooms: this.mode() === 'rooms' ? this.rooms.preview() : null,
     };
   }
 

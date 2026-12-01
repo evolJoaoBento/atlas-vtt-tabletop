@@ -47,7 +47,7 @@ import { rayTargets, sourceOf } from './rayChunks';
 import type { BoardDrawSelection } from './drawSelection';
 import { facesUp, type BoardDrawTool, type DrawHit, type DrawToolBoard, type ScreenInk } from './drawTool';
 import type { BoardWallTool, WallToolBoard } from './wallTool';
-import { markColor, type Project, type WallMarks } from './wallPick';
+import { markColor, resampled, thinnedTo, type Project, type WallMarks } from './wallPick';
 import type { Point3, WallFrame } from './drawSurface';
 import { PaintDepth } from './paintDepth';
 import { disposePinCell, pinCellMesh } from './pinCellMesh';
@@ -4090,6 +4090,7 @@ export class Board {
     // normal release `press` is already cleared.
     on('lostpointercapture', () => { if (this.press) this.cancel(); });
     on('pointerleave', () => {
+      this.host.wallTool?.pointerLeft();
       this.setMeasureHover(null);
       this.brushAt = null;
       this.showBrush();
@@ -5914,7 +5915,7 @@ export class Board {
   private drawWallMarks(): void {
     const marks = this.wallMarks;
     const svg = this.wallMarksSvg;
-    const live = !!marks && (marks.anchor !== null || marks.stroke.length > 0 || marks.door !== null);
+    const live = !!marks && (marks.anchor !== null || marks.stroke.length > 0 || marks.door !== null || marks.rooms !== null);
     if (!marks || !live) { if (svg) svg.style.display = 'none'; return; }
     const doc = this.canvas.ownerDocument;
     const NS = 'http://www.w3.org/2000/svg';
@@ -5975,7 +5976,45 @@ export class Board {
       const b = project(marks.door.p2);
       if (a && b) parts.push(line(a, b, marks.door.type === 'door' ? '#44aaff' : '#ff8844', 6, 'data-door="preview" stroke-opacity="0.9"'));
     }
+    // The Rooms mode's shape, flat on the floor (its points cut so a line follows the ground), and its brush's ring under the pointer.
+    if (marks.rooms) parts.push(...this.roomsMarks(marks.rooms, project, f));
     out.innerHTML = parts.join('');
+  }
+
+  /** The Rooms mode's shape under way as SVG, a few nodes: its area, outline, corners, the brush's path and its ring. White where it carves, red where it fills. */
+  private roomsMarks(rooms: NonNullable<WallMarks['rooms']>, project: Project, f: (n: number) => string): string[] {
+    type Spot = { x: number; y: number };
+    const color = rooms.filling ? '#ff5544' : '#ffffff';
+    const step = (this.map?.grid.size ?? 70) * 1.5;
+    const spots = (points: readonly { x: number; y: number }[], closed: boolean): Spot[] => resampled(points, step, closed).map((p) => project(p)).filter((p): p is Spot => p !== null);
+    const list = (points: Spot[]): string => points.map((p) => `${f(p.x)},${f(p.y)}`).join(' ');
+    const out: string[] = [];
+    if (rooms.polygon && rooms.polygon.length >= 3) out.push(`<polygon data-rooms="area" points="${list(spots(rooms.polygon, true))}" fill="${color}" fill-opacity="0.2" stroke="none"/>`);
+    if (rooms.line.length >= 2) out.push(`<polyline data-rooms="line" points="${list(spots(rooms.line, false))}" fill="none" stroke="${color}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="7 4"/>`);
+    else if (rooms.polygon && rooms.polygon.length >= 3) out.push(`<polygon data-rooms="line" points="${list(spots(rooms.polygon, true))}" fill="none" stroke="${color}" stroke-width="2.5" stroke-dasharray="7 4"/>`);
+    for (const dot of rooms.dots) {
+      const at = project(dot);
+      if (at) out.push(`<circle data-rooms="dot" cx="${f(at.x)}" cy="${f(at.y)}" r="4.5" fill="${color}" stroke="#000" stroke-opacity="0.5"/>`);
+    }
+    // The brush's circle on the floor (an ellipse on the screen): its rim as the points the camera sees.
+    const around = (at: { x: number; y: number }, radius: number): Spot[] => Array.from({ length: 28 }, (_, i) => project({ x: at.x + Math.cos((i / 28) * Math.PI * 2) * radius, y: at.y + Math.sin((i / 28) * Math.PI * 2) * radius })).filter((p): p is Spot => p !== null);
+    if (rooms.trail) {
+      const points = thinnedTo(rooms.trail.points, 160).map((p) => project(p)).filter((p): p is Spot => p !== null);
+      const last = rooms.trail.points[rooms.trail.points.length - 1];
+      const edge = last ? around(last, rooms.trail.radius) : [];
+      const middle = last ? project(last) : null;
+      const width = middle && edge.length > 0 ? 2 * (edge.reduce((sum, p) => sum + Math.hypot(p.x - middle.x, p.y - middle.y), 0) / edge.length) : 0;
+      if (points.length > 0 && width > 0) out.push(`<polyline data-rooms="trail" points="${list(points.length === 1 ? [points[0]!, { x: points[0]!.x + 0.01, y: points[0]!.y }] : points)}" fill="none" stroke="${color}" stroke-opacity="0.28" stroke-width="${f(width)}" stroke-linecap="round" stroke-linejoin="round"/>`);
+    }
+    if (rooms.ring) {
+      const rim = around(rooms.ring.at, rooms.ring.radius);
+      if (rim.length > 2) out.push(`<polygon data-rooms="ring" points="${list(rim)}" fill="${color}" fill-opacity="0.12" stroke="${color}" stroke-width="2"/>`);
+    }
+    if (rooms.lead) {
+      const at = project(rooms.lead);
+      if (at) out.push(`<circle data-rooms="lead" cx="${f(at.x)}" cy="${f(at.y)}" r="3.5" fill="none" stroke="${color}" stroke-width="1.5"/>`);
+    }
+    return out;
   }
 
   // ── What the Draw tool asks of the board (`DrawToolBoard`) ──────────────────

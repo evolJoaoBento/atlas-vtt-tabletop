@@ -83,6 +83,51 @@ export interface WallMarks {
   stroke: Point[];
   /** The door being placed. */
   door: { p1: Point; p2: Point; type: 'door' | 'secret-door' } | null;
+  /** The Rooms mode's shape under way, and its brush under the pointer. */
+  rooms: RoomsPreview | null;
+}
+
+/** The Rooms mode's shape under way, in map pixels: drawn on the floor, red where it fills rock back in. */
+export interface RoomsPreview {
+  filling: boolean;
+  /** The area the shape covers, closed (a rectangle, a lasso, the corners placed with the pointer). */
+  polygon: Point[] | null;
+  /** The outline drawn open (corners placed and the pointer, a lasso's path). */
+  line: Point[];
+  /** The corners placed. */
+  dots: Point[];
+  /** The brush's path under way, and its radius. */
+  trail: { points: Point[]; radius: number } | null;
+  /** The brush's ring under the pointer. */
+  ring: { at: Point; radius: number } | null;
+  /** The pointer itself while the brush trails behind it on a rope (Stabilization). */
+  lead: Point | null;
+}
+
+/**
+ * `points` with every stretch longer than `step` cut into pieces no longer than it (at most `cap` per stretch), so a line drawn
+ * on uneven ground follows it. `closed` also cuts the stretch from the last point back to the first.
+ */
+export function resampled(points: readonly Point[], step: number, closed: boolean, cap = 48): Point[] {
+  const out: Point[] = [];
+  const count = closed ? points.length : points.length - 1;
+  for (let i = 0; i < count; i++) {
+    const a = points[i]!;
+    const b = points[(i + 1) % points.length]!;
+    const pieces = Math.max(1, Math.min(cap, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / Math.max(1, step))));
+    for (let k = 0; k < pieces; k++) out.push({ x: a.x + ((b.x - a.x) * k) / pieces, y: a.y + ((b.y - a.y) * k) / pieces });
+  }
+  if (!closed && points.length > 0) out.push(points[points.length - 1]!);
+  return out;
+}
+
+/** At most `limit` of `points`, evenly spread and always with the first and the last (a long brush path drawn cheaply). */
+export function thinnedTo(points: readonly Point[], limit: number): Point[] {
+  if (points.length <= limit) return [...points];
+  const out: Point[] = [];
+  const stride = (points.length - 1) / (limit - 1);
+  for (let i = 0; i < limit; i++) out.push(points[Math.round(i * stride)]!);
+  return out;
 }
 
 /** A raw wall of Atlas's store as a mark; null for a record that is no wall. */

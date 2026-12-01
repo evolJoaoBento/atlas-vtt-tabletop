@@ -881,6 +881,9 @@ async function main(): Promise<void> {
     // Atlas's lighting tool's choices, and its wall actions over its own writes (the same ones its store runs).
     lightingTool: { mode: 'rooms', drawMode: 'point-to-point', lightPreset: null },
     setLightingTool: (changes: Record<string, unknown>) => set({ lightingTool: { ...(get().lightingTool as object), ...changes } }),
+    // Atlas's rooms mode's choices (its store's `roomTool`, `setRoomTool`): the stroke's action and shape, its stabilization.
+    roomTool: { action: 'carve', shape: 'rectangle', bucketSensitivity: 5, stabilize: false },
+    setRoomTool: (changes: Record<string, unknown>) => { const { brushSize, bucketRadius, ...tool } = changes; set({ roomTool: { ...(get().roomTool as object), ...tool }, ...(brushSize !== undefined || bucketRadius !== undefined ? { roomSizes: { brushSize: brushSize ?? 32, bucketRadius: bucketRadius ?? 224 } } : {}) }); },
     addObject: (kind: string, data: Record<string, unknown>) => {
       let id = '';
       wallRecord.adds.push({ kind, ...data });
