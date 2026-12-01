@@ -8,6 +8,7 @@
  * mouse the first within reach, a finger the nearest.
  */
 import { ReachPick, pointerReach } from '../atlasPort/app/pixi/utils/pointerReach';
+import type { RingMarks } from './wallRings';
 
 export interface Point { x: number; y: number }
 
@@ -97,6 +98,8 @@ export interface WallMarks {
   zoneDraft: { points: Point[]; cursor: Point | null } | null;
   /** The Rooms mode's floor (`wallSpaces`), whose rock the board shades; null outside the mode (and before the walls have rested). */
   rock: readonly (readonly (readonly number[])[])[] | null;
+  /** The range rings and beam handle of the light whose popover is open (null: none shown). */
+  rings: RingMarks | null;
 }
 
 /** A light zone as the board marks it: its outline on the floor, its handle (where its popover opens), in the zone's own light. */

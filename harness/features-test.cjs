@@ -11680,6 +11680,122 @@ feature('wall tool lights cost', async ({ page }) => {
   await tool(() => { const { pinStore } = window.boardTest; pinStore.setState({ objects: { ...pinStore.getState().objects, lights: {}, lightZones: {} } }); });
 });
 
+// ── The Wall tool's Lights mode, the open light's range rings and beam handle (Atlas's LightRangeRings) ──────────────────
+feature('wall tool lights rings', async ({ page, shot }) => {
+  const tool = (call, arg) => page.evaluate(call, arg);
+  const at = (x, y, h = 0) => tool(([x, y, h]) => window.boardTest.project(x, y, h), [x, y, h]);
+  const light = () => tool(() => Object.values(window.boardTest.pinStore.getState().objects.lights)[0]);
+  const rings = () => tool(() => window.boardTest.board.wallRingsInfo());
+  const key = async (name) => { await page.keyboard.press(name); await wait(250); };
+  const steps = () => tool(() => window.boardTest.pinStore.temporal?.getState?.().pastStates?.length ?? null);
+  const drag = async (from, to, mid = null) => {
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2, { steps: 4 });
+    await page.mouse.move(to.x, to.y, { steps: 4 });
+    if (mid) await mid();
+    await page.mouse.up();
+    await wait(300);
+  };
+  await tool(() => { const { board, modes, pinStore } = window.boardTest; modes.on = true; modes.mode = 'edit'; board.setWallTool(false); pinStore.setState({ objects: { ...pinStore.getState().objects, walls: {}, lights: {}, lightZones: {} } }); board.map.walls = []; board.map.lights = []; board.wallsChanged(); board.lightsChanged(); board.refreshToolbar(); board.camera.goal.yaw = 0; board.camera.goal.pitch = 0.9; board.camera.goal.target.x = 560; board.camera.goal.target.z = 640; board.camera.goal.distance = 1500; board.camera.snap(); board.wake(true); });
+  await tool(() => { const { board, wallTool } = window.boardTest; board.setWallTool(true); wallTool.setMode('place-light'); });
+  await wait(500);
+  const id = await tool(() => window.boardTest.pinStore.getState().addObject('lights', { x: 560, y: 640, emission: { bright: 10, dim: 20, color: '#ffcc88', intensity: 1, animation: 'none', kind: 'torch' } }));
+  await wait(300);
+  check('wall tool lights rings: no rings while no light is open', (await rings()) === null);
+  await tool((id) => window.boardTest.wallTool.view.getState().openLightPopover(id), id);
+  await wait(400);
+  const open = await rings();
+  check('wall tool lights rings: the open light shows its rings on the floor: a solid bright ring, dashes for the dim ring, a handle each', !!open && open.solid === 1 && open.dashed >= 8 && open.handles.length === 2 && open.handles[0].handle === 'bright' && Math.abs(open.handles[0].at.y - (640 - 140)) < 2 && Math.abs(open.handles[1].at.y - (640 + 280)) < 2, JSON.stringify(open));
+  await shot('wall-light-rings');
+  // Dragging the bright handle resizes the range, one undo step.
+  const before = await steps();
+  const from = await at(560, 500);
+  const to = await at(560, 430);
+  await drag(from, to);
+  const grown = await light();
+  check('wall tool lights rings: dragging the bright ring\'s handle outward sets the bright range in whole units', grown.emission.bright === 15 && grown.emission.dim === 20, JSON.stringify(grown.emission));
+  const after = await steps();
+  check('wall tool lights rings: the drag is one undo step', before === null || after === before + 1, JSON.stringify([before, after]));
+  check('wall tool lights rings: the popover stays open and the rings follow the new range', !!(await rings()) && Math.abs((await rings()).handles[0].at.y - (640 - 210)) < 2);
+  await key('Control+z');
+  check('wall tool lights rings: one undo puts the range back', (await light()).emission.bright === 10);
+  await key('Control+y');
+  check('wall tool lights rings: redo takes it out again', (await light()).emission.bright === 15);
+  // Escape in a drag puts it back and leaves no step.
+  const b4 = await steps();
+  const handle = (await rings()).handles[1].at;
+  const dimFrom = await at(handle.x, handle.y);
+  const dimTo = await at(handle.x, handle.y + 80);
+  await drag(dimFrom, dimTo, async () => { await page.keyboard.press('Escape'); await wait(200); });
+  const escaped = await light();
+  check('wall tool lights rings: Escape in a drag puts the range back and leaves no undo step', escaped.emission.dim === 20 && (b4 === null || (await steps()) === b4), JSON.stringify([escaped.emission, b4, await steps()]));
+  // A light that shines one way: arcs, edges, and the handle that turns it.
+  await tool((id) => window.boardTest.pinStore.getState().patchObject('lights', id, { emission: { bright: 10, dim: 20, color: '#ffcc88', intensity: 1, animation: 'none', kind: 'torch', angle: 90 } }), id);
+  await wait(300);
+  const beam = await rings();
+  check('wall tool lights rings: a beam has the handle that turns it beyond the dim arc', !!beam && beam.handles.length === 3 && beam.handles[2].handle === 'rotation' && beam.solid === 4, JSON.stringify(beam));
+  const turnAt = beam.handles[2].at;
+  const turnFrom = await at(turnAt.x, turnAt.y);
+  const turnTo = await at(turnAt.x + 200, turnAt.y + 200);
+  await drag(turnFrom, turnTo);
+  const turned = await light();
+  check('wall tool lights rings: dragging it turns the light to face the pointer in steps of five degrees', typeof turned.rotation === 'number' && turned.rotation % 5 === 0 && turned.rotation > 0 && turned.rotation < 180, JSON.stringify(turned.rotation));
+  // A press elsewhere closes the popover and the rings go.
+  await page.mouse.click((await at(300, 900)).x, (await at(300, 900)).y);
+  await wait(300);
+  check('wall tool lights rings: the rings go with the popover', (await rings()) === null);
+  await tool(() => { const { board, pinStore } = window.boardTest; board.setWallTool(false); pinStore.setState({ objects: { ...pinStore.getState().objects, lights: {} } }); board.map.lights = []; board.lightsChanged(); });
+  check('wall tool lights rings: putting the tool away takes them off', (await rings()) === null);
+});
+
+feature('wall tool rings cost', async ({ page }) => {
+  const tool = (call, arg) => page.evaluate(call, arg);
+  await tool(() => {
+    const { board, modes, pinStore } = window.boardTest;
+    modes.on = true; modes.mode = 'edit';
+    const walls = {};
+    for (let i = 0; i < 300; i++) { const x = 100 + (i % 20) * 60, y = 120 + Math.floor(i / 20) * 50; walls[`w${i}`] = { id: `w${i}`, kind: 'wall', type: 'solid', p1: { x, y }, p2: { x: x + 45, y: y + 10 }, chainId: `c${Math.floor(i / 3)}`, ...(i % 4 === 1 && { blocks: 'sight' }), ...(i % 4 === 2 && { limited: true }), ...(i % 4 === 3 && { direction: 'left' }) }; }
+    board.setWallTool(false);
+    pinStore.setState({ objects: { ...pinStore.getState().objects, walls } });
+    board.refreshToolbar();
+    board.camera.goal.yaw = 0; board.camera.goal.pitch = 0.9; board.camera.goal.target.x = 560; board.camera.goal.target.z = 560; board.camera.goal.distance = 1100; board.camera.snap(); board.wake(true);
+  });
+  await wait(1500);
+  // `cpu`: the drawing itself is left out (this page draws in software), so what is timed is the board's own work each frame.
+  const turn = (cpu) => tool((cpu) => new Promise((resolve) => {
+    const { board } = window.boardTest;
+    const draw = board.renderer.render, tilt = board.tilt?.render;
+    if (cpu) { board.renderer.render = () => {}; if (board.tilt) board.tilt.render = () => {}; }
+    const times = [];
+    let last = performance.now(), n = 0;
+    const step = () => {
+      const now = performance.now();
+      times.push(now - last); last = now;
+      board.camera.goal.yaw += 0.03; board.camera.snap(); board.wake();
+      if (++n < 160) requestAnimationFrame(step);
+      else { board.renderer.render = draw; if (board.tilt) board.tilt.render = tilt; const t = times.slice(10).sort((a, b) => a - b); resolve({ median: t[Math.floor(t.length / 2)], p90: t[Math.floor(t.length * 0.9)] }); }
+    };
+    requestAnimationFrame(step);
+  }), cpu);
+  await turn(true);
+  const off = await turn(true);
+  const offFull = await turn(false);
+  await tool(() => { const { board, wallTool, pinStore } = window.boardTest; board.setWallTool(true); wallTool.setMode('place-light'); const id = pinStore.getState().addObject('lights', { x: 560, y: 560, emission: { bright: 10, dim: 20, color: '#ffcc88', intensity: 1, animation: 'none', kind: 'torch', angle: 120 } }); wallTool.view.getState().openLightPopover(id); });
+  await wait(800);
+  const info = await tool(() => window.boardTest.board.wallMarksInfo());
+  const ringsShown = await tool(() => window.boardTest.board.wallRingsInfo());
+  await turn(true);
+  const on = await turn(true);
+  const onFull = await turn(false);
+  await tool(() => window.boardTest.board.setWallTool(false));
+  check('wall tool rings cost: the walls and the open light rings are shown', !!info && info.walls === 300 && !!ringsShown && ringsShown.handles.length === 3, JSON.stringify([info, ringsShown]));
+  check('wall tool rings cost: turning the camera with the tool on costs within 2 ms of off (median, the board own work per frame)', on.median - off.median <= 2, JSON.stringify({ off, on }));
+  console.log('WALL RINGS FRAME TIME', JSON.stringify({ off, on, offFull, onFull }));
+  await tool(() => { const { pinStore } = window.boardTest; pinStore.setState({ objects: { ...pinStore.getState().objects, walls: {} } }); });
+});
+
+
 // ── The Wall tool's Openings mode (Atlas's level-surface) ───────────────────────────────────────────────────────────
 feature('wall tool openings', async ({ page, shot }) => {
   const tool = (call, arg) => page.evaluate(call, arg);

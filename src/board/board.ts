@@ -50,6 +50,7 @@ import type { BoardWallTool, WallToolBoard } from './wallTool';
 import { markColor, resampled, thinnedTo, type Project, type WallMarks } from './wallPick';
 import { rockShapes } from './wallRock';
 import { arrowOf, kindPieces } from './wallKindMarks';
+import type { RingMarks } from './wallRings';
 import type { Point3, WallFrame } from './drawSurface';
 import { PaintDepth } from './paintDepth';
 import { disposePinCell, pinCellMesh } from './pinCellMesh';
@@ -881,6 +882,9 @@ export class Board {
   private wallMarksSvg: SVGSVGElement | null = null;
   private wallMarksView = '';
   private wallRock: THREE.Mesh | null = null;
+  private wallRings: THREE.Group | null = null;
+  private wallRingsFrom: WallMarks['rings'] | undefined = undefined;
+  private wallRingsGround = '';
   private wallRockFrom: WallMarks['rock'] | undefined = undefined;
   private wallRockGround = '';
   /** The 3D marks of the walls (strips along their feet, dots at their ends), what they were made from, and what they show. */
@@ -5858,6 +5862,7 @@ export class Board {
     if (!marks) {
       if (this.wallMarkGroup) this.wallMarkGroup.visible = false;
       this.buildRock(null);
+      this.buildRings(null);
       this.wallMarkedWalls = null;
       this.wallMarkedZones = null;
       this.wallMarksStat = null;
@@ -5865,6 +5870,7 @@ export class Board {
     } else {
       if (marks.walls !== this.wallMarkedWalls || marks.zones !== this.wallMarkedZones || this.wallMarkedGround !== this.inkGround().key) this.buildWallMarks(marks);
       if (marks.rock !== this.wallRockFrom || this.wallRockGround !== this.inkGround().key) this.buildRock(marks.rock);
+      if (marks.rings !== this.wallRingsFrom || this.wallRingsGround !== this.inkGround().key) this.buildRings(marks.rings);
       if (marks.lights !== this.wallMarkedLights) { this.wallMarkedLights = marks.lights; this.rig.setSelected(marks.lights, accent(this.container)); this.wake(true); }
       if (this.wallMarkGroup) this.wallMarkGroup.visible = true;
     }
@@ -5906,6 +5912,92 @@ export class Board {
     this.wallRock = mesh;
     this.scene.add(mesh);
     this.wake();
+  }
+
+  /**
+   * The range rings and the beam handle of the light whose popover is open (Atlas's `LightRangeRings`): the bright ring a solid line,
+   * the dim ring dashed, on a dark under-line so they read on any map, and a dot at each handle. Built when the light, the drag or
+   * the ground change (a drag changes it at each move: a few hundred points), never per frame.
+   */
+  private buildRings(rings: RingMarks | null): void {
+    this.wallRingsFrom = rings;
+    this.wallRingsGround = this.inkGround().key;
+    if (this.wallRings) {
+      for (const child of [...this.wallRings.children]) {
+        (child as THREE.Mesh | THREE.Points).geometry.dispose();
+        ((child as THREE.Mesh | THREE.Points).material as THREE.Material).dispose();
+      }
+      this.scene.remove(this.wallRings);
+      this.wallRings = null;
+      this.wake();
+    }
+    if (!rings) return;
+    const ground = this.inkGround().height;
+    const cell = this.map?.grid.size ?? 70;
+    const color = new THREE.Color(rings.color);
+    const group = new THREE.Group();
+    group.name = 'wall-rings';
+    group.frustumCulled = false;
+    const strips = (lines: readonly (readonly { x: number; y: number }[])[], half: number, lift: number): number[] => {
+      const out: number[] = [];
+      for (const line of lines) {
+        for (let i = 0; i + 1 < line.length; i++) {
+          const a = line[i]!;
+          const b = line[i + 1]!;
+          const length = Math.hypot(b.x - a.x, b.y - a.y);
+          if (length === 0) continue;
+          const nx = (-(b.y - a.y) / length) * half;
+          const nz = ((b.x - a.x) / length) * half;
+          const ya = (ground?.(a.x, a.y) ?? 0) + lift;
+          const yb = (ground?.(b.x, b.y) ?? 0) + lift;
+          out.push(a.x - nx, ya, a.y - nz, a.x + nx, ya, a.y + nz, b.x + nx, yb, b.y + nz, a.x - nx, ya, a.y - nz, b.x + nx, yb, b.y + nz, b.x - nx, yb, b.y - nz);
+        }
+      }
+      return out;
+    };
+    const lines = [...rings.solid, ...rings.dashed];
+    const mesh = (positions: number[], tint: THREE.Color, opacity: number, order: number, name: string): void => {
+      if (positions.length === 0) return;
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      const strip = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color: tint, transparent: true, opacity, depthTest: false, depthWrite: false, side: THREE.DoubleSide }));
+      strip.renderOrder = order;
+      strip.frustumCulled = false;
+      strip.name = name;
+      group.add(strip);
+    };
+    const line = cell * 0.012;
+    mesh(strips(lines, line * 2.4, 0.5), new THREE.Color(0x000000), 0.45, 9, 'wall-rings-under');
+    mesh(strips(lines, line, 0.7), color, 1, 10, 'wall-rings-lines');
+    const spots: number[] = [];
+    const spotColors: number[] = [];
+    for (const handle of rings.handles) {
+      spots.push(handle.at.x, (ground?.(handle.at.x, handle.at.y) ?? 0) + 0.9, handle.at.y);
+      // The handle that turns the beam is white; a held handle is full, the others take the light's colour.
+      const tint = handle.handle === 'rotation' ? new THREE.Color(0xffffff) : color;
+      const shown = handle.held ? tint : tint.clone().lerp(new THREE.Color(0xffffff), 0.35);
+      spotColors.push(shown.r, shown.g, shown.b);
+    }
+    const dots = (size: number, colors: number[] | null, order: number, name: string): void => {
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.Float32BufferAttribute(spots, 3));
+      if (colors) geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+      const points = new THREE.Points(geometry, new THREE.PointsMaterial({ size, sizeAttenuation: false, ...(colors ? { vertexColors: true } : { color: 0x000000, opacity: 0.55 }), map: this.wallDotTexture(), alphaTest: 0.4, transparent: true, depthTest: false, depthWrite: false }));
+      points.renderOrder = order;
+      points.frustumCulled = false;
+      points.name = name;
+      group.add(points);
+    };
+    if (spots.length > 0) { dots(17, null, 10, 'wall-rings-handle-under'); dots(13, spotColors, 11, 'wall-rings-handles'); }
+    this.wallRings = group;
+    this.scene.add(group);
+    this.wake();
+  }
+
+  /** What the open light's rings show now, for a test (null: none): the lines' pieces and the handles' places in map pixels. */
+  wallRingsInfo(): { solid: number; dashed: number; handles: { handle: string; at: { x: number; y: number } }[] } | null {
+    const rings = this.wallRingsFrom;
+    return rings && this.wallRings ? { solid: rings.solid.length, dashed: rings.dashed.length, handles: rings.handles.map((h) => ({ handle: h.handle, at: h.at })) } : null;
   }
 
   /** The rock of the Rooms mode as built, for a test: how many triangles it has (null: none shown). */
@@ -9860,6 +9952,7 @@ export class Board {
       this.wallMarksSvg?.remove();
       this.wallMarkGroup?.removeFromParent();
       this.wallRock?.removeFromParent();
+      this.wallRings?.removeFromParent();
       this.wallDot?.dispose();
       this.inkSelectionBar?.dispose();
       this.renderer.dispose();

@@ -43,6 +43,7 @@ import { markOf, pickWallEnd, pickWallLine, type Project, type WallLike, type Wa
 import { BoardLights } from './wallLights';
 import { BoardZones, zoneRecord } from './wallZones';
 import { OPENING_SPEC } from './wallOpenings';
+import { BoardRings } from './wallRings';
 import { wallSpaces } from '../atlasPort/app/lighting/wallSpaces';
 import { BoardRooms } from './wallRooms';
 import type { Point3 } from './drawSurface';
@@ -88,6 +89,8 @@ export interface WallToolDeps {
   board(): WallToolBoard | null;
   /** The level the board shows (null: the scene has none). */
   level(): string | null;
+  /** Game units a grid square spans on this map (the light rings' scale); 5 when not given. */
+  unitDistance?(): number;
   /** The tool was put down or taken up from within: the board follows. */
   changed(): void;
 }
@@ -171,6 +174,7 @@ export class BoardWallTool {
   /** The popovers open on a light and on a light zone (the board's own: Atlas's map keeps its own). */
   private popover: { light: string | null; zone: string | null; opening: string | null } = { light: null, zone: null, opening: null };
   private readonly lights: BoardLights;
+  private readonly rings: BoardRings;
   private zones: BoardZones | null = null;
   /** Where the pointer last was on the board (client pixels) and the keys held, for the brush ring to follow the camera and the keys. */
   private tracked: { x: number; y: number; keys: WallKeys } | null = null;
@@ -298,6 +302,7 @@ export class BoardWallTool {
       open: (id) => this.view.getState().openLightPopover(id),
       changed: () => this.pushMarks(),
     });
+    this.rings = new BoardRings({ store: this.view as never, unitDistance: () => deps.unitDistance?.() ?? 5, changed: () => this.pushMarks() });
     this.doors = new DoorPlacement(this.view as never, this.stand as never, this.walls);
     this.listen();
   }
@@ -316,6 +321,7 @@ export class BoardWallTool {
   /** The popovers open now: a light's or a zone's (never both). */
   private setPopover(next: { light: string | null; zone: string | null; opening: string | null }): void {
     if (next.light === this.popover.light && next.zone === this.popover.zone && next.opening === this.popover.opening) return;
+    if (this.rings.held && this.rings.lightId !== next.light) this.rings.cancel();
     this.popover = next;
     this.refresh();
   }
@@ -460,6 +466,7 @@ export class BoardWallTool {
     this.stand.preview.clearStroke();
     this.rooms.stop();
     this.lights.cancel();
+    this.rings.cancel();
     this.zones?.stop();
     this.openings?.stop();
     this.popover = { light: null, zone: null, opening: null };
@@ -469,7 +476,7 @@ export class BoardWallTool {
 
   /** A chain, a stroke, a joint or a door is under way: a press, the keys and the pointer are the tool's. */
   get underWay(): boolean {
-    return this.tool.isCurrentlyDrawing() || this.walls.isDragging() || this.doors.active || this.rooms.busy || this.lights.held || (this.zones?.busy ?? false) || (this.openings?.busy ?? false);
+    return this.tool.isCurrentlyDrawing() || this.walls.isDragging() || this.doors.active || this.rooms.busy || this.lights.held || this.rings.held || (this.zones?.busy ?? false) || (this.openings?.busy ?? false);
   }
 
   /** Atlas's wall selection holds walls. */
@@ -506,6 +513,9 @@ export class BoardWallTool {
       return true;
     }
     const alt = this.placesFreely(keys.alt);
+    // The handles of the open light's rings take the press before anything else (Atlas's `LightInteraction`).
+    const ring = this.popover.light !== null && !this.doors.active && !this.walls.isDragging() && !this.tool.isCurrentlyDrawing() ? this.rings.pick(this.popover.light, { x: clientX, y: clientY }, board.projector()) : null;
+    if (ring && this.popover.light !== null && this.rings.press(this.popover.light, ring, point)) { this.pressed = true; this.pushMarks(); return true; }
     if (this.doors.active) { this.doors.confirm(); this.pressed = true; this.pushMarks(); return true; }
     const { shift, ctrl } = keys;
     // A light's bulb is the light's (Atlas's markers take the press before the walls do), unless a wall's end is under the pointer, Shift
@@ -564,6 +574,7 @@ export class BoardWallTool {
     if (this.mode() === 'rooms') { this.rooms.pointerMove(point, { alt: keys.alt, shift: keys.shift }); return; }
     if (this.mode() === 'light-zone') { this.zones?.move(point, keys.alt); return; }
     if (this.mode() === 'level-surface') { this.openings?.move(point, keys.alt); return; }
+    if (this.rings.held) { this.rings.move(point, this.placesFreely(keys.alt)); return; }
     if (this.lights.held) { this.lights.move({ x: clientX, y: clientY }, point); return; }
     const alt = this.placesFreely(keys.alt);
     this.free = alt;
@@ -587,6 +598,7 @@ export class BoardWallTool {
     if (this.mode() === 'rooms') { this.rooms.pointerUp(); return; }
     if (this.mode() === 'light-zone') { this.zones?.up(); return; }
     if (this.mode() === 'level-surface') { this.openings?.up(); return; }
+    if (this.rings.held) { this.rings.up(); return; }
     if (this.lights.held) { this.lights.up(); return; }
     const clicked = this.walls.handlePointerUp();
     if (clicked && this.drawsChains && !this.tool.isCurrentlyDrawing()) {
@@ -604,6 +616,7 @@ export class BoardWallTool {
   lose(): void {
     this.rooms.abort();
     this.lights.cancel();
+    this.rings.cancel();
     this.zones?.lose();
     this.openings?.lose();
     this.walls.cancelDrag();
@@ -702,7 +715,8 @@ export class BoardWallTool {
       switch (event.key) {
         case 'Escape':
           // A light being dragged goes back; the light's popover closes; else the chain, the door, the selection.
-          if (this.lights.held) this.lights.cancel();
+          if (this.rings.held) this.rings.cancel();
+          else if (this.lights.held) this.lights.cancel();
           else if (this.popover.light !== null) this.view.getState().closeLightPopover();
           else if (this.doors.active) this.doors.cancel();
           else if (this.tool.isCurrentlyDrawing()) this.tool.cancelDrawing();
@@ -753,6 +767,7 @@ export class BoardWallTool {
     this.stand.preview.clearStroke();
     this.rooms.stop();
     this.lights.cancel();
+    this.rings.cancel();
     this.zones?.stop();
     this.openings?.stop();
     this.popover = { light: null, zone: null, opening: null };
@@ -791,6 +806,7 @@ export class BoardWallTool {
       rooms: this.mode() === 'rooms' ? this.rooms.preview() : null,
       lights: this.selectedLights,
       rock: this.mode() === 'rooms' ? this.rockOf() : null,
+      rings: (this.mode() === 'draw' || this.mode() === 'place-light') && this.popover.light !== null ? this.rings.marks(this.popover.light) : null,
       zones: areas?.zones ?? null,
       zoneDraft: areas && areas.draft.length > 0 ? { points: areas.draft, cursor: areas.cursor } : null,
     };

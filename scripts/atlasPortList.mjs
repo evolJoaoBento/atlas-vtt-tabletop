@@ -361,6 +361,8 @@ export const NEWER_ENTRIES = [
   'pixi/levelSurfaces/LevelSurfacePopover.tsx',
   // Atlas 0.21's wall look: the dashes of a wall that blocks one thing only and the dots of a limited one (the board lays them out in map pixels).
   'pixi/vision/wallKindLook.ts',
+  // Atlas 0.21's range rings of the open light: where their handles sit and what dragging one gives (the board draws them as 3D marks, wallRings.ts).
+  'pixi/lighting/lightRingGeometry.ts',
   // Atlas 0.19: dice sets that offer advantage only where they have a rule for it (a Plain d20 for a collection without a system).
   'gameSystems/builtInDiceSets.ts',
   'gameSystems/diceSetResolution.ts',
