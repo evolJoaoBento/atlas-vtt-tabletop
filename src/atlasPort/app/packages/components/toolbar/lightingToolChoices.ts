@@ -4,7 +4,7 @@ import { ArrowDownToDot, BrickWall, Brush, DoorOpen, Droplets, Eye, EyeOff, Flam
 import { t } from "../../../../shims/i18n"
 import type { ExploredEditMode } from "../../../lighting/exploredEdits"
 import type { WallToolMode, WallToolSubMode } from "../../../lighting/lightingTool"
-import type { RoomToolOptions } from "../../../../shims/atlasTypes"
+import type { RoomToolOptions } from "../../../stores/roomsSlice"
 import type { StrokeMode } from "../../../tools/shapeStroke"
 import type { LightKind } from "../../../../shims/atlasTypes"
 import type { LightPresetDefinition } from "../../../../shims/atlasTypes"

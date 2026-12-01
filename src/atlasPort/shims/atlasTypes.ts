@@ -112,7 +112,6 @@ export type RandomTableSource<_A = any, _B = any, _C = any> = any;
 export type RarityOption<_A = any, _B = any, _C = any> = any;
 export type RollOptions<_A = any, _B = any, _C = any> = any;
 export type RollingDice<_A = any, _B = any, _C = any> = any;
-export type RoomToolOptions<_A = any, _B = any, _C = any> = any;
 export type SavedPlayerFrame<_A = any, _B = any, _C = any> = any;
 export type ScaleDown<_A = any, _B = any, _C = any> = any;
 export type SceneLevel<_A = any, _B = any, _C = any> = any;

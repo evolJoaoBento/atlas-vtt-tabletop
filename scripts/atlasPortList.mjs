@@ -329,6 +329,18 @@ export const NEWER_ENTRIES = [
   'packages/components/toolbar/lightingToolChoices.ts',
   'packages/components/toolbar/ToolSwitchButton.tsx',
   'pixi/utils/openShape.ts',
+  // Atlas 0.21's Wall tool, Rooms mode: carving and filling rooms out of the walls, a door across an opening, the shape's
+  // stroke, the brush's steadying and axis lock, the closing of a polygon, the mode's choices and its menu. The Pixi
+  // `RoomEditor`, `RoomPointer` and `RoomOverlay` are not copied: the board takes the press and draws the shape (`src/board/wallRooms.ts`).
+  'lighting/wallCarving.ts',
+  'lighting/rooms.ts',
+  'lighting/wallSpaces.ts',
+  'lighting/roomDoor.ts',
+  'stores/roomsSlice.ts',
+  'packages/components/toolbar/RoomMoreMenu.tsx',
+  'pixi/areas/areaGeometry.ts',
+  'tools/axisLock.ts',
+  'tools/stabilizer.ts',
   // Atlas 0.19: dice sets that offer advantage only where they have a rule for it (a Plain d20 for a collection without a system).
   'gameSystems/builtInDiceSets.ts',
   'gameSystems/diceSetResolution.ts',
