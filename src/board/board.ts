@@ -67,6 +67,8 @@ import { LayerRuler } from './layerRuler';
 import { PlacementGizmo, type GizmoPart } from './placementGizmo';
 import { carryView, isNoPlacement, NO_PLACEMENT, snapTurn, turnAbout, turnStep, wrapTurn, type Placement } from './layerPlacement';
 import { ElevationLayerView, type ElevationLayerData, type ElevationLayerShape } from './elevationLayer';
+import { readOpenings, type OpeningMask, type OpeningsRead } from './levelOpenings';
+import { OpeningCut } from './openingCut';
 import { ShapeEditor } from './shapeEditor';
 import { DEFAULT_GROUND, fogRange, planeReach, readGround, type GroundSettings } from './ground';
 import { GroundPlane } from './groundPlane';
@@ -113,7 +115,7 @@ import type { ToolbarCommandHost } from '../palette/tabletopCommands';
 import { BoardToolbar, type AtlasToolButton, type CinemaButtons, type DiceButton, type ToolbarActions, type ToolbarHelp, UNPAINT } from './toolbar';
 import { pinTitle } from './pinIcons';
 import { insideFog, pinsShown, playerSees, shownToPlayers } from './playerView';
-import { instanceBadgeNumbers } from './levels';
+import { LEVEL_KEY, instanceBadgeNumbers } from './levels';
 import { positionOf } from './camera';
 import { wireDiceSounds } from '../sound/diceSounds';
 import { boardHeard } from '../sound/boardHeard';
@@ -833,6 +835,13 @@ export class Board {
   /** The layer about to be the one played (`switchingTo`): its view is swapped with the old scene's the moment it loads. */
   private nextKey: string | null = null;
   private readonly layerViews = new Map<string, ElevationLayerView>();
+  /** The openings of the level shown (`levelOpenings.ts`), and what they were read from; null where its floor has none. */
+  private openingsRead: OpeningsRead | null = null;
+  private openingsFrom: { record: unknown; levels: string; level: string | null; width: number; height: number } | null = null;
+  /** The cut of each floor that has openings: the shown level's ('shown') and, by layer, those of the levels below it that show through. */
+  private readonly openingCuts = new Map<string, OpeningCut>();
+  /** The layers below the level shown that none of its openings shows: not drawn while it has openings (Atlas's `showsBelow`, `sees`, two levels). */
+  private closedLayers: ReadonlySet<string> = new Set();
   /**
    * What players are shown of the lit scene, as Atlas works it out (`setAtlasSight`, fusion 4D): the keys
    * `t:<token id>` and `p:<prop id>` of what stands in their sight, or null while the scene is unlit (nothing is
@@ -1422,6 +1431,8 @@ export class Board {
       this.camera.snap();
     }
     this.sync();
+    // The level's openings (Atlas's level surfaces) cut its floor; read again with every load, so another level or an edit is cut at once.
+    this.applyOpenings();
     // The same floor, other news (a player's board getting its board extras): the water is read again where it changed.
     this.syncWater(map);
   }
@@ -1513,7 +1524,7 @@ export class Board {
       view.setHalo(this.quality.halo);
       view.update(layer, layer.elevation > 0 ? shape : { ...shape, look: 'solid' });
       // A layer the GM hid is not drawn (and so stands between the camera and nothing), whatever the Upper layers look.
-      if (!warm) view.object3d.visible = this.host.layerHidden?.(layer.path) !== true;
+      if (!warm) view.object3d.visible = this.host.layerHidden?.(layer.path) !== true && !this.closedLayers.has(layer.path);
     }
     // Put away beyond a dozen: the oldest go for good.
     while (this.parked.size > PARKED_LAYERS) {
@@ -1522,6 +1533,7 @@ export class Board {
       view.dispose();
     }
     this.shadowsDirty = true;
+    this.applyOpenings();
     this.wake(true);
   }
 
@@ -2488,8 +2500,8 @@ export class Board {
     }
     // Looking out of a token's eyes, the scenes above are always there, whole and solid; their own look again after.
     const firstPerson = this.eye !== null;
-    for (const view of this.layerViews.values()) {
-      if (firstPerson) { view.setVisible(true); view.setBlackout(false); }
+    for (const [key, view] of this.layerViews) {
+      if (firstPerson) { view.setVisible(!this.closedLayers.has(key)); view.setBlackout(false); }
       view.setFirstPerson(firstPerson);
     }
     // In room tracking the drawn camera hangs from the rig: its own position is in the room's metres.
@@ -5873,6 +5885,66 @@ export class Board {
     return this.canvas;
   }
 
+  /**
+   * The map's level surfaces changed (an opening drawn, edited or taken off in the Wall tool or in Atlas, an undo): the floor's cut
+   * is made again for `surfaces` (the scene's whole record), at once, without reading the map. Nothing but the cut work is done, and
+   * none where neither the old nor the new record opens anything.
+   */
+  openingsChanged(surfaces: Record<string, unknown> | undefined): void {
+    const map = this.map;
+    if (!map) return;
+    if (surfaces) map.levelSurfaces = surfaces;
+    else delete map.levelSurfaces;
+    this.applyOpenings();
+  }
+
+  /**
+   * Cuts the shown level's floor where it is open to the level below (`levelOpenings.ts`: Atlas's own stack), and draws the levels
+   * below only where a hole shows them: each of them cut by its own openings the same way, those no hole shows not drawn. A level
+   * with no openings is untouched (no mask, no patched shader), so nothing is paid for it.
+   */
+  private applyOpenings(): void {
+    const map = this.map;
+    const surface = this.surface;
+    if (!map || !surface || this.disposed) return;
+    const mapLevels = map.levels ?? [];
+    const levels = JSON.stringify(mapLevels.map((level) => [level.id, level.sees ?? null]));
+    const from = this.openingsFrom;
+    if (!from || from.record !== map.levelSurfaces || from.levels !== levels || from.level !== map.level || from.width !== this.size.width || from.height !== this.size.height) {
+      this.openingsFrom = { record: map.levelSurfaces, levels, level: map.level, width: this.size.width, height: this.size.height };
+      this.openingsRead = readOpenings(mapLevels, map.level, map.levelSurfaces, this.size);
+    }
+    const read = this.openingsRead;
+    this.cutFloor('shown', read?.mask ?? null, (cut) => surface.setOpenings(cut));
+    for (const [key, view] of [...this.layerViews, ...this.parked]) {
+      const id = key.startsWith(LEVEL_KEY) ? key.slice(LEVEL_KEY.length) : null;
+      this.cutFloor(key, (id !== null ? read?.below.find((one) => one.id === id)?.mask : null) ?? null, (cut) => view.setOpenings(cut));
+    }
+    // Cuts of layers that are gone.
+    for (const key of [...this.openingCuts.keys()]) {
+      if (key !== 'shown' && !this.layerViews.has(key) && !this.parked.has(key)) { this.openingCuts.get(key)!.dispose(); this.openingCuts.delete(key); }
+    }
+    const closed = new Set((read?.hidden ?? []).map((id) => LEVEL_KEY + id));
+    const changed = closed.size !== this.closedLayers.size || [...closed].some((key) => !this.closedLayers.has(key));
+    this.closedLayers = closed;
+    if (changed) {
+      for (const [key, view] of this.layerViews) view.object3d.visible = this.host.layerHidden?.(key) !== true && !closed.has(key);
+    }
+    this.wake(true);
+  }
+
+  /** Gives a floor its cut (or takes it away, and lets the mask go), keeping the same cut while the floor has one. */
+  private cutFloor(key: string, mask: OpeningMask | null, apply: (cut: OpeningCut | null) => void): void {
+    let cut = this.openingCuts.get(key);
+    if (!mask) {
+      if (cut) { apply(null); cut.dispose(); this.openingCuts.delete(key); }
+      return;
+    }
+    if (!cut) { cut = new OpeningCut(); this.openingCuts.set(key, cut); }
+    cut.set(mask);
+    apply(cut);
+  }
+
   /** The map's walls were read again (the Wall tool, Atlas, an undo): stood in the next frame, all the changes before it as one. */
   wallsChanged(): void {
     if (!this.map) return;
@@ -7543,8 +7615,8 @@ export class Board {
     // The GM's own board in session view keeps the scenes stacked on it, as a player's board does.
     const ownBoard = !gm && (this.audience === 'player' || !window);
     const sighted = !revealed && ((gm && this.povSight !== null) || (ownBoard && this.sight !== null));
-    for (const view of this.layerViews.values()) {
-      view.setVisible(gm || ownBoard);
+    for (const [key, view] of this.layerViews) {
+      view.setVisible((gm || ownBoard) && !this.closedLayers.has(key));
       view.setBlackout(sighted && view.elevation > 0);
     }
   }
@@ -10050,6 +10122,8 @@ export class Board {
     this.fogTool?.dispose();
     this.shapesView.dispose();
     this.groundPlane.dispose();
+    for (const cut of this.openingCuts.values()) cut.dispose();
+    this.openingCuts.clear();
     this.seaPlane.dispose();
     this.painted.dispose();
     for (const surface of this.liquids.values()) surface.dispose();

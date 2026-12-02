@@ -13,7 +13,12 @@ export interface BoardLevel {
   background: string | null;
   /** What it stands on, in game units (Atlas's `elevation.bottom`). */
   bottom: number;
+  /** The levels below it that it sees through its openings (Atlas's `sees`); unset: every level below. */
+  sees?: string[];
 }
+
+/** The key a level goes by as a layer of the board (`atlas-level:` and its id). */
+export const LEVEL_KEY = 'atlas-level:';
 
 /** How tall Atlas makes a level it adds, in game units (`levelEdits.ts`'s `LEVEL_HEIGHT`). */
 export const LEVEL_HEIGHT = 10;
@@ -30,7 +35,8 @@ export function readLevels(raw: unknown): BoardLevel[] {
     const id = isObj(entry) ? text(entry.id) : null;
     if (!id || !isObj(entry)) continue;
     const bottom = isObj(entry.elevation) && typeof entry.elevation.bottom === 'number' && Number.isFinite(entry.elevation.bottom) ? entry.elevation.bottom : Number.NaN;
-    levels.push({ id, name: text(entry.name), background: text(entry.background), bottom });
+    const sees = Array.isArray(entry.sees) ? entry.sees.filter((one): one is string => typeof one === 'string') : null;
+    levels.push({ id, name: text(entry.name), background: text(entry.background), bottom, ...(sees ? { sees } : {}) });
   }
   if (levels.length < 2) return [];
   // Heights that do not tell the floors apart (missing, or all the same): one level's height apart, bottom first.

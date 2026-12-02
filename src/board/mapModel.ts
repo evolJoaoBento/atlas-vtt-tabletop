@@ -242,6 +242,8 @@ export interface BoardMap {
   measuresElsewhere: string[];
   /** Atlas's liquids on the level shown (`liquids.ts`): the water the board's brush painted, and what Atlas made itself. */
   liquids: BoardLiquid[];
+  /** Atlas's level surfaces of every level (its `objects.levelSurfaces` as it is kept): the openings in the floors, read by `levelOpenings.ts`. Unset where the map has none. */
+  levelSurfaces?: Record<string, unknown>;
 }
 
 type Raw = Record<string, unknown>;
@@ -531,5 +533,6 @@ export function readMapState(path: string, given: unknown, viewedLevel?: string 
     rawGrid: state.grid ?? null,
     ...readMapMeasures(objects.measures, level, levels),
     liquids: readLiquids(here(objects.liquids)),
+    ...(levels.length > 0 && isObj(objects.levelSurfaces) ? { levelSurfaces: objects.levelSurfaces } : {}),
   };
 }

@@ -25,6 +25,7 @@ import { releaseTexture } from './textures';
 import { stretchPlacement } from './mapStretch';
 import { ShapesView } from './shapeView';
 import { shapeHeightAt, type TerrainShape } from './terrainShapes';
+import { cutShadow, cutWith, type OpeningCut } from './openingCut';
 
 /** What a layer is drawn from: its scene, and what Tabletop keeps for it (the same data the shown scene's own comes from). */
 /** How long a layer takes to fade in or out, or to another look. */
@@ -120,6 +121,8 @@ export class ElevationLayerView {
   /** Something was added to what stands on it since it was last drawn in its look. */
   private contentDirty = false;
   private blackedOut = false;
+  /** The cut of its own openings (the level has holes in its floor, through which the one below it shows). */
+  private cut: OpeningCut | null = null;
   private look: LayerLook = 'solid';
   /** What the layer was last laid out by, so it can be moved on the plane without drawing it all again. */
   private laid: { shape: ElevationLayerShape; scale: number } | null = null;
@@ -498,6 +501,7 @@ export class ElevationLayerView {
     this.floor.castShadow = whole && !this.blackedOut;
     this.floor.renderOrder = whole ? 0 : 1;
     this.floor.visible = this.image.map !== null && shown > 0.003;
+    if (this.cut) cutShadow(this.floor, this.image, this.cut);
     // What stands on it takes its look: faded with a faded floor, gone with a hidden one.
     this.content.visible = !this.blackedOut && this.presence > 0.4 && this.lookLevel > 0.02;
     this.fadeContent(this.lookLevel);
@@ -642,6 +646,15 @@ export class ElevationLayerView {
       this.chosenLook = null;
       if (chosen !== this.look) this.shapeFloor(chosen);
     }
+  }
+
+  /** Its floor is open where the level has openings (`cut`), as the shown level's is; null: whole. */
+  setOpenings(cut: OpeningCut | null): void {
+    if (cut === this.cut) return;
+    this.cut = cut;
+    for (const material of [this.image, this.shade]) cutWith(material, cut);
+    cutShadow(this.floor, this.image, cut);
+    this.host.wake();
   }
 
   /** Only the GM sees a layer. */

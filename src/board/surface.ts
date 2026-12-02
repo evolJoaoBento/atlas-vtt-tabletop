@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { styledGrid } from './gridLines';
 import type { BoardGrid } from './mapModel';
 import { FADED_LAYER_OPACITY, type LayerLook } from './quality';
+import { cutShadow, cutWith, type OpeningCut } from './openingCut';
 
 const FRAME_COLOR = 0x3b2a1d;
 const FLOOR_COLOR = 0x17120e;
@@ -69,6 +70,8 @@ export class BoardSurface {
   private mat: THREE.Mesh | null = null;
   private border = 0;
   private depth = 0;
+  /** The cut of the openings in this floor (a level with a hole in it), null for a whole floor. */
+  private cut: OpeningCut | null = null;
 
   /**
    * `width` and `height`: the world's size. `laid`: the map image's own size and where Atlas's stretch puts it
@@ -146,6 +149,22 @@ export class BoardSurface {
     this.plane.castShadow = look === 'solid';
     this.plane.visible = look !== 'transparent';
     this.plane.renderOrder = upper && look === 'faded' ? 1 : 0;
+    this.cutShadow();
+  }
+
+  /**
+   * The floor is open where the level has openings (`cut`): the image, the grid over it and the shadow it casts are cut
+   * there. Null puts the floor back whole, as if it had never been cut.
+   */
+  setOpenings(cut: OpeningCut | null): void {
+    this.cut = cut;
+    cutWith(this.image, cut);
+    if (this.grid) cutWith(this.grid.material as THREE.Material, cut);
+    this.cutShadow();
+  }
+
+  private cutShadow(): void {
+    cutShadow(this.plane, this.image, this.cut);
   }
 
   /** The material of the map image, for the see-through cut. */
@@ -196,6 +215,7 @@ export class BoardSurface {
     this.image.map = texture;
     this.image.color.set(texture ? 0xffffff : 0x55504a);
     this.image.needsUpdate = true;
+    this.cutShadow();
     this.drawGrid(texture?.image as (CanvasImageSource & { width: number; height: number }) | undefined);
   }
 
@@ -213,6 +233,7 @@ export class BoardSurface {
     const geometry = stripGeometry(styledGrid(grid, this.width, this.height).segments, Math.max(0.5, grid.lineWidth));
     this.grid = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: grid.opacity, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
     this.object3d.add(this.grid);
+    if (this.cut) cutWith(this.grid.material as THREE.Material, this.cut);
   }
 
   dispose(): void {
