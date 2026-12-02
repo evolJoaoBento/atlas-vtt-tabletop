@@ -11793,6 +11793,18 @@ feature('wall tool lights rings', async ({ page, shot }) => {
   const open = await rings();
   check('wall tool lights rings: the open light shows its rings on the floor: a solid bright ring, dashes for the dim ring, a handle each', !!open && open.solid === 1 && open.dashed >= 8 && open.handles.length === 2 && open.handles[0].handle === 'bright' && Math.abs(open.handles[0].at.y - (640 - 140)) < 2 && Math.abs(open.handles[1].at.y - (640 + 280)) < 2, JSON.stringify(open));
   await shot('wall-light-rings');
+  // The popover is placed as Atlas's `placeLightPopover` does: it covers neither ring handle, and stays out of the bright ring's disc.
+  const placed = await tool(() => {
+    const el = document.querySelector('.atlas-tabletop-wall-popovers .atlas-light-popover'); if (!el) return null;
+    const r = el.getBoundingClientRect(); const { board } = window.boardTest; const project = board.projector();
+    const handles = board.wallRingsInfo().handles.map((h) => project(h.at)).filter(Boolean);
+    const foot = project({ x: 560, y: 640 }), edge = project({ x: 560 + 140, y: 640 });
+    const bright = Math.hypot(edge.x - foot.x, edge.y - foot.y);
+    const covers = handles.filter((h) => h.x > r.left - 12 && h.x < r.right + 12 && h.y > r.top - 12 && h.y < r.bottom + 12).length;
+    const nearest = Math.max(0, Math.min(Math.max(r.left - foot.x, 0, foot.x - r.right), 1e9));
+    return { covers, handles: handles.length, rect: [r.left, r.top, r.width, r.height], bright, gap: Math.hypot(Math.max(r.left - foot.x, 0, foot.x - r.right), Math.max(r.top - foot.y, 0, foot.y - r.bottom)) };
+  });
+  check('wall tool lights rings: the popover covers no ring handle and keeps beyond the bright ring', !!placed && placed.handles === 2 && placed.covers === 0 && placed.gap >= placed.bright - 2, JSON.stringify(placed));
   // Dragging the bright handle resizes the range, one undo step.
   const before = await steps();
   const from = await at(560, 500);
@@ -11827,9 +11839,11 @@ feature('wall tool lights rings', async ({ page, shot }) => {
   const turned = await light();
   check('wall tool lights rings: dragging it turns the light to face the pointer in steps of five degrees', typeof turned.rotation === 'number' && turned.rotation % 5 === 0 && turned.rotation > 0 && turned.rotation < 180, JSON.stringify(turned.rotation));
   // A press elsewhere closes the popover and the rings go.
-  await page.mouse.click((await at(300, 900)).x, (await at(300, 900)).y);
+  const away = await at(900, 900);
+  const popRect = await tool(() => { const r = document.querySelector('.atlas-tabletop-wall-popovers .atlas-light-popover')?.getBoundingClientRect(); return r ? [r.left, r.top, r.right, r.bottom] : null; });
+  await page.mouse.click(away.x, away.y);
   await wait(300);
-  check('wall tool lights rings: the rings go with the popover', (await rings()) === null);
+  check('wall tool lights rings: the rings go with the popover', (await rings()) === null, JSON.stringify({ away, popRect }));
   await tool(() => { const { board, pinStore } = window.boardTest; board.setWallTool(false); pinStore.setState({ objects: { ...pinStore.getState().objects, lights: {} } }); board.map.lights = []; board.lightsChanged(); });
   check('wall tool lights rings: putting the tool away takes them off', (await rings()) === null);
 });

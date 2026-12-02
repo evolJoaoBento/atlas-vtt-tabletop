@@ -33,6 +33,8 @@ const CIRCLE_STEPS = 96;
 /** What the board draws of the rings: lines (map pixels) and where the handles are. */
 export interface RingMarks {
   lightId: string;
+  /** How far the bright ring reaches, in map pixels. */
+  bright: number;
   /** `#rrggbb`: the light's colour. */
   color: string;
   solid: Point[][];
@@ -234,7 +236,7 @@ export class BoardRings {
       const geometry = ringGeometry(light, this.unitScale());
       const ringScale = markScale(cell);
       const { solid, dashed } = ringLines(light, geometry, ringScale, (radius) => (geometry.area ? this.grown(geometry.area, radius) : []));
-      marks = { lightId: id, color: light.emission.color, solid, dashed, handles: ringHandles(geometry, ringScale).map((h) => ({ ...h, held: h.handle === held })) };
+      marks = { lightId: id, bright: geometry.radius.bright, color: light.emission.color, solid, dashed, handles: ringHandles(geometry, ringScale).map((h) => ({ ...h, held: h.handle === held })) };
     }
     this.cached = { record, held, cell, unit, marks };
     return marks;

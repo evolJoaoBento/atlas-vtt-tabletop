@@ -210,7 +210,18 @@ export class BoardWallTool {
     anchor: (kind, id) => {
       const board = this.deps.board();
       if (!board) return null;
-      if (kind === 'light') return board.lightPoint(id);
+      if (kind === 'light') {
+        const bulb = board.lightPoint(id);
+        const marks = bulb ? this.rings.marks(id) : null;
+        if (!bulb || !marks) return bulb;
+        // The rings lie on the floor: their handles and the bright ring's reach, as they show on the screen.
+        const project = board.projector();
+        const handles = marks.handles.map((h) => project(h.at)).filter((spot): spot is { x: number; y: number } => spot !== null);
+        const light = readLight((levelObjects(this.view.getState() as never) as { lights?: Record<string, unknown> }).lights?.[id]);
+        const foot = light ? project({ x: light.x, y: light.y }) : null;
+        const edge = light && marks.bright > 0 ? project({ x: light.x + marks.bright, y: light.y }) : null;
+        return { ...bulb, handles, bright: foot && edge ? Math.hypot(edge.x - foot.x, edge.y - foot.y) : 0 };
+      }
       if (kind === 'opening') {
         const opening = OPENING_SPEC.list(OPENING_SPEC.record(this.view.getState())).find((candidate) => candidate.id === id);
         const spot = opening ? board.projector()(areaHandlePoint(opening.polygon)) : null;

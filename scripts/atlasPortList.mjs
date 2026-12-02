@@ -363,6 +363,7 @@ export const NEWER_ENTRIES = [
   'pixi/vision/wallKindLook.ts',
   // Atlas 0.21's range rings of the open light: where their handles sit and what dragging one gives (the board draws them as 3D marks, wallRings.ts).
   'pixi/lighting/lightRingGeometry.ts',
+  'pixi/lighting/lightPopoverPlacement.ts',
   // Atlas 0.19: dice sets that offer advantage only where they have a rule for it (a Plain d20 for a collection without a system).
   'gameSystems/builtInDiceSets.ts',
   'gameSystems/diceSetResolution.ts',
