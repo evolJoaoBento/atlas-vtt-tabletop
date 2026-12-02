@@ -15,6 +15,10 @@ import type { AtlasSceneState, AtlasView } from '../atlas';
 import { defeatedResources, resourceUpdate, type ResourceDefinition, type ResourceValue, type ResourceHolder } from './resources';
 import { initiativeEntryFor } from './tokenEdits';
 import type { InitiativeAction } from './initiative';
+import { hasLevels, resolveLevel as atlasLevel } from '../atlasPort/app/levels/sceneLevels';
+import { floorBelow, type ArtFloors } from '../atlasPort/app/levels/levelSurfaces';
+import { linkLandings } from '../atlasPort/app/levels/levelLinks';
+import { runHistoryTransaction } from '../atlasPort/app/stores/history';
 
 /**
  * The tracker's changes that an Atlas may lack (`TokenWriter.offers`); `delay` covers acting now. `delayByCards` is a
@@ -200,6 +204,43 @@ export class TokenWriter {
     }
     if (!state.updateToken) throw TokenWriter.missing('token update');
     for (const { id, x, y } of moves) state.updateToken(id, { x, y });
+  }
+
+  /**
+   * Puts tokens down at their places, as Atlas's own drop does (`dropTokens`, `placeTokens`): a token let go where its level has no floor
+   * (an opening, or where its map is see-through: `art`, Atlas's `ArtFloors`) falls to the first level below that has, and one put in stairs
+   * that lead to one level takes them, in the same write, as one undo step. Where no token changes level this is `moveMany`, as before.
+   * Returns the tokens that changed level, by where they stood and where they stand now.
+   */
+  async drop(path: string, moves: ReadonlyArray<{ id: string; x: number; y: number }>, art?: ArtFloors): Promise<Array<{ id: string; from: string | null; to: string; stairs: boolean }>> {
+    const first = moves[0];
+    if (!first) return [];
+    if (this.holder(path) === null) await this.ready(path);
+    const view = this.holder(path);
+    const state = this.tokenStore(path, first.id);
+    const places = moves.map(({ id, x, y }) => ({ id, x, y }));
+    const levels = (state as unknown as { levels?: unknown }).levels;
+    const dropTokens = (state as unknown as { dropTokens?: (places: unknown, art?: ArtFloors) => void }).dropTokens;
+    if (!view || !hasLevels(levels as never) || !dropTokens) { await this.plainDrop(path, moves); return []; }
+    const tokens = state.objects.tokens as unknown as Record<string, { level?: unknown } | undefined>;
+    const stairs = new Set(linkLandings(state as never, places as never).filter(({ targets }: { targets: unknown[] }) => targets.length === 1).map(({ tokenId }: { tokenId: string }) => tokenId));
+    const levelOf = (id: string): string | null => atlasLevel(levels as never, tokens[id]?.level);
+    const before = new Map(places.map(({ id }) => [id, levelOf(id)]));
+    const falls = places.some(({ id, x, y }) => { const from = before.get(id) ?? null; return from !== null && floorBelow(state as never, from, { x, y }, art) !== null; });
+    // Nothing leaves its level: the plain move, the one every drop was.
+    if (!falls && stairs.size === 0) { await this.plainDrop(path, moves); return []; }
+    runHistoryTransaction(view.atlasStore as never, () => dropTokens.call(state, places, art));
+    const now = view.atlasStore.getState().objects.tokens as unknown as Record<string, { level?: unknown } | undefined>;
+    return places.flatMap(({ id }) => {
+      const to = atlasLevel(levels as never, now[id]?.level);
+      const from = before.get(id) ?? null;
+      return to !== null && to !== from ? [{ id, from, to, stairs: stairs.has(id) }] : [];
+    });
+  }
+
+  /** A drop that leaves every token on its level: one token is moved, several are moved as one change. */
+  private plainDrop(path: string, moves: ReadonlyArray<{ id: string; x: number; y: number }>): Promise<void> {
+    return moves.length === 1 ? this.move(path, moves[0]!.id, moves[0]!.x, moves[0]!.y) : this.moveMany(path, moves);
   }
 
   /** Turns several tokens as one request each (degrees, 0 to 360). */

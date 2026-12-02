@@ -12013,7 +12013,7 @@ feature('level openings', async ({ page, shot }) => {
   } });
   const square = (id, level, open, x0, y0, x1, y1) => ({ id, kind: 'level-surface', level, open, polygon: [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }] });
   const hole = { o1: square('o1', 'upper', true, 280, 280, 420, 420) };
-  const three = [{ id: 'cellar', elevation: { bottom: -10, top: 0 } }, { id: 'ground', elevation: { bottom: 0, top: 10 } }, { id: 'upper', elevation: { bottom: 10, top: 20 }, background: 'up.png' }];
+  const three = [{ id: 'cellar', elevation: { bottom: -10, top: 0 } }, { id: 'ground', elevation: { bottom: 0, top: 10 }, background: 'low.png' }, { id: 'upper', elevation: { bottom: 10, top: 20 }, background: 'up.png' }];
   await tool(() => {
     const solid = (colour) => { const c = document.createElement('canvas'); c.width = 1200; c.height = 900; const g = c.getContext('2d'); g.fillStyle = colour; g.fillRect(0, 0, 1200, 900); return c.toDataURL('image/png'); };
     window.boardTest.images['low.png'] = solid('#d02020');
@@ -12091,6 +12091,10 @@ feature('level openings', async ({ page, shot }) => {
   // The players' window shows the hole with nothing below (no layer, no token of it).
   const players = await tool(() => { const { board } = window.boardTest; board.showFor('player', true); const hidden = board.layerViews.get('atlas-level:ground').object3d.visible === false; board.showFor('gm'); return hidden; });
   check('level openings: the players\' picture draws no level below (nothing under the hole reaches them)', players === true);
+
+  // What a drop reads of the levels' pictures (Atlas's `ArtFloors`): the shown level's and a layer's, null where unknown.
+  const ground = await tool(() => { const { board } = window.boardTest; return [board.floorGround('upper', 350, 350), board.floorGround('ground', 350, 350), board.floorGround('cellar', 350, 350), board.floorGround('nowhere', 1, 1)]; });
+  check('level openings: the board answers the art question of a drop for the level shown and for the layers, and null for a level that is none', ground[0] === true && ground[1] === true && ground[2] === true && ground[3] === null, JSON.stringify(ground));
 
   // Cost: a level with no opening has no cut, no mask and no patched shader; with one, the board's own work per frame is the same.
   await show(levelsText({}), 'upper', [['ground', -2]]);

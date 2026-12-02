@@ -587,6 +587,11 @@ export class ElevationLayerView {
     return out;
   }
 
+  /** Whether its picture is read, so that `groundAt` knows (a layer with no picture, or one not yet loaded, knows nothing of its ground). */
+  get hasPicture(): boolean {
+    return this.imageSize !== null && this.image.map !== null;
+  }
+
   /** Whether its floor has ground at a board point: its image there not see-through (no image: no ground). */
   groundAt(x: number, z: number, opaque: (image: CanvasImageSource & { width: number; height: number }, u: number, v: number) => boolean | null): boolean {
     const size = this.imageSize;

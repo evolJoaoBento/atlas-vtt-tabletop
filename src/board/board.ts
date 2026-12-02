@@ -7923,6 +7923,18 @@ export class Board {
     return opaqueAt(picture, x / this.size.width, y / this.size.height) ?? true;
   }
 
+  /**
+   * Whether level `level`'s picture has floor at a map point (Atlas's `ArtFloors`, which a drop hands to `floorBelow`): the level shown's by
+   * its image here, another level's by its layer's; null where the board does not know (counts as floor).
+   */
+  floorGround(level: string | null, x: number, y: number): boolean | null {
+    const map = this.map;
+    if (!map || this.size.width <= 0) return null;
+    if (level === null || level === map.level) return this.groundHere(x, y);
+    const view = this.layerViews.get(LEVEL_KEY + level) ?? this.parked.get(LEVEL_KEY + level);
+    return view?.hasPicture ? view.groundAt(x, y, opaqueAt) : null;
+  }
+
   /** Where a token carried to `point` would land: the floor chosen, or the first below it with ground there. */
   private updateDragLanding(point: { x: number; y: number }): void {
     if (this.audience !== 'gm' || (this.layerViews.size === 0 && this.dragLayer === null)) { this.dragLanding = null; return; }

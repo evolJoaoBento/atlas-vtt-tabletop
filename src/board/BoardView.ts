@@ -44,6 +44,7 @@ import { lookOf } from './boardData';
 import type { UndoHistory } from './undoHistory';
 import { watchAtlasHistory } from './undoRecorders';
 import { ASSETS_METADATA_PATH, collectionOf, emptyRules, readCollectionRules, type CollectionRules } from './conditions';
+import { beginHistoryTransaction, endHistoryTransaction } from '../atlasPort/app/stores/history';
 import { LEVEL_KEY, capToReach, levelName, levelRise, onFirstLevel, onLevelRecord, propsOnLevel, resolveLevel } from './levels';
 import { mapStateChanged, readMap, readMapAnnotations, readMapLights, readMapMeasures, readMapState, readMapWalls, readMapZones, type BoardMap, type BoardToken } from './mapModel';
 import { feetPerSquare, readMeasurement } from './measure';
@@ -1063,19 +1064,64 @@ export class BoardView extends ItemView {
     const map = this.map;
     if (!path || !map || !map.levels.some((entry) => entry.id === level)) return;
     let moved = 0;
-    for (const id of ids) {
-      if (!map.tokens.some((token) => token.id === id)) continue;
-      try {
-        await this.services.writer.update(path, id, () => ({ level }));
-        // Let go over the level: where it was let go (levels share the scene's grid).
-        const place = places?.[id];
-        if (place) await this.services.writer.move(path, id, place.x, place.y);
-        moved++;
-      } catch (error) {
-        this.unsaved('move to another level', error);
+    // The level and the place are one undo step, for all the tokens that went.
+    const store = this.services.writer.holder(path)?.atlasStore;
+    if (store) beginHistoryTransaction(store as never);
+    try {
+      for (const id of ids) {
+        if (!map.tokens.some((token) => token.id === id)) continue;
+        try {
+          await this.services.writer.update(path, id, () => ({ level }));
+          // Let go over the level: where it was let go (levels share the scene's grid).
+          const place = places?.[id];
+          if (place) await this.services.writer.move(path, id, place.x, place.y);
+          moved++;
+        } catch (error) {
+          this.unsaved('move to another level', error);
+        }
       }
+    } finally {
+      if (store) endHistoryTransaction(store as never);
     }
     if (moved > 0) new Notice(`Tabletop: ${moved === 1 ? 'a token' : `${moved} tokens`} moved to ${levelName(map.levels, level)}.`);
+  }
+
+  /**
+   * Puts tokens down on a scene with levels as Atlas's drop does (`TokenWriter.drop`, Atlas's `stairsDrop.ts`): a token let go where its
+   * level has no floor (an opening) falls to the first level below that has, in the same undo step. Afterwards, as Atlas does: where the
+   * token dragged was the only one selected, the board follows it to its level and keeps it selected; otherwise the GM is told which
+   * tokens left the level shown, and for where.
+   */
+  private dropTokens(moves: ReadonlyArray<{ id: string; x: number; y: number }>): void {
+    const path = this.path;
+    const map = this.map;
+    const board = this.board;
+    if (!path || !map) return;
+    const selected = [...((tabViewOf(this.app, path)?.view.atlasStore.getState() as { selectedIds?: string[] } | undefined)?.selectedIds ?? [])];
+    const art = (level: string, point: { x: number; y: number }): boolean | null => board?.floorGround(level, point.x, point.y) ?? null;
+    this.services.writer.drop(path, moves, art).then((moved) => {
+      if (moved.length === 0 || this.closed || path !== this.path) return;
+      const [first] = moved;
+      if (moved.length === 1 && moves.length === 1 && selected.length === 1 && selected[0] === first!.id) {
+        void this.switchLevel(first!.to).then(() => {
+          const store = tabViewOf(this.app, path)?.view.atlasStore.getState() as { setSelection?: (ids: string[]) => void } | undefined;
+          store?.setSelection?.([first!.id]);
+        });
+        return;
+      }
+      const byLevel = new Map<string, { fell: number; took: number }>();
+      for (const { to, stairs } of moved) {
+        if (to === map.level) continue;
+        const counts = byLevel.get(to) ?? { fell: 0, took: 0 };
+        counts[stairs ? 'took' : 'fell']++;
+        byLevel.set(to, counts);
+      }
+      for (const [level, { fell, took }] of byLevel) {
+        const name = levelName(map.levels, level);
+        if (took > 0) new Notice(`Tabletop: ${took === 1 ? 'a token' : `${took} tokens`} took the stairs to ${name}.`);
+        if (fell > 0) new Notice(`Tabletop: ${fell === 1 ? 'a token' : `${fell} tokens`} fell through an opening to ${name}.`);
+      }
+    }).catch((error: unknown) => this.unsaved('move', error));
   }
 
   private stackRead = 0;
@@ -1709,9 +1755,12 @@ export class BoardView extends ItemView {
       setGround: (settings) => boardData.setGround(mapPath(), settings),
       rules: () => this.rules,
       moveToken: (id, x, y) => {
+        // A scene with levels: Atlas's own drop, where a token let go over an opening falls (`dropTokens`).
+        if ((this.map?.levels.length ?? 0) > 1) { this.dropTokens([{ id, x, y }]); return; }
         writer.move(mapPath(), id, x, y).catch((error: unknown) => this.unsaved('move', error));
       },
       moveTokens: (moves) => {
+        if ((this.map?.levels.length ?? 0) > 1) { this.dropTokens(moves); return; }
         writer.moveMany(mapPath(), moves).catch((error: unknown) => this.unsaved('move', error));
       },
       claimSpell: (id) => {
