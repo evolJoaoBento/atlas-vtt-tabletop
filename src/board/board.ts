@@ -48,7 +48,7 @@ import type { BoardDrawSelection } from './drawSelection';
 import { facesUp, type BoardDrawTool, type DrawHit, type DrawToolBoard, type ScreenInk } from './drawTool';
 import type { BoardWallTool, WallToolBoard } from './wallTool';
 import { markColor, resampled, thinnedTo, type Project, type WallMarks } from './wallPick';
-import { rockShapes } from './wallRock';
+import { refineTriangles, rockShapes } from './wallRock';
 import { arrowOf, kindPieces } from './wallKindMarks';
 import type { RingMarks } from './wallRings';
 import type { Point3, WallFrame } from './drawSurface';
@@ -616,6 +616,8 @@ const CASTER_STEP_SQUARES = 3;
 const LIT_THRESHOLD = 0.25;
 /** A wall is never lower than this many squares, whatever the fog's height. */
 const MIN_WALL_SQUARES = 0.25;
+/** The most triangles the Rooms mode's rock is cut into to follow uneven ground. */
+const ROCK_TRIANGLES = 40000;
 /** How long the rings of a light bloom out of it, or fade back (Atlas's `PANEL_ENTER_MS`). */
 const RING_REVEAL_MS = 220;
 /** The plain looks of a wall (grey stone) and a door (dark wood) before a material is painted on. */
@@ -5942,7 +5944,10 @@ export class Board {
       const holes = shape.holes.map((hole) => hole.map((p) => new THREE.Vector2(p.x, p.y)));
       const faces = THREE.ShapeUtils.triangulateShape(contour, holes);
       const points = [...contour, ...holes.flat()];
-      for (const face of faces) for (const index of face) { const p = points[index]!; positions.push(p.x, (ground?.(p.x, p.y) ?? 0) + 0.3, p.y); }
+      // On uneven ground the big triangles are cut, so the rock lies on the ground between its corners too.
+      const flat = faces.flatMap((face) => face.flatMap((index) => [points[index]!.x, points[index]!.y]));
+      const cut = ground ? refineTriangles(flat, (this.map?.grid.size ?? 70) * 2, ROCK_TRIANGLES) : flat;
+      for (let i = 0; i + 1 < cut.length; i += 2) positions.push(cut[i]!, (ground?.(cut[i]!, cut[i + 1]!) ?? 0) + 0.3, cut[i + 1]!);
     }
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
