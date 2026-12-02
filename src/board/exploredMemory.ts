@@ -298,6 +298,9 @@ export class BoardExplored {
   /** The store changed: the count of edits (undo and redo move it), or the saved mask. */
   private follow(state: ExploredState, previous: ExploredState): void {
     if (state.exploredEdits !== previous.exploredEdits) this.travel(state.exploredEdits ?? 0);
+    // Most writes of the store (a token dragged, a drawing) change none of what the memory reads: they cost it nothing.
+    if (state.lighting === previous.lighting && state.mapPath === previous.mapPath && state.mapLoaded === previous.mapLoaded && state.isMapLoading === previous.isMapLoading
+      && state.exploredMask === previous.exploredMask && state.exploredMasks === previous.exploredMasks && state.levels === previous.levels && state.viewedLevel === previous.viewedLevel) return;
     this.read(state);
   }
 

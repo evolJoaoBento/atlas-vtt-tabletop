@@ -11763,6 +11763,105 @@ feature('wall tool explored memory', async ({ page, shot }) => {
   await tool(() => window.boardTest.board.setWallTool(false));
 });
 
+// ── What the explored memory costs a frame: nothing without it, one flat sheet with it (tool on or off) ──────────────────────
+feature('explored memory cost', async ({ page }) => {
+  const tool = (call, arg) => page.evaluate(call, arg);
+  const hero = await tool(() => { const { board } = window.boardTest; const at = board.tokens.get('hero').at; return { x: at.x, y: at.y }; });
+  /** Frames drawn one after another, counting the draw calls and triangles of all of them (the renderer's own counters), and their mean time. */
+  const frames = (n) => tool(async (n) => {
+    const { board } = window.boardTest;
+    const info = board.renderer.info;
+    info.autoReset = false;
+    const raf = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
+    for (let i = 0; i < 3; i++) { board.wake(true); await raf(); }
+    info.reset();
+    const textures = info.memory.textures;
+    const t0 = performance.now();
+    for (let i = 0; i < n; i++) { board.wake(true); await raf(); }
+    const ms = (performance.now() - t0) / n;
+    // The draw calls and triangles of one frame, counted by the renderer over exactly one drawing of the board (every frame draws the same).
+    info.reset();
+    board.drawMain();
+    const out = { calls: info.render.calls, triangles: info.render.triangles, ms, textures: info.memory.textures - textures };
+    info.autoReset = true;
+    return out;
+  }, n);
+  await tool(([hx, hy]) => {
+    const { board, modes, gmViewSwitch, pinStore, wallTool } = window.boardTest;
+    modes.on = true; modes.mode = 'edit'; board.setWallTool(false); wallTool.setMode('rooms');
+    pinStore.setState({ lighting: { enabled: true, ambient: 0.9 }, exploredMask: null, exploredEdits: 0 });
+    board.map.lighting = { ...board.map.lighting, enabled: true, ambient: 0.9 };
+    board.toolbar.actions.setAmbient(0.9, true);
+    board.camera.goal.yaw = 0; board.camera.goal.pitch = 1.25; board.camera.goal.target.x = hx; board.camera.goal.target.z = hy; board.camera.goal.distance = 900; board.camera.snap();
+    gmViewSwitch.on = false; board.gmViewChanged();
+    // Players are shown cells of 25 px, a circle round the hero seen now.
+    const cell = 25, W = board.size.width, H = board.size.height;
+    const cols = Math.ceil(W / cell), rows = Math.ceil(H / cell);
+    const grid = (shows) => { const shown = new Uint8Array(cols * rows); for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) shown[r * cols + c] = shows((c + 0.5) * cell, (r + 0.5) * cell) ? 1 : 0; return { cellSize: cell, cols, rows, shown }; };
+    window.__sight = (withMemory) => {
+      const live = (x, y) => Math.hypot(x - hx, y - hy) < 130;
+      const explored = (x, y) => Math.abs(x - hx) < 260 && Math.abs(y - hy) < 260;
+      const cells = grid((x, y) => live(x, y) || (withMemory && explored(x, y)));
+      const seenAt = (x, y) => { const c = Math.floor(x / cell), r = Math.floor(y / cell); return x >= 0 && y >= 0 && c < cols && r < rows && cells.shown[r * cols + c] === 1; };
+      board.setAtlasSight({ kind: 'ready', seen: new Set(['hero']), cells, live: withMemory ? grid(live) : null, seenAt }, null);
+    };
+    window.__sight(true);
+    board.refreshToolbar();
+  }, [hero.x, hero.y]);
+  await wait(800);
+
+  // Lit, players' picture, nothing explored: the baseline. The sheet is not made.
+  const base = await frames(20);
+  const made0 = await tool(() => window.boardTest.board.explored.made);
+  check('explored memory cost: with nothing explored no sheet is made', made0 === false, JSON.stringify(made0));
+
+  // Unlit scene: still nothing.
+  await tool(() => { const { board, pinStore } = window.boardTest; pinStore.setState({ lighting: { enabled: false, ambient: 0.9 } }); board.setAtlasSight({ kind: 'unlit' }, null); });
+  await wait(300);
+  const unlit = await tool(() => ({ held: !!window.boardTest.explored.snapshot, made: window.boardTest.board.explored.made }));
+  check('explored memory cost: a scene with no lighting holds no memory and makes no sheet', !unlit.held && !unlit.made, JSON.stringify(unlit));
+  await tool(() => { const { pinStore } = window.boardTest; pinStore.setState({ lighting: { enabled: true, ambient: 0.9 } }); window.__sight(true); });
+  await wait(500);
+
+  // Memory held, the players' picture: one sheet.
+  await tool(async ([hx, hy]) => {
+    const { board, pinStore } = window.boardTest;
+    const size = board.mapSize;
+    const canvas = document.createElement('canvas'); canvas.width = Math.ceil(size.width / 2); canvas.height = Math.ceil(size.height / 2);
+    const g = canvas.getContext('2d'); g.fillStyle = '#fff'; g.fillRect((hx - 260) / 2, (hy - 260) / 2, 260, 260);
+    window.__mask = canvas.toDataURL('image/png');
+    pinStore.setState({ exploredMask: window.__mask });
+  }, [hero.x, hero.y]);
+  await page.waitForFunction(() => window.boardTest.explored.snapshot !== null, null, { timeout: 5000 }).catch(() => undefined);
+  await wait(800);
+  const withMemory = await frames(20);
+  // The GM's own picture, the tool put away: first without memory, then with it: not drawn at all.
+  await tool(() => { const { board, gmViewSwitch, pinStore } = window.boardTest; gmViewSwitch.on = true; board.gmViewChanged(); board.setAtlasSight({ kind: 'unlit' }, null); pinStore.setState({ exploredMask: null }); });
+  await wait(500);
+  const gmBase = await frames(20);
+  await tool(() => window.boardTest.pinStore.setState({ exploredMask: window.__mask }));
+  await page.waitForFunction(() => window.boardTest.explored.snapshot !== null, null, { timeout: 5000 }).catch(() => undefined);
+  await wait(500);
+  const gmOff = await frames(20);
+  // The Wall tool in hand in another mode (its own marks are drawn), then in the Explored memory mode: the tint, one sheet more.
+  await tool(() => { const { board } = window.boardTest; board.setWallTool(true); });
+  await wait(600);
+  const gmRooms = await frames(20);
+  await tool(() => { const { wallTool } = window.boardTest; wallTool.setMode('explored-memory'); });
+  await wait(600);
+  const gmOn = await frames(20);
+  const lit = await tool(() => window.boardTest.board.explored.object3d.visible);
+  await tool(() => { const { board, wallTool } = window.boardTest; wallTool.setMode('rooms'); board.setWallTool(false); });
+  const round = (v) => Math.round(v * 10) / 10;
+  const report = { base, withMemory, gmBase, gmOff, gmRooms, gmOn };
+  check('explored memory cost: memory held, the GM\'s picture with the tool away draws nothing of it (the same draw calls and triangles as without memory)', gmOff.calls === gmBase.calls && gmOff.triangles === gmBase.triangles, JSON.stringify(report));
+  check('explored memory cost: memory held, the players\' picture adds one sheet: one draw call and two triangles a frame', withMemory.calls - base.calls === 1 && withMemory.triangles - base.triangles === 2, JSON.stringify(report));
+  check('explored memory cost: the GM\'s tint with the tool in hand adds one sheet too, and no more', lit && gmOn.calls - gmRooms.calls <= 1 && gmOn.calls - gmBase.calls >= 1 && gmOn.triangles - gmRooms.triangles <= 2, JSON.stringify({ lit, gmBase, gmRooms, gmOn }));
+  check('explored memory cost: frames make no textures or sheets anew (the sheet and its textures are kept between frames)', withMemory.textures === 0 && gmOn.textures === 0, JSON.stringify([withMemory.textures, gmOn.textures]));
+  console.log(`  explored memory cost, mean frame ms in this software-GL page (calls, triangles per frame): no memory ${round(base.ms)} (${round(base.calls)}, ${Math.round(base.triangles)}), players' picture with memory ${round(withMemory.ms)} (${round(withMemory.calls)}, ${Math.round(withMemory.triangles)}), GM tool away, no memory ${round(gmBase.ms)} / with memory ${round(gmOff.ms)} (${round(gmOff.calls)}, ${Math.round(gmOff.triangles)}), GM tool on in Rooms ${round(gmRooms.ms)} (${round(gmRooms.calls)}, ${Math.round(gmRooms.triangles)}), in Explored memory ${round(gmOn.ms)} (${round(gmOn.calls)}, ${Math.round(gmOn.triangles)})`);
+  await tool(() => { const { pinStore, board } = window.boardTest; pinStore.setState({ lighting: { enabled: true, ambient: 0.1 }, exploredMask: null, exploredEdits: 0 }); board.setAtlasSight({ kind: 'unlit' }, null); });
+});
+
 // ── The Wall tool's Lights and Light zones modes (Atlas's place-light, light-zone) ───────────────────────────────────────
 feature('wall tool lights', async ({ page, shot }) => {
   const tool = (call, arg) => page.evaluate(call, arg);
