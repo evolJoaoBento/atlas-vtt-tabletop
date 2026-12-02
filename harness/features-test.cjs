@@ -11680,6 +11680,91 @@ feature('wall tool lights cost', async ({ page }) => {
   await tool(() => { const { pinStore } = window.boardTest; pinStore.setState({ objects: { ...pinStore.getState().objects, lights: {}, lightZones: {} } }); });
 });
 
+// ── Light zones change the board's lighting (Atlas's ambient of a zone over the scene's, later zones over earlier) ──────
+feature('wall tool zones light', async ({ page }) => {
+  const tool = (call, arg) => page.evaluate(call, arg);
+  const square = (id, x, y, r, ambient, extra = {}) => ({ id, kind: 'light-zone', ambient, ...extra, polygon: [{ x: x - r, y: y - r }, { x: x + r, y: y - r }, { x: x + r, y: y + r }, { x: x - r, y: y + r }] });
+  // The page has no Atlas view to follow: the map's zones are set as the view's subscription would (`readMapZones`), then the board is told.
+  const setZones = (list) => tool((list) => { const { board } = window.boardTest; board.map.zones = list; board.zonesChanged(); }, list);
+  const luma = async (map) => {
+    const p = await tool(([x, y]) => window.boardTest.project(x, y, 0), map);
+    const buf = await page.screenshot({ clip: { x: Math.round(p.x) - 2, y: Math.round(p.y) - 2, width: 4, height: 4 } });
+    return tool(async (b64) => { const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode(); const c = document.createElement('canvas'); c.width = 4; c.height = 4; const g = c.getContext('2d'); g.drawImage(img, 0, 0); const d = g.getImageData(0, 0, 4, 4).data; let t = 0; for (let i = 0; i < d.length; i += 4) t += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]; return t / 16; }, buf.toString('base64'));
+  };
+  await tool(() => { const { board, modes } = window.boardTest; modes.on = true; modes.mode = 'edit'; board.setWallTool(false); board.map.lighting = { ...board.map.lighting, enabled: true, ambient: 0.9 }; board.toolbar.actions.setAmbient(0.9, true); board.camera.goal.yaw = 0; board.camera.goal.pitch = 0.9; board.camera.goal.target.x = 560; board.camera.goal.target.z = 560; board.camera.goal.distance = 1100; board.camera.snap(); board.wake(true); });
+  await setZones([]);
+  await wait(900);
+  const inside = [400, 400], outside = [900, 900], overlap = [450, 400];
+  const base = { inside: await luma(inside), outside: await luma(outside), overlap: await luma(overlap) };
+  await setZones([square('a', 400, 400, 120, 0.15)]);
+  await wait(900);
+  const sheets = await tool(() => window.boardTest.board.zoneSheets());
+  const dark = { inside: await luma(inside), outside: await luma(outside) };
+  check('wall tool zones light: a zone darker than the scene lies as one sheet over the ground', sheets === 1, String(sheets));
+  check('wall tool zones light: the ground inside a dark zone is darker, outside it is as it was', dark.inside < base.inside * 0.6 && Math.abs(dark.outside - base.outside) < 3, JSON.stringify({ base, dark }));
+  // A later zone replaces the earlier one where they overlap (here with the scene's own light): no stacking, and the hole shows the scene.
+  await setZones([square('a', 400, 400, 120, 0.15), square('b', 450, 400, 40, 0.9)]);
+  await wait(900);
+  const replaced = { overlap: await luma(overlap), inside: await luma(inside) };
+  check('wall tool zones light: a later zone replaces an earlier one where they overlap', Math.abs(replaced.overlap - base.overlap) < 3 && replaced.inside < base.inside * 0.6, JSON.stringify({ base, replaced }));
+  // Brighter than the scene: lighter.
+  await tool(() => { const { board } = window.boardTest; board.map.lighting = { ...board.map.lighting, ambient: 0.3 }; board.toolbar.actions.setAmbient(0.3, true); });
+  await setZones([]);
+  await wait(900);
+  const dim = await luma(inside);
+  await setZones([square('a', 400, 400, 120, 1)]);
+  await wait(900);
+  const bright = await luma(inside);
+  check('wall tool zones light: a zone brighter than the scene lightens the ground', bright > dim + 8, JSON.stringify({ dim, bright }));
+  // A zone with the scene's own light changes nothing; no zone is shown when the scene has no lighting.
+  await setZones([square('a', 400, 400, 120, 0.3)]);
+  await wait(400);
+  const same = await tool(() => window.boardTest.board.zoneSheets());
+  await tool(() => { const { board } = window.boardTest; board.map.lighting = { ...board.map.lighting, enabled: false }; });
+  await setZones([square('a', 400, 400, 120, 0.05)]);
+  await wait(400);
+  const unlit = await tool(() => window.boardTest.board.zoneSheets());
+  check('wall tool zones light: a zone with the scene\'s light makes no sheet, and a scene without lighting shows none', same === 0 && unlit === 0, JSON.stringify({ same, unlit }));
+  await tool(() => { const { board } = window.boardTest; board.map.lighting = { ...board.map.lighting, enabled: true }; });
+  await setZones([]);
+  await wait(300);
+  check('wall tool zones light: no zone, no sheet', (await tool(() => window.boardTest.board.zoneSheets())) === 0);
+});
+
+feature('wall tool zones light cost', async ({ page }) => {
+  const tool = (call, arg) => page.evaluate(call, arg);
+  const setZones = (n) => tool((n) => {
+    const { board } = window.boardTest; const zones = [];
+    for (let i = 0; i < n; i++) { const x = 80 + (i % 16) * 60, y = 300 + Math.floor(i / 16) * 70; zones.push({ id: `z${i}`, kind: 'light-zone', ambient: 0.1 + (i % 5) * 0.05, polygon: Array.from({ length: 12 }, (_, k) => ({ x: x + Math.cos((k / 12) * 6.283) * 35, y: y + Math.sin((k / 12) * 6.283) * 35 })) }); }
+    board.map.zones = zones; board.zonesChanged();
+  }, n);
+  await tool(() => { const { board, modes } = window.boardTest; modes.on = true; modes.mode = 'edit'; board.setWallTool(false); board.map.lighting = { ...board.map.lighting, enabled: true, ambient: 0.7 }; board.toolbar.actions.setAmbient(0.7, true); board.camera.goal.yaw = 0; board.camera.goal.pitch = 0.9; board.camera.goal.target.x = 560; board.camera.goal.target.z = 560; board.camera.goal.distance = 1100; board.camera.snap(); board.wake(true); });
+  await setZones(0);
+  await wait(1200);
+  const turn = (cpu) => tool((cpu) => new Promise((resolve) => {
+    const { board } = window.boardTest;
+    const draw = board.renderer.render, tilt = board.tilt?.render;
+    if (cpu) { board.renderer.render = () => {}; if (board.tilt) board.tilt.render = () => {}; }
+    const times = []; let last = performance.now(), n = 0;
+    const step = () => { const now = performance.now(); times.push(now - last); last = now; board.camera.goal.yaw += 0.03; board.camera.snap(); board.wake(); if (++n < 160) requestAnimationFrame(step); else { board.renderer.render = draw; if (board.tilt) board.tilt.render = tilt; const t = times.slice(10).sort((a, b) => a - b); resolve({ median: t[Math.floor(t.length / 2)], p90: t[Math.floor(t.length * 0.9)] }); } };
+    requestAnimationFrame(step);
+  }), cpu);
+  await turn(true);
+  const off = await turn(true);
+  const offFull = await turn(false);
+  const t0 = Date.now();
+  await setZones(64);
+  await wait(600);
+  const sheets = await tool(() => window.boardTest.board.zoneSheets());
+  await turn(true);
+  const on = await turn(true);
+  const onFull = await turn(false);
+  await setZones(0);
+  check('wall tool zones light cost: 64 zones lie over the ground as sheets', sheets >= 60, String(sheets));
+  check('wall tool zones light cost: turning the camera with 64 zones lit costs within 2 ms of none (median, the board own work per frame)', on.median - off.median <= 2, JSON.stringify({ off, on }));
+  console.log('ZONES LIGHT FRAME TIME', JSON.stringify({ off, on, offFull, onFull, built: Date.now() - t0 }));
+});
+
 // ── The Wall tool's Lights mode, the open light's range rings and beam handle (Atlas's LightRangeRings) ──────────────────
 feature('wall tool lights rings', async ({ page, shot }) => {
   const tool = (call, arg) => page.evaluate(call, arg);

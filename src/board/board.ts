@@ -131,6 +131,7 @@ import { widgetTakes } from './widgetKeys';
 import { WallSet } from './wallPieces';
 import { LightRig } from './lightRig';
 import { DarknessLayer } from './darkness';
+import { ZoneLight } from './zoneLight';
 import { BoardMarks } from './marks';
 import { AreaVolumes, areaVolumeOf, markShape, type AreaVolume } from './areaVolume';
 import { ringsOf, type WallsLook } from './areaCuts';
@@ -900,6 +901,9 @@ export class Board {
   private wallMarksStat: { walls: number; selected: number; handles: number; zones: number; lights: number; arrows: number; dashes: number; dots: number } | null = null;
   /** The lights changed (the Wall tool, an undo): stood again in the next frame, as the walls are. */
   private lightsDirty = false;
+  private zonesDirty = false;
+  /** Atlas's light zones laid over the ground (`zoneLight.ts`). */
+  private readonly zoneLight = new ZoneLight();
   private wallDot: THREE.Texture | null = null;
   /** The map's walls changed (the Wall tool, an undo): stood again in the next frame, however many changes came before it. */
   private wallsDirty = false;
@@ -1325,12 +1329,14 @@ export class Board {
       setTint: (color, keep) => {
         this.tintShown = keep ? null : color;
         if (keep) this.host.setTint(color);
+        this.applyZones();
         this.paintDaylight();
         this.wake(true);
       },
       resetTint: () => {
         this.tintShown = null;
         this.host.clearTint();
+        this.applyZones();
         this.paintDaylight();
         this.wake(true);
       },
@@ -1341,7 +1347,7 @@ export class Board {
     });
     this.toolbar.setHidden(this.audience === 'player');
     this.tools.eraseAny = this.audience === 'gm';
-    this.scene.add(this.darkness.object3d, this.marks.object3d, this.areas.object3d, this.measureHandles.object3d, this.groupMarks.object3d, this.activeMarks.object3d, this.viewers.object3d, this.tableOutlines);
+    this.scene.add(this.zoneLight.object3d, this.darkness.object3d, this.marks.object3d, this.areas.object3d, this.measureHandles.object3d, this.groupMarks.object3d, this.activeMarks.object3d, this.viewers.object3d, this.tableOutlines);
     this.tableOutlines.name = 'ar-table';
     this.groupBar = new GroupBar(container, { rotate: (delta) => this.rotateGroup(delta), hp: (delta) => this.changeGroupHp(delta), clear: () => this.clearGroup() });
     this.controls = new ResourceControls(container, {
@@ -2968,7 +2974,8 @@ export class Board {
     if (this.wallMarks) { this.host.wallTool?.frame(); this.drawWallMarks(); }
     // The walls changed since the last frame (a chain's corner, a dragged end, an undo): stood again once.
     if (this.wallsDirty) { this.wallsDirty = false; this.updateWalls(); }
-    if (this.lightsDirty) { this.lightsDirty = false; this.applyLighting(); }
+    if (this.lightsDirty) { this.lightsDirty = false; this.zonesDirty = false; this.applyLighting(); }
+    else if (this.zonesDirty) { this.zonesDirty = false; this.applyZones(); }
     this.spellTick();
     const viewHeight = this.renderer.domElement.clientHeight || 1;
     const context: PoseContext = {
@@ -3841,6 +3848,7 @@ export class Board {
     if (!map) return;
     const ambient = this.ambientShown ?? this.host.ambient();
     const lighting = lightingFor(this.quality.painted, this.quality.sky);
+    this.applyZones(ambient);
     this.paintDaylight();
     this.hemisphere.intensity = lighting.sky * ambient;
     this.sun.intensity = lighting.sun * ambient;
@@ -3861,6 +3869,26 @@ export class Board {
     this.castersAt = { x: target.x, z: target.z };
     if (this.rig.castShadows(this.quality.lightShadows, this.castersAt)) this.shadowsDirty = true;
     this.wake(true);
+  }
+
+  /** Atlas's light zones of the level, laid over the ground while the scene is lit (Atlas draws none in a scene whose lighting is off). */
+  private applyZones(ambient = this.ambientShown ?? this.host.ambient()): void {
+    const map = this.map;
+    if (!map) return;
+    const lit = map.lighting.enabled && !!map.zones?.length;
+    this.zoneLight.update(lit ? map.zones! : [], { ambient, ambientColor: this.tintShown ?? this.host.tint() });
+  }
+
+  /** The map's light zones were read again (the Wall tool, Atlas, an undo): laid in the next frame, all the changes before it as one. */
+  zonesChanged(): void {
+    if (!this.map) return;
+    this.zonesDirty = true;
+    this.wake(true);
+  }
+
+  /** How many sheets of zone light lie over the ground (for the harness). */
+  zoneSheets(): number {
+    return this.zoneLight.sheets;
   }
 
   /** The door under a point of the screen. */

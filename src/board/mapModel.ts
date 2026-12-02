@@ -4,6 +4,8 @@
  * defaulted the way Atlas defaults it, so a field Atlas left out (an older map, a token never edited) reads as Atlas
  * would draw it. Pure, so it is tested without Obsidian.
  */
+import { lightZoneList } from '../atlasPort/app/lighting/lightZones';
+import type { LightZone } from '../atlasPort/app/types/lightingTypes';
 import { readLevelAlignment, readMapStretch, type MapStretch } from './mapStretch';
 import { readFog, type FogOperation } from './fog';
 import { readInitiative, type InitiativeState, type SideId } from './initiative';
@@ -226,6 +228,8 @@ export interface BoardMap {
   /** Atlas's walls and doors, its lights (placed, and carried by tokens) and the scene's own light (`walls.ts`). */
   walls: BoardWall[];
   lights: BoardLight[];
+  /** Atlas's light zones on the level shown (`lightZoneList`): each with its own ambient light, later over earlier. Unset where the map has none (Connect's). */
+  zones?: LightZone[];
   lighting: SceneLighting;
   /** Atlas's grid object as stored, for the measuring fields read when the map has no collection rules. */
   rawGrid: unknown;
@@ -479,6 +483,12 @@ export function readMapLights(objects: { lights?: unknown; tokens?: unknown } | 
   return readLights(here(objects?.lights), here(objects?.tokens));
 }
 
+/** The light zones of the level shown, read again at once where Atlas's zones change (the Wall tool's Light zones mode, an undo). */
+export function readMapZones(objects: { lightZones?: unknown } | undefined, level: string | null, levels: readonly BoardLevel[]): LightZone[] {
+  const zones = onLevelRecord(objects?.lightZones, level, levels);
+  return zones && typeof zones === 'object' ? lightZoneList(zones as never) : [];
+}
+
 /**
  * A map as Atlas holds it: the `state` of a map file, or the state of the store of the Atlas view that has the map
  * loaded (the same shape, with tokens' resources in their in-memory form and the levels' alignments apart).
@@ -516,6 +526,7 @@ export function readMapState(path: string, given: unknown, viewedLevel?: string 
     // outside is rock). Once the walls hold 0.15's room walls the rooms are those walls, and no outline is added.
     walls: readMapWalls(objects, level, levels),
     lights: readMapLights(objects, level, levels),
+    zones: readMapZones(objects, level, levels),
     lighting: readSceneLighting(state.lighting),
     rawGrid: state.grid ?? null,
     ...readMapMeasures(objects.measures, level, levels),
