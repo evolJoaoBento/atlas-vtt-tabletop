@@ -5907,6 +5907,8 @@ export class Board {
     const map = this.map;
     const surface = this.surface;
     if (!map || !surface || this.disposed) return;
+    // A map with no level surfaces, and nothing cut or hidden from before: nothing to do, not even a redraw.
+    if (!map.levelSurfaces && this.openingsRead === null && this.openingCuts.size === 0 && this.closedLayers.size === 0) { this.openingsFrom = null; return; }
     const mapLevels = map.levels ?? [];
     const levels = JSON.stringify(mapLevels.map((level) => [level.id, level.sees ?? null]));
     const from = this.openingsFrom;
