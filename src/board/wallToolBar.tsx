@@ -1,10 +1,9 @@
 /**
  * Atlas's Wall tool bars on the 3D board, above the board's toolbar while the tool is in hand, as Atlas's map shows its
  * lighting tool's: the modes (Atlas's `LightingToolBar`, copied piece by piece: its choices, its buttons, its switch), the
- * Snap switch at their end, and after them the bar of the mode's tools (point to point or freehand, the lights to place). Atlas's bar
- * has six modes; the board has Rooms, Walls, Lights, Light zones and Openings (Explored memory is
- * brushed on the lighting's own texture: it is not on the board; the rooms' bucket, which pours over the map's art, is left out
- * as Atlas leaves it out while its experimental switch is off). It reads and writes the tool's view of Atlas's store
+ * Snap switch at their end, and after them the bar of the mode's tools (point to point or freehand, the lights to place, Reveal or
+ * Forget with the brush, lasso or rectangle of the explored memory). Atlas's bar has six modes, and so has the board's, in Atlas's order
+ * (the rooms' bucket, which pours over the map's art, is left out as Atlas leaves it out while its experimental switch is off). It reads and writes the tool's view of Atlas's store
  * (`wallTool.ts`). Also mounts Atlas's context menu provider, which Atlas's wall menu opens in, and the popovers of a light and of
  * a light zone (Atlas's own, beside the bulb or the zone's handle).
  */
@@ -21,7 +20,13 @@ import { ContextMenuProvider } from '../atlasPort/app/react/root/ContextMenuCont
 import { useHotkeyLabels } from '../atlasPort/app/keyboard/useMapHotkeys';
 import { MOTION_FAST_MS, easeOut } from '../atlasPort/app/utils/motion';
 import { TooltipProvider } from '../atlasPort/app/packages/components/primitives/tooltip';
-import { DRAW_MODES, LIGHTING_MODES, ROOM_ACTIONS, ROOM_SHAPES, lightChoices } from '../atlasPort/app/packages/components/toolbar/lightingToolChoices';
+import { DRAW_MODES, LIGHTING_MODES, MEMORY_ACTIONS, MEMORY_SHAPES, ROOM_ACTIONS, ROOM_SHAPES, lightChoices } from '../atlasPort/app/packages/components/toolbar/lightingToolChoices';
+import { MoreHorizontal, Eye } from 'lucide-react';
+import { DropdownMenu } from '../atlasPort/app/packages/components/primitives/DropdownMenu';
+import { DropdownMenuItem } from '../atlasPort/app/packages/components/primitives/DropdownMenuItem';
+import { DropdownSliderRow } from '../atlasPort/app/packages/components/primitives/DropdownSliderRow';
+import { ToolButton } from '../atlasPort/app/packages/components/primitives/ToolButton';
+import { memoryReason } from './wallExplored';
 import { chosenLightPreset } from '../atlasPort/app/lighting/lightPresetChoice';
 import { useMapLightPresets } from '../atlasPort/app/react/hooks/useMapLightPresets';
 import { LightPopoverHost } from '../atlasPort/app/pixi/lighting/LightPopover';
@@ -38,15 +43,18 @@ import type { BoardWallTool } from './wallTool';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const useAtlasStore = useBoardStore as <T>(select: (state: any) => T) => T;
 
-/** The modes the board's Wall tool has: Atlas's Rooms, Walls, Lights, Light zones and Openings; Explored memory is not on the board. */
-const MODES = LIGHTING_MODES.filter((choice) => choice.value === 'rooms' || choice.value === 'draw' || choice.value === 'place-light' || choice.value === 'light-zone' || choice.value === 'level-surface');
+/** The modes the board's Wall tool has: all six of Atlas's, in its order. */
+const MODES = LIGHTING_MODES;
 
 /** Why a mode cannot be chosen now, or null: each needs an Atlas that has it (the tool's view says which modes the Atlas has). */
 function useUnavailable(): (mode: string) => string | null {
   const have = useAtlasStore((state) => state.wallModes as Record<string, boolean> | undefined);
   // Openings look down to another level: a scene without levels has none to look down to (Atlas's own reason).
   const levelled = useAtlasStore((state) => hasLevels(state.levels));
-  return (mode) => (have && have[mode] === false ? t('fog.needsNewerAtlas') : mode === 'level-surface' && !levelled ? t('openings.needsLevels') : null);
+  // Explored memory is edited only on a lit scene that remembers, with Atlas's lighting running for this level (the tool's view says why not).
+  const why = useAtlasStore((state) => state.memoryWhy as 'memory' | 'engine' | 'level' | null | undefined);
+  return (mode) => (have && have[mode] === false ? t('fog.needsNewerAtlas') : mode === 'level-surface' && !levelled ? t('openings.needsLevels')
+    : mode === 'explored-memory' && why ? (why === 'memory' ? t('sceneLight.memoryNeeded') : memoryReason(why)) : null);
 }
 
 /** The Lights mode's tools: the lights of the map's collection, each by the icon of its kind, as Atlas's bar offers them. */
@@ -67,6 +75,29 @@ function RoomTools({ locked }: { locked: string | null }): React.ReactElement {
       <ChoiceButtons key="shape" kind="choice" locked={locked} choices={ROOM_SHAPES.filter((choice) => choice.value !== 'bucket')} value={roomTool.shape}
         onChange={(shape) => setRoomTool({ shape })} unavailable={() => (roomTool.action === 'door' ? t('rooms.doorHint') : null)} />
       <RoomMoreMenu key="more" locked={locked} bucketOn={false} />
+    </>
+  );
+}
+
+/** The Explored memory mode's tools: Reveal or Forget, the shape of the stroke, and the menu (the brush's size, Reveal all). */
+function MemoryTools({ locked }: { locked: string | null }): React.ReactElement {
+  const brush = useAtlasStore((state) => state.exploredBrush);
+  const setBrush = useAtlasStore((state) => state.setExploredBrush);
+  const [open, setOpen] = React.useState(false);
+  const editable = useAtlasStore((state) => state.memoryWhy === null);
+  const revealAll = useAtlasStore((state) => state.revealAllExplored as (() => void) | undefined);
+  return (
+    <>
+      <ChoiceButtons key="action" kind="choice" locked={locked} choices={MEMORY_ACTIONS} value={brush.mode} onChange={(mode) => setBrush({ mode })} />
+      <ChoiceButtons key="shape" kind="choice" locked={locked} choices={MEMORY_SHAPES} value={brush.shape} onChange={(shape) => setBrush({ shape })} />
+      <DropdownMenu isOpen={open} onToggle={() => setOpen((before) => !before)} label={t('fog.more')} position="top" align="right"
+        triggerButton={<ToolButton icon={MoreHorizontal} label={t('fog.more')} isActive={false} menuExpanded={open} onClick={() => undefined} />}>
+        <div className="atlas-dropdown-section">
+          <DropdownSliderRow label={t('sceneLight.memory.brushSize')} value={brush.brushSize} min={10} max={200} disabled={locked !== null || brush.shape !== 'brush'}
+            onChange={(brushSize) => setBrush({ brushSize })} />
+          <DropdownMenuItem icon={Eye} label={t('sceneLight.revealAll')} disabled={locked !== null || !editable || !revealAll} onClick={() => { revealAll?.(); setOpen(false); }} />
+        </div>
+      </DropdownMenu>
     </>
   );
 }
@@ -117,7 +148,9 @@ function WallBars(): React.ReactElement {
             ? <RoomTools locked={locked} />
             : mode === 'place-light'
               ? <LightTools locked={locked} />
-              : <ChoiceButtons key="draw" kind="choice" locked={locked} choices={DRAW_MODES} value={drawMode} onChange={(value) => setLightingTool({ drawMode: value })} />}
+              : mode === 'explored-memory'
+                ? <MemoryTools locked={locked} />
+                : <ChoiceButtons key="draw" kind="choice" locked={locked} choices={DRAW_MODES} value={drawMode} onChange={(value) => setLightingTool({ drawMode: value })} />}
         </motion.div>
         )}
       </AnimatePresence>

@@ -44,6 +44,10 @@ export const ATLAS_TEXT_KEYS = [
   // Openings mode: why it is not offered without levels, and the notice when a level holds as many as it may.
   'openings.needsLevels',
   'openings.full',
+  // Explored memory mode: why it is not offered, its menu's brush size and Reveal all.
+  'sceneLight.memoryNeeded',
+  'sceneLight.memory.brushSize',
+  'sceneLight.revealAll',
 ] as const;
 
 /** The fog tool's texts are Atlas 0.18's, the synced snapshot lacks them: `atlasTextFog.ts` has them (generated from 0.18). */

@@ -46,6 +46,8 @@ import { OPENING_SPEC } from './wallOpenings';
 import { BoardRings } from './wallRings';
 import { wallSpaces } from '../atlasPort/app/lighting/wallSpaces';
 import { BoardRooms } from './wallRooms';
+import { BoardMemoryBrush } from './wallExplored';
+import type { BoardExplored } from './exploredMemory';
 import type { Point3 } from './drawSurface';
 
 export type { WallMark, WallMarks } from './wallPick';
@@ -91,6 +93,8 @@ export interface WallToolDeps {
   board(): WallToolBoard | null;
   /** The level the board shows (null: the scene has none). */
   level(): string | null;
+  /** What players have explored of the board's map, which the Explored memory mode edits (`exploredMemory.ts`); absent where the board holds none. */
+  explored?(): BoardExplored | null;
   /** Game units a grid square spans on this map (the light rings' scale); 5 when not given. */
   unitDistance?(): number;
   /** The tool was put down or taken up from within: the board follows. */
@@ -163,8 +167,8 @@ const ROCK_REST_MS = 120;
 
 interface SegmentEvent { p1: Point; p2: Point; type: string; chainId: string }
 
-/** The modes of the tool the board has: Atlas's Rooms, Walls, Lights, Light zones and Openings (Explored memory is not on the board). */
-export type WallMode = 'rooms' | 'draw' | 'place-light' | 'light-zone' | 'level-surface';
+/** The modes of the tool the board has: Atlas's Rooms, Walls, Lights, Light zones, Openings and Explored memory. */
+export type WallMode = 'rooms' | 'draw' | 'place-light' | 'light-zone' | 'level-surface' | 'explored-memory';
 
 export class BoardWallTool {
   private readonly listeners = new Set<Listener>();
@@ -189,6 +193,7 @@ export class BoardWallTool {
   /** The lights selected, a new list each time the selection changes. */
   private selectedLights: readonly string[] = [];
   private readonly rooms: BoardRooms;
+  private readonly memory: BoardMemoryBrush;
   private readonly events = new EventEmitter();
   private readonly tool = new WallTool(this.events);
   private readonly drawing: WallDrawingSession;
@@ -256,10 +261,14 @@ export class BoardWallTool {
         setLightingTool: (changes: Record<string, unknown>) => {
           const { mode, ...rest } = changes;
           if (Object.keys(rest).length > 0) base.setLightingTool?.(rest);
-          if (mode === 'rooms' || mode === 'draw' || mode === 'place-light' || mode === 'light-zone' || mode === 'level-surface') this.setMode(mode);
+          if (mode === 'rooms' || mode === 'draw' || mode === 'place-light' || mode === 'light-zone' || mode === 'level-surface' || mode === 'explored-memory') this.setMode(mode);
         },
         // Which of the tool's modes the running Atlas has, for the bars.
-        wallModes: { rooms: this.modeAvailable('rooms', base), draw: true, 'place-light': this.modeAvailable('place-light', base), 'light-zone': this.modeAvailable('light-zone', base), 'level-surface': this.modeAvailable('level-surface', base) },
+        wallModes: { rooms: this.modeAvailable('rooms', base), draw: true, 'place-light': this.modeAvailable('place-light', base), 'light-zone': this.modeAvailable('light-zone', base), 'level-surface': this.modeAvailable('level-surface', base), 'explored-memory': this.modeAvailable('explored-memory', base) },
+        // Why the Explored memory mode cannot take a stroke now (the scene remembers nothing, no lighting engine, another level in Atlas's view), or null.
+        memoryWhy: ((): string | null => { const explored = this.deps.explored?.(); return explored ? explored.why() : 'memory'; })(),
+        // The menu's Reveal all: the whole map explored, one edit like any other.
+        revealAllExplored: () => { this.deps.explored?.()?.edit({ mode: 'reveal', area: 'everything' }); },
         // The popovers of a light and of a zone are the board's own: Atlas's map keeps its own open or shut.
         lightPopover: this.popover.light,
         lightZonePopover: this.popover.zone,
@@ -307,6 +316,7 @@ export class BoardWallTool {
       changed: () => this.pushMarks(),
     });
     this.rooms = new BoardRooms({ state: () => this.view.getState(), zoom: () => this.stand.zoom, changed: () => this.pushMarks() });
+    this.memory = new BoardMemoryBrush({ state: () => this.view.getState(), explored: () => this.deps.explored?.() ?? null, notice: (text) => this.deps.board()?.notice(text), changed: () => this.pushMarks() });
     this.drawing = new WallDrawingSession(this.view as never);
     this.walls = new WallInteraction(this.view as never, this.stand as never, (ids: string[]) => { this.selectedLights = ids; this.pushMarks(); });
     this.lights = new BoardLights({
@@ -374,6 +384,7 @@ export class BoardWallTool {
       this.tool.finishChain();
       this.stand.preview.clearStroke();
       this.rooms.stop();
+      this.memory.stop();
     }
     this.refresh();
   }
@@ -427,6 +438,7 @@ export class BoardWallTool {
       this.stopWatching = this.deps.store()?.subscribe((state, previous) => {
         if (state.lightingTool !== previous.lightingTool) { this.syncMode(); this.deps.changed(); }
         if (state.roomTool !== previous.roomTool || state.roomSizes !== previous.roomSizes) this.rooms.choicesChanged();
+        if (state.exploredBrush !== previous.exploredBrush) this.memory.choicesChanged();
         if (this.popover.light !== null || this.popover.zone !== null || this.popover.opening !== null) this.checkPopovers();
         this.pushMarks();
       }) ?? null;
@@ -442,6 +454,8 @@ export class BoardWallTool {
 
   /** The mode in the bars: Rooms where Atlas's store has its rooms mode, else Walls. */
   private boardMode(real: AtlasWallState): WallMode {
+    // The Explored memory mode is left for the tool's first (Rooms) while the scene cannot be edited, as Atlas's bar does.
+    if (this.chosen === 'explored-memory' && this.deps.explored?.()?.why() === 'memory') return this.modeAvailable('rooms', real) ? 'rooms' : 'draw';
     return this.modeAvailable(this.chosen, real) ? this.chosen : 'draw';
   }
 
@@ -451,6 +465,8 @@ export class BoardWallTool {
     if (mode === 'place-light') return typeof real?.openLightPopover === 'function' && typeof real?.patchObject === 'function' && typeof real?.removeObjects === 'function';
     if (mode === 'light-zone') return typeof real?.openLightZonePopover === 'function' && typeof real?.patchObject === 'function' && typeof real?.removeObjects === 'function';
     if (mode === 'level-surface') return typeof real?.openLevelSurfacePopover === 'function' && typeof real?.patchObject === 'function' && typeof real?.removeObjects === 'function';
+    // Explored memory: its choices in the store (Atlas 0.18), and the board holding the memory to edit.
+    if (mode === 'explored-memory') return !!real?.exploredBrush && typeof real.setExploredBrush === 'function' && !!this.deps.explored?.();
     return true;
   }
 
@@ -478,6 +494,7 @@ export class BoardWallTool {
     this.stand.preview.clear();
     this.stand.preview.clearStroke();
     this.rooms.stop();
+    this.memory.stop();
     this.lights.cancel();
     this.rings.cancel();
     this.rings.setHovered(null);
@@ -491,7 +508,7 @@ export class BoardWallTool {
 
   /** A chain, a stroke, a joint or a door is under way: a press, the keys and the pointer are the tool's. */
   get underWay(): boolean {
-    return this.tool.isCurrentlyDrawing() || this.walls.isDragging() || this.doors.active || this.rooms.busy || this.lights.held || this.rings.held || (this.zones?.busy ?? false) || (this.openings?.busy ?? false);
+    return this.tool.isCurrentlyDrawing() || this.walls.isDragging() || this.doors.active || this.rooms.busy || this.memory.busy || this.lights.held || this.rings.held || (this.zones?.busy ?? false) || (this.openings?.busy ?? false);
   }
 
   /** Atlas's wall selection holds walls. */
@@ -511,6 +528,11 @@ export class BoardWallTool {
     if (this.mode() === 'rooms') {
       this.pressed = true;
       this.rooms.pointerDown(point, { alt: keys.alt, shift: keys.shift });
+      return true;
+    }
+    // Explored memory: the brush takes every press, across lights and walls alike.
+    if (this.mode() === 'explored-memory') {
+      this.pressed = this.memory.pointerDown(point);
       return true;
     }
     // Light zones: the editor takes every press, across lights and walls alike.
@@ -597,6 +619,7 @@ export class BoardWallTool {
     const point = this.aim(clientX, clientY);
     if (!point) return;
     if (this.mode() === 'rooms') { this.rooms.pointerMove(point, { alt: keys.alt, shift: keys.shift }); return; }
+    if (this.mode() === 'explored-memory') { this.memory.pointerMove(point); return; }
     if (this.mode() === 'light-zone') { this.zones?.move(point, keys.alt); return; }
     if (this.mode() === 'level-surface') { this.openings?.move(point, keys.alt); return; }
     if (this.rings.held) { this.rings.move(point, this.placesFreely(keys.alt)); return; }
@@ -622,6 +645,7 @@ export class BoardWallTool {
     this.pressBeganChain = false;
     this.pressed = false;
     if (this.mode() === 'rooms') { this.rooms.pointerUp(); return; }
+    if (this.mode() === 'explored-memory') { this.memory.pointerUp(); return; }
     if (this.mode() === 'light-zone') { this.zones?.up(); return; }
     if (this.mode() === 'level-surface') { this.openings?.up(); return; }
     if (this.rings.held) { this.rings.up(); return; }
@@ -641,6 +665,7 @@ export class BoardWallTool {
    */
   lose(): void {
     this.rooms.abort();
+    this.memory.abort();
     this.lights.cancel();
     this.rings.cancel();
     this.zones?.lose();
@@ -664,6 +689,7 @@ export class BoardWallTool {
   pointerLeft(): void {
     this.tracked = null;
     if (this.on && this.mode() === 'rooms') this.rooms.pointerLeft();
+    if (this.on && this.mode() === 'explored-memory') this.memory.pointerLeft();
     if (this.on) { this.rings.setHovered(null); this.deps.board()?.ringCursor(null); }
   }
 
@@ -674,7 +700,8 @@ export class BoardWallTool {
 
   /** Once a frame: the Rooms mode's ring under a pointer that rests follows the camera moving under it (the view is read only then). */
   frame(): void {
-    if (!this.tracked || this.mode() !== 'rooms' || this.rooms.busy) return;
+    const resting = this.mode() === 'rooms' ? !this.rooms.busy : this.mode() === 'explored-memory' ? !this.memory.busy : false;
+    if (!this.tracked || !resting) return;
     const key = this.deps.board()?.viewKey() ?? '';
     if (key === this.trackedView) return;
     this.trackedView = key;
@@ -692,7 +719,9 @@ export class BoardWallTool {
     const at = this.tracked;
     if (!at) return;
     const point = this.aim(at.x, at.y);
-    if (point) this.rooms.pointerMove(point, { alt: at.keys.alt, shift: at.keys.shift });
+    if (!point) return;
+    if (this.mode() === 'explored-memory') this.memory.pointerMove(point);
+    else this.rooms.pointerMove(point, { alt: at.keys.alt, shift: at.keys.shift });
   }
 
   /** The floor of the rooms, once the walls of the level have rested a moment (finding them takes tens of milliseconds on a large map). */
@@ -714,6 +743,7 @@ export class BoardWallTool {
   doubleClick(): boolean {
     if (this.mode() === null) return false;
     if (this.mode() === 'rooms') { this.rooms.doubleClick(); return true; }
+    if (this.mode() === 'explored-memory') return true;
     if (this.mode() === 'light-zone') { this.zones?.doubleClick(); return true; }
     if (this.mode() === 'level-surface') { this.openings?.doubleClick(); return true; }
     this.tool.finishChain();
@@ -728,6 +758,7 @@ export class BoardWallTool {
   key(event: { key: string }): boolean {
     if (this.mode() === null) return false;
     if (this.mode() === 'rooms') return event.key === 'Enter' ? this.rooms.handleEnter() : event.key === 'Escape' ? this.rooms.handleEscape() : false;
+    if (this.mode() === 'explored-memory') return event.key === 'Escape' ? this.memory.handleEscape() : false;
     if (this.mode() === 'light-zone') {
       const done = event.key === 'Enter' ? this.zones?.enter() : event.key === 'Escape' ? this.zones?.escape() : event.key === 'Delete' || event.key === 'Backspace' ? this.zones?.delete() : false;
       if (done) this.pushMarks();
@@ -793,6 +824,7 @@ export class BoardWallTool {
     this.stand.preview.clear();
     this.stand.preview.clearStroke();
     this.rooms.stop();
+    this.memory.stop();
     this.lights.cancel();
     this.rings.cancel();
     this.zones?.stop();
@@ -830,7 +862,7 @@ export class BoardWallTool {
       cursor: this.stand.cursor,
       stroke: [...this.stand.stroke],
       door: this.stand.door ?? this.rooms.doorPreview(),
-      rooms: this.mode() === 'rooms' ? this.rooms.preview() : null,
+      rooms: this.mode() === 'rooms' ? this.rooms.preview() : this.mode() === 'explored-memory' ? this.memory.preview() : null,
       lights: this.selectedLights,
       rock: this.mode() === 'rooms' ? this.rockOf() : null,
       rings: (this.mode() === 'draw' || this.mode() === 'place-light') && this.popover.light !== null ? this.rings.marks(this.popover.light) : null,

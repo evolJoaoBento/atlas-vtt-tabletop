@@ -2360,6 +2360,7 @@ export class BoardView extends ItemView {
       gmView: () => this.board?.sessionView !== true,
       board: () => this.board,
       level: () => this.map?.level ?? null,
+      explored: () => this.exploredOf(),
       unitDistance: () => this.unitDistance(),
       changed: () => this.board?.refreshToolbar(),
     });

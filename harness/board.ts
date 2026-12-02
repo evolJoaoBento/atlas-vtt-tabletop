@@ -1012,6 +1012,7 @@ async function main(): Promise<void> {
     gmView: () => pinBoard?.sessionView !== true,
     board: () => pinBoard,
     level: () => pinLevel.board,
+    explored: () => explored,
     changed: () => pinBoard?.refreshToolbar(),
   });
   host.wallTool = wallTool;

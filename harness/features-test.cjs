@@ -10920,8 +10920,8 @@ feature('wall tool', async ({ page, shot }) => {
     mapTool: window.boardTest.pinStore.getState().lightingTool.mode,
     draw: window.boardTest.board.drawToolActive,
   }));
-  check('wall tool: its button takes it up, with Atlas\'s bars above the toolbar, opening on Rooms as Atlas\'s tool does: Rooms (chosen) and Walls, Snap, then the rooms\' tools', bars.on && bars.modes.length >= 6
-    && /room/i.test(bars.modes[0][0]) && bars.modes[0][1] === false && bars.modes[0][2] === 'true' && /wall/i.test(bars.modes[1][0]) && bars.modes[1][2] !== 'true' && /light/i.test(bars.modes[2][0]) && /zone/i.test(bars.modes[3][0]) && /opening/i.test(bars.modes[4][0]) && /snap/i.test(bars.modes[5][0])
+  check('wall tool: its button takes it up, with Atlas\'s bars above the toolbar, opening on Rooms as Atlas\'s tool does: Rooms (chosen) and Walls, Snap, then the rooms\' tools', bars.on && bars.modes.length >= 7
+    && /room/i.test(bars.modes[0][0]) && bars.modes[0][1] === false && bars.modes[0][2] === 'true' && /wall/i.test(bars.modes[1][0]) && bars.modes[1][2] !== 'true' && /light/i.test(bars.modes[2][0]) && /zone/i.test(bars.modes[3][0]) && /opening/i.test(bars.modes[4][0]) && /explored/i.test(bars.modes[5][0]) && /snap/i.test(bars.modes[6][0])
     && bars.tools.length >= 7 && /carve/i.test(bars.tools[0][0]) && /fill/i.test(bars.tools[1][0]) && /door/i.test(bars.tools[2][0]) && /rect/i.test(bars.tools[3][0]) && /point/i.test(bars.tools[4][0]) && /lasso/i.test(bars.tools[5][0]) && /brush/i.test(bars.tools[6][0])
     && !bars.tools.some(([name]) => /bucket/i.test(name)), JSON.stringify(bars));
   check('wall tool: taking it up leaves Atlas\'s own tool choice (Rooms) as it was, and puts the Draw tool away', bars.mapTool === 'rooms' && !bars.draw);
@@ -11578,6 +11578,191 @@ feature('explored memory', async ({ page, shot }) => {
   });
 });
 
+// ── The Wall tool's Explored memory mode (Atlas's explored-memory): Reveal and Forget with the brush, the lasso, the rectangle ──
+feature('wall tool explored memory', async ({ page, shot }) => {
+  const tool = (call, arg) => page.evaluate(call, arg);
+  const at = (x, y, h = 0) => tool(([x, y, h]) => window.boardTest.project(x, y, h), [x, y, h]);
+  const key = async (name) => { await page.keyboard.press(name); await wait(300); };
+  const modeButton = (n) => page.locator('.atlas-tabletop-wall-slot .atlas-tool-bar--modes button').nth(n);
+  const toolButton = (n) => page.locator('.atlas-tabletop-wall-slot .atlas-tool-bar--tools button').nth(n);
+  const toolButtons = () => tool(() => [...document.querySelectorAll('.atlas-tabletop-wall-slot .atlas-tool-bar--tools button')].map((b) => [b.querySelector('.sr-only')?.textContent.trim(), b.getAttribute('aria-pressed'), b.disabled || b.getAttribute('aria-disabled') === 'true']));
+  const modes = () => tool(() => [...document.querySelectorAll('.atlas-tabletop-wall-slot .atlas-tool-bar--modes button')].map((b) => [b.querySelector('.sr-only')?.textContent.trim(), b.disabled || b.getAttribute('aria-disabled') === 'true', b.getAttribute('aria-pressed')]));
+  const svg = (selector) => tool((selector) => { const el = document.querySelector('.atlas-tabletop-wall-marks'); return !!el && el.style.display !== 'none' ? el.querySelectorAll(selector).length : 0; }, selector);
+  const choose = (changes) => tool((changes) => window.boardTest.pinStore.getState().setExploredBrush(changes), changes);
+  const edits = () => tool(() => window.boardTest.engine.edits.map((e) => ({ mode: e.mode, type: e.area === 'everything' ? 'everything' : e.area.type, area: e.area })));
+  const count = () => tool(() => window.boardTest.pinStore.getState().exploredEdits);
+  // The coverage the board draws at a place of the map (0 where none is held).
+  const cov = (x, y) => tool(([x, y]) => { const { explored, board } = window.boardTest; const s = explored.snapshot; return s ? s.coverage[Math.floor(y / board.mapSize.height * s.rows) * s.columns + Math.floor(x / board.mapSize.width * s.columns)] : 0; }, [x, y]);
+  const drag = async (points, hold = null) => {
+    const go = async () => {
+      await page.mouse.move(points[0].x, points[0].y);
+      await page.mouse.down();
+      for (const point of points.slice(1)) await page.mouse.move(point.x, point.y, { steps: 6 });
+      await page.mouse.up();
+      await wait(200);
+    };
+    if (hold) { await page.keyboard.down(hold); try { await go(); } finally { await page.keyboard.up(hold); } } else await go();
+  };
+  const luma = async (map) => {
+    const p = await at(...map);
+    const buf = await page.screenshot({ clip: { x: Math.round(p.x) - 2, y: Math.round(p.y) - 2, width: 4, height: 4 } });
+    return tool(async (b64) => { const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode(); const c = document.createElement('canvas'); c.width = 4; c.height = 4; const g = c.getContext('2d'); g.drawImage(img, 0, 0); const d = g.getImageData(0, 0, 4, 4).data; let t = 0; for (let i = 0; i < d.length; i += 4) t += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]; return t / 16; }, buf.toString('base64'));
+  };
+  await tool(() => {
+    const { board, modes, pinStore, gmViewSwitch } = window.boardTest;
+    modes.on = true; modes.mode = 'edit'; board.setWallTool(false); window.boardTest.wallTool.setMode('rooms');
+    pinStore.setState({ lighting: { enabled: true, ambient: 0.9 }, exploredMask: null, exploredEdits: 0, levels: [], viewedLevel: null });
+    pinStore.getState().setExploredBrush({ mode: 'reveal', shape: 'brush', brushSize: 50 });
+    board.map.lighting = { ...board.map.lighting, enabled: true, ambient: 0.9 };
+    board.toolbar.actions.setAmbient(0.9, true);
+    gmViewSwitch.on = true; board.gmViewChanged();
+    board.refreshToolbar(); board.camera.goal.yaw = 0; board.camera.goal.pitch = 0.9; board.camera.goal.target.x = 560; board.camera.goal.target.z = 760; board.camera.goal.distance = 1100; board.camera.snap(); board.wake(true);
+  });
+  await wait(400);
+  await page.locator('.atlas-tabletop-wall-group button').first().click();
+  await wait(500);
+
+  // The modes bar has all six of Atlas's, Explored memory last (its icon and name), then Snap.
+  const bar = await modes();
+  check('wall tool explored: the modes bar has Atlas\'s six modes in its order, Explored memory last, then Snap', bar.length === 7 && /explored/i.test(bar[5][0]) && /snap/i.test(bar[6][0]) && bar[5][1] === false, JSON.stringify(bar));
+  check('wall tool explored: the mode has the footprints icon Atlas gives it', await tool(() => !!document.querySelectorAll('.atlas-tabletop-wall-slot .atlas-tool-bar--modes button')[5]?.querySelector('svg.lucide-footprints')));
+  await modeButton(5).click();
+  await page.waitForFunction(() => { const first = document.querySelector('.atlas-tabletop-wall-slot .atlas-tool-bar--tools button .sr-only'); return !!first && /reveal/i.test(first.textContent); }, null, { timeout: 8000 }).catch(() => undefined);
+  await wait(300);
+  const tools = await toolButtons();
+  check('wall tool explored: its tools are Reveal and Forget, then the brush, the lasso and the rectangle, then the menu; Reveal and the brush are chosen', tools.length >= 6 && /reveal/i.test(tools[0][0]) && tools[0][1] === 'true' && /forget/i.test(tools[1][0]) && tools[1][1] !== 'true' && /brush/i.test(tools[2][0]) && tools[2][1] === 'true' && /lasso/i.test(tools[3][0]) && /rect/i.test(tools[4][0]), JSON.stringify(tools));
+  check('wall tool explored: the mode is the board\'s; Atlas\'s own tool choice is left as it was', await tool(() => window.boardTest.wallTool.mode() === 'explored-memory' && window.boardTest.pinStore.getState().lightingTool.mode === 'rooms'));
+  await shot('explored-tool-bars');
+
+  // A rectangle (chosen by the buttons): the stroke is a preview while it is dragged, and nothing is written until it is let go.
+  await toolButton(4).click();
+  await wait(300);
+  check('wall tool explored: the shape chosen in the bar is Atlas\'s own choice', await tool(() => window.boardTest.pinStore.getState().exploredBrush.shape) === 'rectangle');
+  const a = await at(300, 560), b = await at(440, 660);
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.mouse.move(b.x, b.y, { steps: 8 });
+  const during = { area: await svg('[data-rooms="area"]'), line: await svg('[data-rooms="line"]'), edits: (await edits()).length, count: await count(), under: await tool(() => window.boardTest.wallTool.underWay) };
+  check('wall tool explored: while a rectangle is dragged it shows on the floor and nothing is written, the stroke is under way', during.area === 1 && during.line === 1 && during.edits === 0 && during.count === 0 && during.under, JSON.stringify(during));
+  await page.mouse.up();
+  await wait(150);
+  const revealed = await edits();
+  const savedAt = await tool(() => window.boardTest.engine.saved);
+  check('wall tool explored: let go, it is one Atlas edit of the lighting\'s memory (Reveal, a rectangle round the stroke), one step of the count', revealed.length === 1 && revealed[0].mode === 'reveal' && revealed[0].type === 'rectangle' && Math.abs(revealed[0].area.x - 300) < 4 && Math.abs(revealed[0].area.width - 140) < 6 && (await count()) === 1, JSON.stringify(revealed));
+  check('wall tool explored: the board draws the memory at once, ahead of Atlas\'s save of it', (await cov(370, 610)) === 255 && (await cov(100, 100)) === 0 && savedAt === null, JSON.stringify([await cov(370, 610), savedAt]));
+  await tool(() => window.boardTest.board.wake(true));
+  await wait(500);
+  const tinted = await tool(() => { const { board } = window.boardTest; return { visible: board.explored.object3d.visible, mode: board.explored.material.uniforms.uMode.value }; });
+  check('wall tool explored: the GM sees the memory as Atlas\'s overlay does, a faint tint, while the mode is in hand', tinted.visible && tinted.mode === 1, JSON.stringify(tinted));
+  await wait(500);
+  const inside = await luma([370, 610]), outside = await luma([700, 610]);
+  await shot('explored-tool-revealed');
+  await modeButton(0).click();
+  await wait(700);
+  const off = await tool(() => window.boardTest.board.explored.object3d.visible);
+  const insideOff = await luma([370, 610]);
+  check('wall tool explored: in another mode the GM\'s picture shows no memory, as Atlas\'s GM view shows none', off === false && Math.abs(inside - insideOff) > 3 && insideOff > 0, JSON.stringify({ inside, insideOff, outside }));
+  await modeButton(5).click();
+  await wait(500);
+
+  // Undo and redo: one step each, the picture following at once.
+  await key('Control+z');
+  check('wall tool explored: Ctrl+Z takes the stroke back in one step: the count and the picture', (await count()) === 0 && (await cov(370, 610)) === 0);
+  await key('Control+y');
+  check('wall tool explored: Ctrl+Y brings it back', (await count()) === 1 && (await cov(370, 610)) === 255);
+
+  // Forget with the brush (chosen in the bar): the stroke takes the memory away along its path only.
+  await toolButton(1).click();
+  await toolButton(2).click();
+  await wait(300);
+  await choose({ brushSize: 40 });
+  const ringAt = await at(360, 610);
+  await page.mouse.move(ringAt.x, ringAt.y);
+  await wait(200);
+  const ring = await svg('[data-rooms="ring"]');
+  check('wall tool explored: the brush shows its ring under the pointer, as Atlas\'s does', ring === 1, String(ring));
+  await drag([await at(330, 610), await at(410, 610)]);
+  const forgot = await edits();
+  check('wall tool explored: a Forget with the brush is Atlas\'s edit (forget, a brush stroke of the chosen size)', forgot.length === 2 && forgot[1].mode === 'forget' && forgot[1].type === 'brush' && forgot[1].area.brushRadius === 40 && (await count()) === 2, JSON.stringify(forgot[1]));
+  check('wall tool explored: the memory is taken away along the stroke and stays everywhere else', (await cov(370, 610)) === 0 && (await cov(310, 650)) === 255 && (await cov(430, 570)) === 255, JSON.stringify([await cov(370, 610), await cov(310, 650), await cov(430, 570)]));
+  await key('Control+z');
+  check('wall tool explored: undo of the Forget gives the memory back, one step', (await count()) === 1 && (await cov(370, 610)) === 255);
+
+  // The lasso (Reveal), the brush's size from the menu, and Alt: Atlas takes no key here, so Alt changes nothing.
+  await toolButton(0).click();
+  await toolButton(3).click();
+  await wait(300);
+  const lasso = [await at(500, 560), await at(600, 560), await at(610, 660), await at(540, 700), await at(500, 640), await at(500, 570)];
+  await page.mouse.move(lasso[0].x, lasso[0].y);
+  await page.mouse.down();
+  for (const point of lasso.slice(1, 4)) await page.mouse.move(point.x, point.y, { steps: 6 });
+  const lassoShown = { line: await svg('[data-rooms="line"]'), area: await svg('[data-rooms="area"]') };
+  for (const point of lasso.slice(4)) await page.mouse.move(point.x, point.y, { steps: 6 });
+  await page.keyboard.down('Alt');
+  await page.mouse.up();
+  await page.keyboard.up('Alt');
+  await wait(250);
+  const lassoEdit = (await edits()).at(-1);
+  check('wall tool explored: a lasso shows its path while drawn and reveals the area it outlines on release; Alt does not turn it round (Atlas has no Alt here)', lassoShown.line === 1 && lassoShown.area === 1 && lassoEdit.mode === 'reveal' && lassoEdit.type === 'lasso' && (await cov(550, 620)) === 255, JSON.stringify([lassoShown, lassoEdit?.mode, lassoEdit?.type]));
+
+  // Escape drops a stroke under way: nothing written, nothing drawn.
+  await toolButton(2).click();
+  await wait(200);
+  const before = (await edits()).length;
+  const e1 = await at(300, 720), e2 = await at(420, 740);
+  await page.mouse.move(e1.x, e1.y);
+  await page.mouse.down();
+  await page.mouse.move(e2.x, e2.y, { steps: 8 });
+  const drawn = await svg('[data-rooms="trail"]');
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await wait(250);
+  check('wall tool explored: Escape drops the stroke under way: its trail goes and nothing is written', drawn === 1 && (await edits()).length === before && (await cov(360, 730)) === 0 && await tool(() => window.boardTest.board.wallToolActive), JSON.stringify([drawn, (await edits()).length, before]));
+  // Changing a choice under a stroke drops it too.
+  await page.mouse.move(e1.x, e1.y);
+  await page.mouse.down();
+  await page.mouse.move(e2.x, e2.y, { steps: 5 });
+  await choose({ mode: 'forget' });
+  await page.mouse.up();
+  await wait(250);
+  check('wall tool explored: choosing Forget under a stroke drops it', (await edits()).length === before);
+  await choose({ mode: 'reveal' });
+
+  // The menu: Reveal all marks the whole map as explored, as one edit.
+  await page.locator('.atlas-tabletop-wall-slot .atlas-tool-bar--tools button').last().click();
+  await wait(400);
+  const items = await tool(() => [...document.querySelectorAll('.atlas-dropdown-menu button, [role="menuitem"]')].map((el) => el.textContent.trim()));
+  check('wall tool explored: the bar\'s menu has the brush\'s size and Reveal all', items.some((text) => /mark all areas explored/i.test(text)) && await tool(() => !!document.querySelector('.atlas-dropdown-section [role="slider"], .atlas-dropdown-section input[type="range"]')), JSON.stringify(await tool(() => [...document.querySelectorAll('[role="menuitem"], .atlas-dropdown-item')].filter((el) => /explored/i.test(el.textContent)).map((el) => [el.tagName, el.getAttribute('aria-disabled'), el.disabled, el.className]))));
+  await page.locator('.atlas-dropdown-menu-item', { hasText: /mark all areas explored/i }).first().click();
+  await wait(300);
+  const all = (await edits()).at(-1);
+  const far = await tool(() => { const { mapSize } = window.boardTest.board; return { x: mapSize.width - 10, y: mapSize.height - 10 }; });
+  check('wall tool explored: Reveal all is one edit that explores the whole map', all?.type === 'everything' && all.mode === 'reveal' && (await cov(20, 20)) === 255 && (await cov(far.x, far.y)) === 255, JSON.stringify([all?.type, far]));
+  await key('Control+z');
+  check('wall tool explored: and one undo step', (await cov(far.x, far.y)) === 0 && (await cov(550, 620)) === 255);
+
+  // A scene that no longer remembers: the mode is left for Rooms, and says why in the bar.
+  await tool(() => window.boardTest.pinStore.setState({ lighting: { enabled: false, ambient: 0.9 } }));
+  await wait(600);
+  const unlit = { mode: await tool(() => window.boardTest.wallTool.mode()), buttons: await modes() };
+  check('wall tool explored: lighting off, the tool is back on Rooms and the Explored memory mode is not offered', unlit.mode === 'rooms' && unlit.buttons[5][1] === true, JSON.stringify(unlit));
+  await tool(() => window.boardTest.pinStore.setState({ lighting: { enabled: true, ambient: 0.9 } }));
+  await wait(500);
+  await modeButton(5).click();
+  await wait(500);
+
+  // The level the board shows is not the one Atlas's view shows: Atlas's memory is that view's, so nothing is edited, and the bar says why.
+  await tool(() => { const { pinStore, pinLevel, wallTool } = window.boardTest; pinStore.setState({ levels: [{ id: 'ground', name: 'Ground' }, { id: 'upper', name: 'Upper' }], viewedLevel: 'upper' }); pinLevel.board = 'ground'; wallTool.refresh(); });
+  await wait(500);
+  const levelBar = await modes();
+  const written = (await edits()).length;
+  const l1 = await at(300, 560), l2 = await at(440, 660);
+  await drag([l1, l2]);
+  check('wall tool explored: where Atlas\'s own map shows another level, the mode is not offered and a stroke writes nothing', levelBar[5][1] === true && (await edits()).length === written, JSON.stringify([levelBar[5], written, (await edits()).length]));
+  await tool(() => { const { pinStore, pinLevel, wallTool } = window.boardTest; pinStore.setState({ levels: [], viewedLevel: null }); pinLevel.board = null; wallTool.refresh(); });
+  await tool(() => window.boardTest.board.setWallTool(false));
+});
+
 // ── The Wall tool's Lights and Light zones modes (Atlas's place-light, light-zone) ───────────────────────────────────────
 feature('wall tool lights', async ({ page, shot }) => {
   const tool = (call, arg) => page.evaluate(call, arg);
@@ -11603,11 +11788,11 @@ feature('wall tool lights', async ({ page, shot }) => {
   await reset();
   await wait(500);
 
-  // The modes bar: Rooms, Walls, Lights, Light zones, Openings (only with levels), then Snap; Explored memory is not on the board.
+  // The modes bar: Rooms, Walls, Lights, Light zones, Openings (only with levels), Explored memory, then Snap.
   await page.locator('.atlas-tabletop-wall-group button').first().click();
   await wait(400);
   const modes = await tool(() => [...document.querySelectorAll('.atlas-tabletop-wall-slot .atlas-tool-bar--modes button')].map((b) => [b.querySelector('.sr-only')?.textContent.trim(), b.disabled || b.getAttribute('aria-disabled') === 'true', b.getAttribute('aria-pressed')]));
-  check('wall tool lights: the modes bar has Rooms, Walls, Lights, Light zones and Openings (not on a scene without levels), then Snap', modes.length === 6 && /light/i.test(modes[2][0]) && /zone/i.test(modes[3][0]) && /opening/i.test(modes[4][0]) && /snap/i.test(modes[5][0]) && modes.slice(0, 4).every((m) => m[1] === false) && modes[4][1] === true, JSON.stringify(modes));
+  check('wall tool lights: the modes bar has Rooms, Walls, Lights, Light zones, Openings (not on a scene without levels) and Explored memory, then Snap', modes.length === 7 && /light/i.test(modes[2][0]) && /zone/i.test(modes[3][0]) && /opening/i.test(modes[4][0]) && /explored/i.test(modes[5][0]) && /snap/i.test(modes[6][0]) && modes.slice(0, 4).every((m) => m[1] === false) && modes[4][1] === true && modes[5][1] === false, JSON.stringify(modes));
   await modeButton(2).click();
   await page.waitForFunction(() => { const first = document.querySelector('.atlas-tabletop-wall-slot .atlas-tool-bar--tools button .sr-only'); return !!first && !/carve/i.test(first.textContent); }, null, { timeout: 8000 }).catch(() => undefined);
   const presets = await toolButtons();

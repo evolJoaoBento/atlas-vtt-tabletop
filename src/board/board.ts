@@ -1567,6 +1567,16 @@ export class Board {
     this.explored.update(this.exploredSnap, sight.kind === 'ready' ? sight.live : null, this.size);
   }
 
+  /**
+   * How the memory's sheet shows in this picture: what players remember of the map shows dim where no token sees now, in their picture; the
+   * GM's own shows it as a faint tint only while it is edited. A few reads, so every frame of the GM's own picture asks (the tool is put in
+   * hand or away without any other change of the picture).
+   */
+  private showExplored(viewer: 'gm' | 'player', revealed: boolean): void {
+    const gm = viewer === 'gm';
+    this.explored.show(!gm && !revealed && this.sight !== null ? 'remembered' : gm && this.exploredTool ? 'tint' : 'off', accent(this.container));
+  }
+
   /** The GM's overlay of the memory: the Wall tool is in its Explored memory mode, on the GM's own picture. */
   private get exploredTool(): boolean {
     return this.wallToolOn && this.editing && !this.sessionView && (this.host.wallTool?.mode() as string | null | undefined) === 'explored-memory';
@@ -2523,7 +2533,7 @@ export class Board {
     } else if (this.sightApplied) {
       this.showFor('gm');
       this.sightApplied = false;
-    }
+    } else if (this.audience === 'gm') this.showExplored('gm', false);
     // Looking out of a token's eyes, the scenes above are always there, whole and solid; their own look again after.
     const firstPerson = this.eye !== null;
     for (const [key, view] of this.layerViews) {
@@ -7636,8 +7646,7 @@ export class Board {
     // The unseen squares: the players' view always, or the point of view being previewed on the GM's board.
     this.veilPov.object3d.visible = gm && this.povSight !== null;
     this.veilSight.object3d.visible = !revealed && this.sight !== null && !gm;
-    // What players remember of the map shows dim where no token sees now, in their picture; the GM's own shows it as a faint tint only while it is edited.
-    this.explored.show(!gm && !revealed && this.sight !== null ? 'remembered' : gm && this.exploredTool ? 'tint' : 'off', accent(this.container));
+    this.showExplored(viewer, revealed);
     // The GM's player window shows one scene at a time: what is stacked on it is the GM's. A Connect player's own board
     // shows the scenes stacked with theirs, which Connect sends (their form, never what stands on them).
     // Under sight (a point of view on the GM's board, or a player's board) the scenes stacked above
