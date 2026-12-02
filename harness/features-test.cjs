@@ -11789,8 +11789,10 @@ feature('wall tool lights rings', async ({ page, shot }) => {
   await wait(300);
   check('wall tool lights rings: no rings while no light is open', (await rings()) === null);
   await tool((id) => window.boardTest.wallTool.view.getState().openLightPopover(id), id);
-  await wait(400);
+  const blooming = await rings();
+  await wait(700);
   const open = await rings();
+  check('wall tool lights rings: the rings bloom out of the light as the popover opens (faded in and grown a tenth), then stand whole', !!blooming && blooming.reveal < 1 && !!open && open.reveal === 1, JSON.stringify({ blooming, open }));
   check('wall tool lights rings: the open light shows its rings on the floor: a solid bright ring, dashes for the dim ring, a handle each', !!open && open.solid === 1 && open.dashed >= 8 && open.handles.length === 2 && open.handles[0].handle === 'bright' && Math.abs(open.handles[0].at.y - (640 - 140)) < 2 && Math.abs(open.handles[1].at.y - (640 + 280)) < 2, JSON.stringify(open));
   await shot('wall-light-rings');
   // The popover is placed as Atlas's `placeLightPopover` does: it covers neither ring handle, and stays out of the bright ring's disc.
@@ -11805,6 +11807,17 @@ feature('wall tool lights rings', async ({ page, shot }) => {
     return { covers, handles: handles.length, rect: [r.left, r.top, r.width, r.height], bright, gap: Math.hypot(Math.max(r.left - foot.x, 0, foot.x - r.right), Math.max(r.top - foot.y, 0, foot.y - r.bottom)) };
   });
   check('wall tool lights rings: the popover covers no ring handle and keeps beyond the bright ring', !!placed && placed.handles === 2 && placed.covers === 0 && placed.gap >= placed.bright - 2, JSON.stringify(placed));
+  // The handle under the pointer lifts and the cursor says how it moves (Atlas's `LightInteraction.cursorAt`).
+  const hoverAt = await at(560, 500);
+  await page.mouse.move(hoverAt.x - 40, hoverAt.y - 40);
+  await page.mouse.move(hoverAt.x, hoverAt.y, { steps: 3 });
+  await wait(500);
+  const hovered = await rings();
+  check('wall tool lights rings: the handle under the pointer lifts, with a resize cursor', hovered.lifted === 1 && hovered.cursor === 'ns-resize', JSON.stringify(hovered));
+  await page.mouse.move(hoverAt.x + 300, hoverAt.y + 100, { steps: 3 });
+  await wait(400);
+  const unhovered = await rings();
+  check('wall tool lights rings: the handle sets down and the cursor is the board\'s again when the pointer leaves it', unhovered.lifted === 0 && unhovered.cursor === '', JSON.stringify(unhovered));
   // Dragging the bright handle resizes the range, one undo step.
   const before = await steps();
   const from = await at(560, 500);
@@ -11844,6 +11857,8 @@ feature('wall tool lights rings', async ({ page, shot }) => {
   await page.mouse.click(away.x, away.y);
   await wait(300);
   check('wall tool lights rings: the rings go with the popover', (await rings()) === null, JSON.stringify({ away, popRect }));
+  await wait(600);
+  check('wall tool lights rings: they fade back and are taken off the scene', await tool(() => !window.boardTest.board.scene.getObjectByName('wall-rings')));
   await tool(() => { const { board, pinStore } = window.boardTest; board.setWallTool(false); pinStore.setState({ objects: { ...pinStore.getState().objects, lights: {} } }); board.map.lights = []; board.lightsChanged(); });
   check('wall tool lights rings: putting the tool away takes them off', (await rings()) === null);
 });

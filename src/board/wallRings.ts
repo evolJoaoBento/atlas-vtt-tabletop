@@ -13,7 +13,7 @@ import { gameUnitsToWorld, unitScaleOf, worldToGameUnits, type UnitScale } from 
 import { RANGE_FIELDS, dragRange, maxLightRange, type RangeField } from '../atlasPort/app/lighting/lightRanges';
 import { grownOutline } from '../atlasPort/app/lighting/polygonClip';
 import { levelObjects } from '../atlasPort/app/levels/levelObjects';
-import { HANDLE_HIT_RADIUS, ringHandlePoint, ringRadiusAt, rotationHandlePoint, type RingGeometry, type RingHandle } from '../atlasPort/app/pixi/lighting/lightRingGeometry';
+import { HANDLE_HIT_RADIUS, ringHandleCursor, ringHandlePoint, ringRadiusAt, rotationHandlePoint, type RingGeometry, type RingHandle } from '../atlasPort/app/pixi/lighting/lightRingGeometry';
 import { pointerReach } from '../atlasPort/app/pixi/utils/pointerReach';
 import { abandonHistoryTransaction, beginHistoryTransaction, endHistoryTransaction } from '../atlasPort/app/stores/history';
 
@@ -33,13 +33,14 @@ const CIRCLE_STEPS = 96;
 /** What the board draws of the rings: lines (map pixels) and where the handles are. */
 export interface RingMarks {
   lightId: string;
-  /** How far the bright ring reaches, in map pixels. */
+  /** How far the bright ring reaches, in map pixels, and where the light is. */
   bright: number;
+  center: Point;
   /** `#rrggbb`: the light's colour. */
   color: string;
   solid: Point[][];
   dashed: Point[][];
-  handles: { handle: RingHandle; at: Point; held: boolean }[];
+  handles: { handle: RingHandle; at: Point; held: boolean; hovered: boolean }[];
 }
 
 /** The rings of `light` for `scale` (game units to map pixels). */
@@ -183,8 +184,11 @@ interface Gesture {
 
 export class BoardRings {
   private gesture: Gesture | null = null;
-  private cached: { record: unknown; held: RingHandle | null; cell: number; unit: number; marks: RingMarks | null } | null = null;
+  private cached: { record: unknown; held: RingHandle | null; hovered: RingHandle | null; cell: number; unit: number; marks: RingMarks | null } | null = null;
   private outlines: { area: readonly Point[] | null; byRadius: Map<number, Point[][]> } = { area: null, byRadius: new Map() };
+
+  /** The handle under the pointer: it lifts, as Atlas's does. */
+  private hovered: RingHandle | null = null;
 
   constructor(private readonly deps: RingsDeps) {}
 
@@ -227,18 +231,19 @@ export class BoardRings {
   marks(id: string): RingMarks | null {
     const record = (levelObjects(this.deps.store.getState() as never) as { lights?: Record<string, unknown> }).lights?.[id];
     const held = this.gesture?.id === id ? this.gesture.handle : null;
+    const hovered = this.hovered;
     const cell = this.cell();
     const unit = this.deps.unitDistance();
-    if (this.cached && this.cached.record === record && this.cached.held === held && this.cached.cell === cell && this.cached.unit === unit && this.cached.marks?.lightId === id) return this.cached.marks;
+    if (this.cached && this.cached.record === record && this.cached.held === held && this.cached.hovered === hovered && this.cached.cell === cell && this.cached.unit === unit && this.cached.marks?.lightId === id) return this.cached.marks;
     const light = this.read(id);
     let marks: RingMarks | null = null;
     if (light) {
       const geometry = ringGeometry(light, this.unitScale());
       const ringScale = markScale(cell);
       const { solid, dashed } = ringLines(light, geometry, ringScale, (radius) => (geometry.area ? this.grown(geometry.area, radius) : []));
-      marks = { lightId: id, bright: geometry.radius.bright, color: light.emission.color, solid, dashed, handles: ringHandles(geometry, ringScale).map((h) => ({ ...h, held: h.handle === held })) };
+      marks = { lightId: id, bright: geometry.radius.bright, center: geometry.center, color: light.emission.color, solid, dashed, handles: ringHandles(geometry, ringScale).map((h) => ({ ...h, held: h.handle === held, hovered: h.handle === hovered })) };
     }
-    this.cached = { record, held, cell, unit, marks };
+    this.cached = { record, held, hovered, cell, unit, marks };
     return marks;
   }
 
@@ -246,6 +251,20 @@ export class BoardRings {
   pick(id: string, client: Point, project: (at: Point) => Point | null): RingHandle | null {
     const marks = this.marks(id);
     return marks ? pickRingHandle(marks.handles.map((h) => ({ handle: h.handle, spot: project(h.at) })), client) : null;
+  }
+
+  /** Lifts the handle under the pointer (null: none); true when that changed what the rings show. */
+  setHovered(handle: RingHandle | null): boolean {
+    if (this.hovered === handle) return false;
+    this.hovered = handle;
+    this.deps.changed();
+    return true;
+  }
+
+  /** The cursor over a handle of the light `id`, Atlas's: a range handle moves along its edge, the beam's turns (`ringHandleCursor`). */
+  cursor(id: string, handle: RingHandle): string {
+    const light = this.read(id);
+    return light ? ringHandleCursor(ringGeometry(light, this.unitScale()), handle) : 'pointer';
   }
 
   /** A press on a handle of the light `id`, with the floor under the pointer. One undo step opens, as Atlas's does. */

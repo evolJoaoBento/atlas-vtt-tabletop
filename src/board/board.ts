@@ -616,6 +616,8 @@ const CASTER_STEP_SQUARES = 3;
 const LIT_THRESHOLD = 0.25;
 /** A wall is never lower than this many squares, whatever the fog's height. */
 const MIN_WALL_SQUARES = 0.25;
+/** How long the rings of a light bloom out of it, or fade back (Atlas's `PANEL_ENTER_MS`). */
+const RING_REVEAL_MS = 220;
 /** The plain looks of a wall (grey stone) and a door (dark wood) before a material is painted on. */
 const PLAIN_WALL = 0x8d8780;
 const PLAIN_DOOR = 0x6e4a2c;
@@ -890,6 +892,10 @@ export class Board {
   private wallRings: THREE.Group | null = null;
   private wallRingsFrom: WallMarks['rings'] | undefined = undefined;
   private wallRingsGround = '';
+  /** The rings bloom out of the light when its popover opens and fade back when it closes (Atlas's `LightRangeRings`): 0 hidden, 1 shown. */
+  private ringReveal: { id: string | null; value: number; from: number; to: number; start: number; centre: { x: number; y: number } } = { id: null, value: 1, from: 1, to: 1, start: 0, centre: { x: 0, y: 0 } };
+  /** The cursor a ring handle has under the pointer (null: none, the board's own). */
+  private ringCursorShown: string | null = null;
   private wallRockFrom: WallMarks['rock'] | undefined = undefined;
   private wallRockGround = '';
   /** The 3D marks of the walls (strips along their feet, dots at their ends), what they were made from, and what they show. */
@@ -2974,6 +2980,7 @@ export class Board {
     if (this.wallMarks) { this.host.wallTool?.frame(); this.drawWallMarks(); }
     // The walls changed since the last frame (a chain's corner, a dragged end, an undo): stood again once.
     if (this.wallsDirty) { this.wallsDirty = false; this.updateWalls(); }
+    if (this.wallRings && this.stepReveal()) busy = true;
     if (this.lightsDirty) { this.lightsDirty = false; this.zonesDirty = false; this.applyLighting(); }
     else if (this.zonesDirty) { this.zonesDirty = false; this.applyZones(); }
     this.spellTick();
@@ -5896,7 +5903,7 @@ export class Board {
     if (!marks) {
       if (this.wallMarkGroup) this.wallMarkGroup.visible = false;
       this.buildRock(null);
-      this.buildRings(null);
+      this.buildRings(null, false);
       this.wallMarkedWalls = null;
       this.wallMarkedZones = null;
       this.wallMarksStat = null;
@@ -5953,9 +5960,15 @@ export class Board {
    * the dim ring dashed, on a dark under-line so they read on any map, and a dot at each handle. Built when the light, the drag or
    * the ground change (a drag changes it at each move: a few hundred points), never per frame.
    */
-  private buildRings(rings: RingMarks | null): void {
+  private buildRings(rings: RingMarks | null, fade = true): void {
+    const previous = this.wallRingsFrom;
     this.wallRingsFrom = rings;
     this.wallRingsGround = this.inkGround().key;
+    // The popover closed with the tool still in hand: the rings fade back, then go.
+    if (!rings && fade && this.wallRings && previous && !this.reduceMotion()) {
+      if (this.ringReveal.to !== 0) this.startReveal(0, previous.lightId);
+      return;
+    }
     if (this.wallRings) {
       for (const child of [...this.wallRings.children]) {
         (child as THREE.Mesh | THREE.Points).geometry.dispose();
@@ -5965,7 +5978,12 @@ export class Board {
       this.wallRings = null;
       this.wake();
     }
-    if (!rings) return;
+    if (!rings) { this.ringReveal = { ...this.ringReveal, id: null, value: 1, from: 1, to: 1 }; return; }
+    // Rings of another light (or after none) bloom anew out of the light's marker; the same light's rings, rebuilt, keep their reveal.
+    if (this.ringReveal.id !== rings.lightId || this.ringReveal.to === 0) {
+      this.ringReveal.centre = rings.center;
+      this.startReveal(1, rings.lightId, this.reduceMotion() ? 1 : 0);
+    }
     const ground = this.inkGround().height;
     const cell = this.map?.grid.size ?? 70;
     const color = new THREE.Color(rings.color);
@@ -6005,16 +6023,19 @@ export class Board {
     mesh(strips(lines, line, 0.7), color, 1, 10, 'wall-rings-lines');
     const spots: number[] = [];
     const spotColors: number[] = [];
+    // A handle under the pointer or held lifts a quarter (Atlas's `HANDLE_LIFT`).
+    const lifted: number[] = [];
+    const liftedColors: number[] = [];
     for (const handle of rings.handles) {
-      spots.push(handle.at.x, (ground?.(handle.at.x, handle.at.y) ?? 0) + 0.9, handle.at.y);
+      (handle.hovered || handle.held ? lifted : spots).push(handle.at.x, (ground?.(handle.at.x, handle.at.y) ?? 0) + 0.9, handle.at.y);
       // The handle that turns the beam is white; a held handle is full, the others take the light's colour.
       const tint = handle.handle === 'rotation' ? new THREE.Color(0xffffff) : color;
       const shown = handle.held ? tint : tint.clone().lerp(new THREE.Color(0xffffff), 0.35);
-      spotColors.push(shown.r, shown.g, shown.b);
+      (handle.hovered || handle.held ? liftedColors : spotColors).push(shown.r, shown.g, shown.b);
     }
-    const dots = (size: number, colors: number[] | null, order: number, name: string): void => {
+    const dots = (size: number, colors: number[] | null, order: number, name: string, at: number[] = spots): void => {
       const geometry = new THREE.BufferGeometry();
-      geometry.setAttribute('position', new THREE.Float32BufferAttribute(spots, 3));
+      geometry.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
       if (colors) geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
       const points = new THREE.Points(geometry, new THREE.PointsMaterial({ size, sizeAttenuation: false, ...(colors ? { vertexColors: true } : { color: 0x000000, opacity: 0.55 }), map: this.wallDotTexture(), alphaTest: 0.4, transparent: true, depthTest: false, depthWrite: false }));
       points.renderOrder = order;
@@ -6023,15 +6044,61 @@ export class Board {
       group.add(points);
     };
     if (spots.length > 0) { dots(17, null, 10, 'wall-rings-handle-under'); dots(13, spotColors, 11, 'wall-rings-handles'); }
+    if (lifted.length > 0) { dots(17 * 1.25, null, 10, 'wall-rings-lifted-under', lifted); dots(13 * 1.25, liftedColors, 11, 'wall-rings-lifted', lifted); }
+    for (const child of group.children) child.userData.opacity = ((child as THREE.Mesh).material as THREE.Material).opacity;
     this.wallRings = group;
     this.scene.add(group);
+    this.applyReveal();
     this.wake();
   }
 
+  private reduceMotion(): boolean {
+    return this.container.ownerDocument.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
+  }
+
+  /** Eases the rings' reveal to `to` (Atlas's `PANEL_ENTER_MS`, ease-out), from `from` (default: where it is). */
+  private startReveal(to: number, id: string, from = this.ringReveal.value): void {
+    this.ringReveal = { ...this.ringReveal, id, from, to, value: from, start: this.now() };
+    this.applyReveal();
+    this.wake();
+  }
+
+  /** The rings at their reveal: faded in, and grown the last tenth of their radius about the light. */
+  private applyReveal(): void {
+    const group = this.wallRings;
+    if (!group) return;
+    const { value, centre } = this.ringReveal;
+    const grow = 0.9 + 0.1 * value;
+    group.scale.set(grow, 1, grow);
+    group.position.set(centre.x * (1 - grow), 0, centre.y * (1 - grow));
+    for (const child of group.children) {
+      const material = (child as THREE.Mesh).material as THREE.Material;
+      material.opacity = ((child.userData.opacity as number | undefined) ?? 1) * value;
+    }
+  }
+
+  /** Steps the rings' reveal once a frame; true while it runs. */
+  private stepReveal(): boolean {
+    const reveal = this.ringReveal;
+    if (reveal.value === reveal.to) return false;
+    const progress = Math.min(1, Math.max(0, (this.now() - reveal.start) / RING_REVEAL_MS));
+    reveal.value = progress < 1 ? reveal.from + (reveal.to - reveal.from) * (1 - (1 - progress) ** 3) : reveal.to;
+    this.applyReveal();
+    if (progress >= 1 && reveal.to === 0) this.buildRings(null, false);
+    return progress < 1;
+  }
+
+  /** The cursor over a ring handle of the open light (null: the board's own again). */
+  ringCursor(cursor: string | null): void {
+    if (cursor === this.ringCursorShown) return;
+    this.ringCursorShown = cursor;
+    this.canvas.style.cursor = cursor ?? '';
+  }
+
   /** What the open light's rings show now, for a test (null: none): the lines' pieces and the handles' places in map pixels. */
-  wallRingsInfo(): { solid: number; dashed: number; handles: { handle: string; at: { x: number; y: number } }[] } | null {
+  wallRingsInfo(): { solid: number; dashed: number; handles: { handle: string; at: { x: number; y: number } }[]; lifted: number; reveal: number; cursor: string } | null {
     const rings = this.wallRingsFrom;
-    return rings && this.wallRings ? { solid: rings.solid.length, dashed: rings.dashed.length, handles: rings.handles.map((h) => ({ handle: h.handle, at: h.at })) } : null;
+    return rings && this.wallRings ? { solid: rings.solid.length, dashed: rings.dashed.length, handles: rings.handles.map((h) => ({ handle: h.handle, at: h.at })), lifted: rings.handles.filter((h) => h.hovered || h.held).length, reveal: this.ringReveal.value, cursor: this.canvas.style.cursor } : null;
   }
 
   /** The rock of the Rooms mode as built, for a test: how many triangles it has (null: none shown). */

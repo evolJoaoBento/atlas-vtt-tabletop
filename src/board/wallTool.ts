@@ -66,6 +66,8 @@ export interface WallToolBoard {
   groundAt(x: number, y: number): number;
   /** Where places of the map show on the screen (client pixels), at their foot: null where one is behind the camera. */
   projector(): Project;
+  /** The cursor over a ring handle of the open light (null: the board's own). */
+  ringCursor(cursor: string | null): void;
   /** Shows the walls' marks over the board (null: hides them). */
   showWallMarks(marks: WallMarks | null): void;
   notice(text: string): void;
@@ -478,6 +480,8 @@ export class BoardWallTool {
     this.rooms.stop();
     this.lights.cancel();
     this.rings.cancel();
+    this.rings.setHovered(null);
+    this.deps.board()?.ringCursor(null);
     this.zones?.stop();
     this.openings?.stop();
     this.popover = { light: null, zone: null, opening: null };
@@ -577,6 +581,16 @@ export class BoardWallTool {
     return true;
   }
 
+  /** The handle of the open light's rings under the pointer lifts and shows Atlas's cursor for it (`LightInteraction.cursorAt`). */
+  private hoverRings(clientX: number, clientY: number): void {
+    const board = this.deps.board();
+    if (!board) return;
+    const light = this.popover.light;
+    const handle = light !== null && (this.mode() === 'draw' || this.mode() === 'place-light') && !this.doors.active && !this.walls.isDragging() && !this.tool.isCurrentlyDrawing() ? this.rings.pick(light, { x: clientX, y: clientY }, board.projector()) : null;
+    this.rings.setHovered(handle);
+    board.ringCursor(handle && light !== null ? this.rings.cursor(light, handle) : null);
+  }
+
   /** The pointer moved. */
   move(clientX: number, clientY: number, keys: WallKeys): void {
     if (this.mode() === null) return;
@@ -586,6 +600,7 @@ export class BoardWallTool {
     if (this.mode() === 'light-zone') { this.zones?.move(point, keys.alt); return; }
     if (this.mode() === 'level-surface') { this.openings?.move(point, keys.alt); return; }
     if (this.rings.held) { this.rings.move(point, this.placesFreely(keys.alt)); return; }
+    this.hoverRings(clientX, clientY);
     if (this.lights.held) { this.lights.move({ x: clientX, y: clientY }, point); return; }
     const alt = this.placesFreely(keys.alt);
     this.free = alt;
@@ -649,6 +664,7 @@ export class BoardWallTool {
   pointerLeft(): void {
     this.tracked = null;
     if (this.on && this.mode() === 'rooms') this.rooms.pointerLeft();
+    if (this.on) { this.rings.setHovered(null); this.deps.board()?.ringCursor(null); }
   }
 
   /** Where the pointer is on the board, whatever has the press (a camera drag too): the brush ring keeps its place under it when the camera moves. */
