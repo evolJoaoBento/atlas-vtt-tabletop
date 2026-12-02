@@ -44,7 +44,7 @@ import { lookOf } from './boardData';
 import type { UndoHistory } from './undoHistory';
 import { watchAtlasHistory } from './undoRecorders';
 import { ASSETS_METADATA_PATH, collectionOf, emptyRules, readCollectionRules, type CollectionRules } from './conditions';
-import { capToReach, levelName, levelRise, onFirstLevel, onLevelRecord, propsOnLevel, resolveLevel } from './levels';
+import { LEVEL_KEY, capToReach, levelName, levelRise, onFirstLevel, onLevelRecord, propsOnLevel, resolveLevel } from './levels';
 import { mapStateChanged, readMap, readMapAnnotations, readMapLights, readMapMeasures, readMapState, readMapWalls, readMapZones, type BoardMap, type BoardToken } from './mapModel';
 import { feetPerSquare, readMeasurement } from './measure';
 import { reconcileSpells } from './spellReconciler';
@@ -2467,6 +2467,7 @@ export class BoardView extends ItemView {
       let annotations = view.atlasStore.getState().objects as { drawings?: unknown; texts?: unknown } | undefined;
       let builtWalls = view.atlasStore.getState().objects as { walls?: unknown; rooms?: unknown } | undefined;
       let builtZones = (view.atlasStore.getState().objects as { lightZones?: unknown } | undefined)?.lightZones;
+      let builtSurfaces = (view.atlasStore.getState().objects as { levelSurfaces?: unknown } | undefined)?.levelSurfaces;
       let builtLights = (view.atlasStore.getState().objects as { lights?: unknown } | undefined)?.lights;
       let derived = view.atlasStore.getState().objects;
       let extrasOf3d = view.atlasStore.getState().objects;
@@ -2513,6 +2514,15 @@ export class BoardView extends ItemView {
           if (map && map.path === this.path && state.mapLoaded !== false && state.isMapLoading !== true) {
             map.zones = readMapZones(objects as { lightZones?: unknown }, map.level, map.levels);
             this.board?.zonesChanged();
+          }
+        }
+        // An opening drawn, edited, turned into floor or taken off (the board's Openings mode, Atlas's, an undo): the floor is cut at once, ahead of the map's next read.
+        const surfacesNow = (objects as { levelSurfaces?: unknown } | undefined)?.levelSurfaces;
+        if (surfacesNow !== builtSurfaces) {
+          builtSurfaces = surfacesNow;
+          const map = this.map;
+          if (map && map.path === this.path && state.mapLoaded !== false && state.isMapLoading !== true) {
+            this.board?.openingsChanged(typeof surfacesNow === 'object' && surfacesNow !== null ? surfacesNow as Record<string, unknown> : undefined);
           }
         }
         // What the GM set in 3D on a wall, a door or a light (on its record): shown at once, ahead of the map's next read.
@@ -3036,7 +3046,6 @@ class VariantModal extends Modal {
 }
 
 /** A level's place on the height ruler and among the board's layers (scene stacks go by scene path, never this). */
-const LEVEL_KEY = 'atlas-level:';
 function levelKey(id: string): string {
   return LEVEL_KEY + id;
 }

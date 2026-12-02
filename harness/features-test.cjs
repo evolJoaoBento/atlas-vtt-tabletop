@@ -11999,6 +11999,134 @@ feature('wall tool openings', async ({ page, shot }) => {
   await reset();
 });
 
+// ── Level openings on the board: the level shown has holes in its floor, and the level below shows through them ────────────
+feature('level openings', async ({ page, shot }) => {
+  const tool = (call, arg) => page.evaluate(call, arg);
+  const levelsText = (surfaces, levels) => JSON.stringify({ version: 1, state: {
+    background: 'low.png', grid: { size: 70, enabled: true, visible: true, unitDistance: 5 },
+    levels: levels ?? [{ id: 'ground', elevation: { bottom: 0, top: 10 } }, { id: 'upper', elevation: { bottom: 10, top: 20 }, background: 'up.png' }],
+    objects: {
+      tokens: { low: { id: 'low', x: 350, y: 350, imagePath: 'red.png', name: 'Below', level: 'ground' }, high: { id: 'high', x: 700, y: 600, imagePath: 'green.png', name: 'Above', level: 'upper' } },
+      walls: { under: { id: 'under', type: 'solid', levels: ['ground'], p1: { x: 300, y: 300 }, p2: { x: 420, y: 300 } } },
+      levelSurfaces: surfaces, pins: {},
+    },
+  } });
+  const square = (id, level, open, x0, y0, x1, y1) => ({ id, kind: 'level-surface', level, open, polygon: [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }] });
+  const hole = { o1: square('o1', 'upper', true, 280, 280, 420, 420) };
+  const three = [{ id: 'cellar', elevation: { bottom: -10, top: 0 } }, { id: 'ground', elevation: { bottom: 0, top: 10 } }, { id: 'upper', elevation: { bottom: 10, top: 20 }, background: 'up.png' }];
+  await tool(() => {
+    const solid = (colour) => { const c = document.createElement('canvas'); c.width = 1200; c.height = 900; const g = c.getContext('2d'); g.fillStyle = colour; g.fillRect(0, 0, 1200, 900); return c.toDataURL('image/png'); };
+    window.boardTest.images['low.png'] = solid('#d02020');
+    window.boardTest.images['up.png'] = solid('#2030d0');
+  });
+  const show = (text, shown, layers) => tool(async ([text, shown, layers]) => {
+    const { board, readMap } = window.boardTest;
+    await board.load(readMap('m.atlasmap', text, shown));
+    board.setStack(layers.map(([id, elevation]) => ({ path: `atlas-level:${id}`, elevation, map: readMap('m.atlasmap', text, id), wallHeight: () => null, windowOf: () => null, wallWidth: () => null, wallMaterial: () => null, doorProp: () => null, doorFlip: () => null, lightHeight: () => 1, fogHeight: 1, wallThickness: 0.12, props: [], water: null, stands: { x: 0, y: 0, turn: 0 }, placement: () => null, style: () => 'disc' })));
+    board.camera.goal.yaw = 0; board.camera.goal.pitch = 1.5; board.camera.goal.target.x = 600; board.camera.goal.target.z = 450; board.camera.goal.distance = 1300; board.camera.snap(); board.wake(true);
+  }, [text, shown, layers]);
+  // The colour of the picture at a map place, read straight after a drawing.
+  const colour = (x, y) => tool(([x, y]) => {
+    const { board, project } = window.boardTest;
+    board.renderer.render(board.scene, board.view);
+    const at = project(x, y, 0);
+    const canvas = board.renderer.domElement;
+    const rect = canvas.getBoundingClientRect();
+    const gl = board.renderer.getContext();
+    const px = new Uint8Array(4);
+    const bx = Math.round((at.x - rect.left) * canvas.width / rect.width), by = Math.round(canvas.height - (at.y - rect.top) * canvas.height / rect.height);
+    gl.readPixels(bx, by, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    return [px[0], px[1], px[2]];
+  }, [x, y]);
+  const red = (c) => c[0] > c[2] + 30, blue = (c) => c[2] > c[0] + 30;
+  const setSurfaces = (surfaces) => tool((surfaces) => { const { pinStore } = window.boardTest; pinStore.setState({ objects: { ...pinStore.getState().objects, levelSurfaces: surfaces } }); }, surfaces);
+
+  // One opening on the upper level, the ground level below it.
+  await show(levelsText(hole), 'upper', [['ground', -2]]);
+  await wait(900);
+  const info = await tool(() => {
+    const { board } = window.boardTest;
+    const view = board.layerViews.get('atlas-level:ground');
+    return { cut: !!board.surface.imageMaterial.userData.openingCut, read: !!board.openingsRead, cuts: [...board.openingCuts.keys()], layerY: view?.object3d.position.y ?? null, tokens: view ? view.tokens.size : -1, closed: [...board.closedLayers], visible: view?.object3d.visible ?? null };
+  });
+  check('level openings: the shown level\'s floor is cut by its opening, and the level below is a layer of the board', info.cut && info.read && info.cuts.includes('shown') && info.layerY !== null, JSON.stringify(info));
+  check('level openings: the level below stands one level\'s height down (2 squares of 70)', info.layerY === -140, JSON.stringify(info));
+  check('level openings: what stands on the level below (its token) is there', info.tokens === 1 && info.visible === true && info.closed.length === 0, JSON.stringify(info));
+  const inside = await colour(350, 350), outside = await colour(800, 700);
+  check('level openings: through the hole the picture is the lower level\'s floor, around it the shown level\'s', red(inside) && blue(outside), JSON.stringify({ inside, outside }));
+  await shot('level-openings');
+
+  // Live: the opening taken off Atlas's record closes the floor at once; no map is read again.
+  const laid = await tool(() => window.boardTest.board.mapsLaid);
+  await setSurfaces({});
+  await wait(300);
+  const gone = await tool(() => { const { board } = window.boardTest; return { cut: !!board.surface.imageMaterial.userData.openingCut, read: board.openingsRead, cuts: board.openingCuts.size, closed: board.closedLayers.size, laid: board.mapsLaid }; });
+  const filled = await colour(350, 350);
+  check('level openings: the opening taken off closes the floor at once (no cut left)', !gone.cut && gone.read === null && gone.cuts === 0 && blue(filled), JSON.stringify({ gone, filled }));
+  check('level openings: a live change reads no map again', gone.laid === laid, JSON.stringify({ gone, laid }));
+  await setSurfaces(hole);
+  await wait(300);
+  check('level openings: the opening written again cuts the floor again', red(await colour(350, 350)));
+  // A floor laid back over the opening closes it (Atlas: a later surface decides).
+  await setSurfaces({ ...hole, f1: square('f1', 'upper', false, 280, 280, 420, 420) });
+  await wait(300);
+  check('level openings: a floor surface drawn over the opening closes it again', blue(await colour(350, 350)));
+  await setSurfaces(hole);
+  await wait(300);
+
+  // Which levels show: the upper one sees only the ground (Atlas's `sees`): the cellar is not drawn.
+  await show(levelsText(hole, three.map((level) => (level.id === 'upper' ? { ...level, sees: ['ground'] } : level))), 'upper', [['cellar', -4], ['ground', -2]]);
+  await wait(900);
+  const sees = await tool(() => { const { board } = window.boardTest; return { closed: [...board.closedLayers], cellar: board.layerViews.get('atlas-level:cellar')?.object3d.visible, ground: board.layerViews.get('atlas-level:ground')?.object3d.visible }; });
+  check('level openings: a level the shown one does not see is not drawn, the one it sees is', JSON.stringify(sees.closed) === '["atlas-level:cellar"]' && sees.cellar === false && sees.ground === true, JSON.stringify(sees));
+  // The level below with an opening of its own shows the one under it through it, and not otherwise.
+  await show(levelsText({ ...hole, g1: square('g1', 'ground', true, 300, 300, 400, 400) }, three), 'upper', [['cellar', -4], ['ground', -2]]);
+  await wait(900);
+  const chain = await tool(() => { const { board } = window.boardTest; return { closed: [...board.closedLayers], cuts: [...board.openingCuts.keys()].sort() }; });
+  check('level openings: with an opening in the level below too, both levels below are drawn and the nearer one is cut', chain.closed.length === 0 && chain.cuts.includes('atlas-level:ground') && chain.cuts.includes('shown'), JSON.stringify(chain));
+  await show(levelsText(hole, three), 'upper', [['cellar', -4], ['ground', -2]]);
+  await wait(900);
+  const shut = await tool(() => [...window.boardTest.board.closedLayers]);
+  check('level openings: with a whole floor under the opening, the level under that is not drawn (nothing shows it)', JSON.stringify(shut) === '["atlas-level:cellar"]', JSON.stringify(shut));
+  // The players' window shows the hole with nothing below (no layer, no token of it).
+  const players = await tool(() => { const { board } = window.boardTest; board.showFor('player', true); const hidden = board.layerViews.get('atlas-level:ground').object3d.visible === false; board.showFor('gm'); return hidden; });
+  check('level openings: the players\' picture draws no level below (nothing under the hole reaches them)', players === true);
+
+  // Cost: a level with no opening has no cut, no mask and no patched shader; with one, the board's own work per frame is the same.
+  await show(levelsText({}), 'upper', [['ground', -2]]);
+  await wait(900);
+  const none0 = await tool(() => { const { board } = window.boardTest; return { cuts: board.openingCuts.size, patched: !!board.surface.imageMaterial.userData.openingCut, read: board.openingsRead }; });
+  check('level openings: a level with no opening has no cut, no mask and no patched shader', none0.cuts === 0 && !none0.patched && none0.read === null, JSON.stringify(none0));
+  const turn = (cpu) => tool((cpu) => new Promise((resolve) => {
+    const { board } = window.boardTest;
+    const draw = board.renderer.render, tilt = board.tilt?.render;
+    if (cpu) { board.renderer.render = () => {}; if (board.tilt) board.tilt.render = () => {}; }
+    const times = [];
+    let last = performance.now(), n = 0;
+    const step = () => {
+      const now = performance.now();
+      times.push(now - last); last = now;
+      board.camera.goal.yaw += 0.03; board.camera.snap(); board.wake();
+      if (++n < 160) requestAnimationFrame(step);
+      else { board.renderer.render = draw; if (board.tilt) board.tilt.render = tilt; const t = times.slice(10).sort((a, b) => a - b); resolve({ median: t[Math.floor(t.length / 2)], p90: t[Math.floor(t.length * 0.9)] }); }
+    };
+    requestAnimationFrame(step);
+  }), cpu);
+  await turn(true);
+  const off = await turn(true);
+  const offFull = await turn(false);
+  await show(levelsText(hole), 'upper', [['ground', -2]]);
+  await wait(900);
+  await turn(true);
+  const on = await turn(true);
+  const onFull = await turn(false);
+  console.log('LEVEL OPENINGS FRAME TIME', JSON.stringify({ off, on, offFull, onFull }));
+  check('level openings cost: turning the camera with an opening costs within 2 ms of none (median, the board\'s own work per frame)', on.median - off.median <= 2, JSON.stringify({ off, on }));
+  await tool(() => { const { board, map } = window.boardTest; board.setStack([]); return board.load(map); });
+  await wait(300);
+});
+
+
 // ── The Wall tool's Rooms mode, polish: the rock's shade, the ring under a still pointer ────────────────────────────────
 feature('wall tool rooms polish', async ({ page }) => {
   const tool = (call, arg) => page.evaluate(call, arg);

@@ -965,6 +965,9 @@ async function main(): Promise<void> {
     // As the board's tab does: the lights lit at once from Atlas's store.
     const lightsNow = state.objects as { lights?: unknown; tokens?: unknown };
     if (lightsNow.lights !== (before as { lights?: unknown }).lights && pinBoard?.map) { pinBoard.map.lights = readMapLights(lightsNow, pinBoard.map.level, pinBoard.map.levels ?? []); pinBoard.lightsChanged(); }
+    // As the board's tab does: the floor cut at once where an opening was written.
+    const surfacesNow = (state.objects as { levelSurfaces?: Record<string, unknown> }).levelSurfaces;
+    if (surfacesNow !== (before as { levelSurfaces?: unknown }).levelSurfaces && pinBoard?.map) pinBoard.openingsChanged(surfacesNow);
     if (wallsNow.walls !== (before as { walls?: unknown }).walls && pinBoard?.map) { pinBoard.map.walls = readMapWalls(wallsNow, pinBoard.map.level, pinBoard.map.levels ?? []); pinBoard.wallsChanged(); }
   });
   host.pinMenu = (id, event) => {
