@@ -6,7 +6,7 @@
  * Fails closed: a scene saved lit whose Atlas tab is not there, not on this map, or shows another level than the board
  * is `pending` (players are shown nothing); one saved unlit is `unlit`.
  */
-import { atlasMapSize, playerVisibilityApi, type LightingApi, type LightingView } from '../../packages/atlas-host/src/index';
+import { atlasMapSize, playerVisibilityApi, type LightingApi, type LightingView, type PlayerVisibility } from '../../packages/atlas-host/src/index';
 import type { AtlasView } from '../atlas';
 import { boardSightOf, PENDING, UNLIT, type BoardSight } from './atlasSight';
 import { resolveLevel } from './levels';
@@ -47,22 +47,54 @@ export class SightWatch {
   private last: [BoardSight, BoardSight | null] | null = null;
   private readonly disposers = new Set<() => void>();
   private readonly api: LightingApi;
+  /**
+   * The same reader over the same view told that its scene keeps no explored memory: its answer is what tokens see now, which the board
+   * needs apart from the memory to draw the remembered look. Asked only while the first answer shows memory.
+   */
+  private readonly liveApi: LightingApi;
+  private memoryless: { of: HostView; view: LightingView } | null = null;
 
   private readonly answer: (players: BoardSight, pov: BoardSight | null) => void;
 
   constructor(answer: (players: BoardSight, pov: BoardSight | null) => void) {
     this.answer = (players, pov) => { this.last = [players, pov]; answer(players, pov); };
-    this.api = playerVisibilityApi({
+    const shared = {
       label: 'Tabletop',
-      view: (viewId) => (this.view && this.view.viewId === viewId ? this.view as unknown as LightingView : null),
-      mapSize: (view) => atlasMapSize(view),
+      mapSize: (view: LightingView) => atlasMapSize(view),
       // Atlas lights scenes as standard since 0.9.1; Tabletop asks for 0.15.
       dynamicLighting: () => true,
-      add: (dispose) => {
+      add: (dispose: () => void) => {
         this.disposers.add(dispose);
         return () => { this.disposers.delete(dispose); dispose(); };
       },
-    });
+    };
+    this.api = playerVisibilityApi({ ...shared, view: (viewId) => (this.view && this.view.viewId === viewId ? this.view as unknown as LightingView : null) });
+    this.liveApi = playerVisibilityApi({ ...shared, view: (viewId) => this.withoutMemory(viewId) });
+  }
+
+  /** The view as the live reader reads it: its store's state with the scene's memory switched off. */
+  private withoutMemory(viewId: string): LightingView | null {
+    const view = this.view;
+    if (!view || view.viewId !== viewId) return null;
+    if (this.memoryless?.of !== view) {
+      const store = view.atlasStore as unknown as { getState(): Record<string, unknown> & { lighting: Record<string, unknown> }; subscribe(listener: () => void): () => void };
+      const kept = { from: null as unknown, state: null as unknown };
+      const stand = {
+        viewId: view.viewId,
+        renderer: view.renderer,
+        atlasStore: {
+          // The same state while the real one is the same object: the reader compares what it reads by identity.
+          getState: () => {
+            const real = store.getState();
+            if (kept.from !== real) { kept.from = real; kept.state = { ...real, lighting: { ...real.lighting, exploredMemory: false } }; }
+            return kept.state;
+          },
+          subscribe: (listener: () => void) => store.subscribe(listener),
+        },
+      } as unknown as LightingView;
+      this.memoryless = { of: view, view: stand };
+    }
+    return this.memoryless!.view;
   }
 
   /** Follows `view` (the Atlas tab holding the board's map, or null) for `map`, previewing `pov`'s sight; answers at once. */
@@ -87,7 +119,8 @@ export class SightWatch {
       return;
     }
     const id = this.view!.viewId;
-    const players = boardSightOf(this.api.playerVisibility(id));
+    const shown = this.api.playerVisibility(id);
+    const players = boardSightOf(shown, shown.status === 'ready' && shown.showsExplored ? this.liveApi.playerVisibility(id) : null);
     const pov = this.pov === null ? null : boardSightOf(this.api.playerVisibility(id, { onlyToken: this.pov }));
     this.answer(players, pov);
   }

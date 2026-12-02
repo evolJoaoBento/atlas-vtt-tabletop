@@ -25,6 +25,8 @@ export type BoardSight =
     /** Whether players see the map at (x, y). */
     seenAt(x: number, y: number): boolean;
     readonly cells: SightCells;
+    /** What tokens see now, without the explored memory folded in (null: the picture shows no memory, or it could not be told apart). */
+    readonly live: SightCells | null;
   };
 
 export const UNLIT: BoardSight = Object.freeze({ kind: 'unlit' });
@@ -39,10 +41,12 @@ export function cellShown(cells: SightCells, x: number, y: number): boolean {
 }
 
 /** Atlas's answer in the board's terms. */
-export function boardSightOf(visibility: PlayerVisibility): BoardSight {
+export function boardSightOf(visibility: PlayerVisibility, live: PlayerVisibility | null = null): BoardSight {
   if (visibility.status === 'unlit') return UNLIT;
   if (visibility.status !== 'ready') return PENDING;
   const cells = visibility.darkness;
   const seen = new Set(Object.entries(visibility.tokens).filter(([, perception]) => perception === 'seen').map(([id]) => id));
-  return Object.freeze({ kind: 'ready', seen, cells, seenAt: (x: number, y: number) => cellShown(cells, x, y) });
+  // The memory the picture shows is told apart only where it shows some and the same picture without it is ready too.
+  const seenNow = visibility.showsExplored && live?.status === 'ready' ? live.darkness : null;
+  return Object.freeze({ kind: 'ready', seen, cells, live: seenNow, seenAt: (x: number, y: number) => cellShown(cells, x, y) });
 }

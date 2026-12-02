@@ -108,6 +108,7 @@ import type { SoundFilesHost } from '../sound/SoundFilesWindow';
 import { documentHasWebgl, NO_WEBGL_HELP, NO_WEBGL_TITLE } from '../webgl';
 import { buildPlayerSheet, linkedCreatures, type AtlasFloor, type AtlasHost, type LinkedCreatures, type PlayerSheet } from '../../packages/atlas-host/src/index';
 import { SightWatch } from './sightWatch';
+import { BoardExplored } from './exploredMemory';
 import { floorState } from '../atlasFloorGate';
 import { TABLETOP_ICON } from '../tabletopIcon';
 
@@ -310,6 +311,8 @@ export class BoardView extends ItemView {
   /** Atlas's Wall tool (W) on this board (`wallTool.ts`), and its bars above the toolbar (`wallToolBar.tsx`). */
   private wallTool: BoardWallTool | null = null;
   private wallBars: BoardWallBars | null = null;
+  /** What players have explored of this map, to draw and to edit with the Wall tool's Explored memory mode (`exploredMemory.ts`). */
+  private explored: BoardExplored | null = null;
   /**
    * Instantaneous spells going off on this board (the GM's own, and players' sent by Connect): among the map's spells
    * for a moment, kept nowhere. A timer takes a player's off; the board takes the GM's own off after its cast.
@@ -567,6 +570,8 @@ export class BoardView extends ItemView {
     this.watched = null;
     this.sightWatch?.dispose();
     this.sightWatch = null;
+    this.explored?.dispose();
+    this.explored = null;
     this.pinTool?.dispose();
     this.pinTool = null;
     this.drawBars?.dispose();
@@ -2043,7 +2048,11 @@ export class BoardView extends ItemView {
       setTint: (color) => { writer.setSceneLighting(mapPath(), { ambientColor: color }).catch((error: unknown) => this.unsaved('tint', error)); },
       clearTint: () => { writer.setSceneLighting(mapPath(), { ambientColor: undefined }).catch((error: unknown) => this.unsaved('tint', error)); },
       // Atlas's Forget explored areas (an undo step where its lighting keeps the memory).
-      forgetExplored: () => { writer.forgetExplored(mapPath()).catch((error: unknown) => this.unsaved('explored areas', error)); },
+      forgetExplored: () => {
+        // The board's own picture of the memory is cleared at once where Atlas's lighting answered with an edit (the count of edits moved).
+        const before = this.exploredOf().count;
+        writer.forgetExplored(mapPath()).then(() => this.exploredOf().forgot(before)).catch((error: unknown) => this.unsaved('explored areas', error));
+      },
       forgetExploredOffered: () => writer.offersForgetExplored(mapPath()),
       lightHeight: (light) => this.extras().lightHeight(light.id) ?? DEFAULT_LIGHT_SQUARES,
       lightMenu: (id, event) => this.lightMenu(id, event),
@@ -2332,6 +2341,17 @@ export class BoardView extends ItemView {
     return this.drawTool;
   }
 
+  /** The memory of what players explored, made once: it follows the Atlas view that holds the map and hands the board its coverage. */
+  private exploredOf(): BoardExplored {
+    this.explored ??= new BoardExplored({
+      view: () => (this.path ? this.services.writer.holder(this.path) : null) as never,
+      level: () => this.map?.level ?? null,
+      size: () => this.board?.mapSize ?? null,
+      changed: (snapshot) => { this.board?.setExplored(snapshot); this.wallTool?.refresh(); },
+    });
+    return this.explored;
+  }
+
   /** Atlas's Wall tool on this board, made once. */
   private wallToolOf(): BoardWallTool {
     this.wallTool ??= new BoardWallTool({
@@ -2500,6 +2520,7 @@ export class BoardView extends ItemView {
   private watchAtlas(): void {
     const view = this.path && !this.closed ? this.services.writer.holder(this.path) : null;
     this.followSight();
+    this.exploredOf().refresh();
     this.widgets?.setView(view);
     this.widgetHolder = view;
     this.syncPlayerWidgets();

@@ -38,6 +38,9 @@ import { AtlasPinTool } from '../src/board/pinTool';
 import { BoardDrawTool } from '../src/board/drawTool';
 import { BoardDrawBars } from '../src/board/drawToolBar';
 import { BoardWallTool } from '../src/board/wallTool';
+import { BoardExplored, applyEditTo, exploredGrid } from '../src/board/exploredMemory';
+import { decodeExploredMask } from '../packages/atlas-host/src/lighting/exploredMemory';
+import { DEFAULT_EXPLORED_BRUSH, type ExploredEdit } from '../src/atlasPort/app/lighting/exploredEdits';
 import { BoardWallBars } from '../src/board/wallToolBar';
 import { readMapLights, readMapWalls } from '../src/board/mapModel';
 import { addObjectIn, patchObjectIn, removeObjectsIn } from '../src/atlasPort/app/stores/sceneObjectWrites';
@@ -792,7 +795,7 @@ async function main(): Promise<void> {
     setTint: (color) => { tintKept = color; record.tints.push(color); board.refresh(); },
     clearTint: () => { tintKept = null; record.tints.push(null); board.refresh(); },
     // Atlas's Forget explored areas; the 'forget explored 0.18' feature turns the offer off for an Atlas without it.
-    forgetExplored: () => { record.forgets += 1; },
+    forgetExplored: () => { record.forgets += 1; const before = explored.count; engine.forget(); explored.forgot(before); },
     forgetExploredOffered: () => (window as unknown as { __noForget?: boolean }).__noForget !== true,
     lightHeight: (light) => lightHeights.get(light.id) ?? 1,
     lightMenu: (id) => { record.lightMenus.push(id); },
@@ -837,7 +840,7 @@ async function main(): Promise<void> {
     pinStore.setState({ objects: draft.objects, selectedIds: draft.selectedIds });
   };
   // Under Atlas's own undo history (its middleware), over the drawings, texts and pins: the board's undo takes its steps.
-  const pinStore = createStore<Record<string, unknown>>()(withHistory({ objects: 2 })((set: any, get: any) => ({
+  const pinStore = createStore<Record<string, unknown>>()(withHistory({ objects: 2, exploredEdits: 0 })((set: any, get: any) => ({
     // Atlas's own drawing actions (its annotations slice), over a draft as Atlas's immer store hands it.
     ...createAnnotationsActions((fn) => {
       const state = get() as { objects: object; selectedIds?: string[]; levels?: unknown; viewedLevel?: unknown };
@@ -853,6 +856,12 @@ async function main(): Promise<void> {
     mapPath: 'map.atlasmap', mapLoaded: true, isGMView: true, activeTool: 'move', levels: [], toolSwitches: {},
     grid: { enabled: true, visible: true, type: 'square', size: 70, offsetX: 0, offsetY: 0 },
     lighting: { enabled: true, ambient: 0.1 },
+    // Atlas's explored memory (0.18): the saved mask, the count of edits its undo history moves, and the Explored memory mode's choices.
+    exploredEdits: 0, exploredMask: null, exploredMasks: undefined,
+    setExploredMask: (dataUrl: string | null) => set({ exploredMask: dataUrl }),
+    setExploredEdits: (count: number) => set({ exploredEdits: count }),
+    exploredBrush: { ...DEFAULT_EXPLORED_BRUSH },
+    setExploredBrush: (changes: Record<string, unknown>) => set({ exploredBrush: { ...(get().exploredBrush as object), ...changes } }),
     // Atlas's light popovers (the board's Wall tool keeps its own open state; these say the Atlas has them).
     openLightPopover: () => {}, closeLightPopover: () => {}, openLightZonePopover: () => {}, closeLightZonePopover: () => {}, openLevelSurfacePopover: () => {}, closeLevelSurfacePopover: () => {},
     objects: { drawings: {}, texts: {}, lights: {}, lightZones: {}, levelSurfaces: {}, walls: Object.fromEntries(map.walls.map((w) => [w.id, { id: w.id, kind: 'wall', type: w.type, p1: w.p1, p2: w.p2, ...(w.chain && { chainId: w.chain }), ...(w.type !== 'solid' && { closed: w.closed }), ...(w.direction && { direction: w.direction }) }])), pins: Object.fromEntries(map.pins.map((pin) => [pin.id, { id: pin.id, kind: 'pin', x: pin.x, y: pin.y, notePath: pin.notePath, icon: pin.icon, ...(pin.label && { label: pin.label }) }])) },
@@ -910,6 +919,67 @@ async function main(): Promise<void> {
     setDoorLocked: (id: string, locked: boolean) => wallRecord.locked.push([id, locked]),
   })));
   watchAtlasHistory(history, waterPath, pinStore as never);
+  // Atlas's lighting as far as the explored memory goes: its own texture of the memory (a coverage array here), its edits (each one
+  // step of the store's count, which its undo history moves), and the save of the mask a moment after a change, as Atlas does.
+  const engine = (() => {
+    let coverage: Uint8Array | null = null;
+    let grid = { columns: 0, rows: 0 };
+    let saved: string | null = null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const edits: ExploredEdit[] = [];
+    const state = () => pinStore.getState() as { exploredEdits: number; exploredMask: string | null; setExploredEdits(n: number): void; setExploredMask(mask: string | null): void };
+    const save = (): void => {
+      if (!coverage) return;
+      const canvas = document.createElement('canvas');
+      canvas.width = grid.columns; canvas.height = grid.rows;
+      const image = new ImageData(grid.columns, grid.rows);
+      for (let i = 0; i < coverage.length; i++) { image.data[i * 4] = image.data[i * 4 + 1] = image.data[i * 4 + 2] = 255; image.data[i * 4 + 3] = coverage[i]!; }
+      canvas.getContext('2d')!.putImageData(image, 0, 0);
+      saved = canvas.toDataURL('image/png');
+      state().setExploredMask(saved);
+    };
+    const schedule = (): void => { clearTimeout(timer); timer = setTimeout(save, 400); };
+    const ensure = (): boolean => {
+      const size = pinBoard?.mapSize;
+      if (!size) return false;
+      if (!coverage) { const g = exploredGrid(size); grid = { columns: g.columns, rows: g.rows }; coverage = new Uint8Array(g.columns * g.rows); }
+      return true;
+    };
+    // The engine takes up a mask the store holds that it did not save itself (a scene loaded, a mask set).
+    pinStore.subscribe((now) => {
+      const mask = (now as { exploredMask: string | null }).exploredMask;
+      if (mask === saved) return;
+      saved = mask;
+      if (!mask) { coverage = null; return; }
+      void decodeExploredMask(mask).then((image) => { if (saved === mask) { coverage = image.coverage; grid = { columns: image.width, rows: image.height }; } });
+    });
+    return {
+      edits,
+      edit(edit: ExploredEdit): boolean {
+        if (!ensure()) return false;
+        const changed = applyEditTo(coverage!, grid.columns, grid.rows, pinBoard!.mapSize!, edit);
+        if (!changed) return false;
+        edits.push(edit);
+        state().setExploredEdits(state().exploredEdits + 1);
+        schedule();
+        return true;
+      },
+      forget(): void {
+        if (!coverage) return;
+        coverage.fill(0);
+        state().setExploredEdits(state().exploredEdits + 1);
+        schedule();
+      },
+      get saved() { return saved; },
+    };
+  })();
+  const explored = new BoardExplored({
+    view: () => ({ atlasStore: pinStore as never, renderer: { lighting: { playerSight: () => null, renderer: { editExplored: (edit: ExploredEdit) => engine.edit(edit) } } } }),
+    level: () => pinLevel.board,
+    size: () => pinBoard?.mapSize ?? null,
+    changed: (snapshot) => { pinBoard?.setExplored(snapshot); },
+  });
+  explored.refresh();
   // The board is made after the tool (the board reads its host's tool as it starts). The level the board shows, for a
   // scene with levels the store is given (a test sets both).
   let pinBoard: Board | null = null;
@@ -1475,7 +1545,7 @@ async function main(): Promise<void> {
     await editor.open(folder);
     return editor;
   };
-  Object.assign(window, { boardTest: { initiativeRules: rules.initiative, trackerSettings, bannerSwitch, announce, gmViewSwitch, pointer, hotkeyHelp, backgrounds, backgroundFiles, backgroundsReady, backgroundKit: { DEFAULT_BACKGROUND, emptyLayers, TERRAINS, backgroundFrame }, openBackgroundEditor, closeBackgroundEditor, backgroundEditor: null, studio: cutsceneHarness, api: { cutscene: channel },Board, FreeCamera, fog: { offers: fogOffers, state: fogState, record: () => fogRecord, reset: () => setFog({}) }, host, sounds, SoundEngine, CustomSounds, CATALOG, loadSound, DEFAULT_SOUND_SETTINGS, controlled, mountSoundControl, webSound, materialDrag, setHeroBase: (base: 'none' | 'round' | 'square') => { heroBase = base; board.refresh(); }, readMap, renderBoardCard, images, boardDice, savedState, savedTour, savedSettings, savedListeners, atlasBus, atlasListeners, otherAtlas, useAtlasView, atlasRolls, diceWarnings, setHosting: (on: boolean) => { hosting = on; board.refreshToolbar(); }, setSpellNotes, setLiquids, liquids: () => liquids, spellReaches: (spell: Spell, x: number, h: number, y: number) => { const shown = (board as unknown as { map: BoardMap; mapSize: { width: number; height: number } | null }); return spellReaches(spell, new THREE.Vector3(x, h, y), shown.map.walls, { size: shown.mapSize, cell: shown.map.grid.size }); }, keptMeasures: () => keptMeasures, measureEdit, setKeptMeasures: (list: BoardMeasure[]) => { keptMeasures = list; syncKeptMeasures(); }, clearKeptMeasures: () => { keptMeasures = []; syncKeptMeasures(); }, measureTool: () => measureTool, pinTool, pinStore, pinRecord, pinNotes, pinLevel, drawTool, wallTool, wallRecord, drawSelection, drawRecord, handoutUrl: images['green.png'], board, history, map, record, snapping, panel, rules, doorProps, doorFlips, wallHeights, windowSpans, wallWidthsKept, modes, props, shapes, groundState, stored, project, hero, QUALITY, Raycaster: THREE.Raycaster, Vector3: THREE.Vector3, Box3: THREE.Box3, Matrix4: THREE.Matrix4, Quaternion: THREE.Quaternion, insideFog, dice, loot, lootSaves, lootFiles, assets, noAtlasAssets, assetErrors, hostBar, mapName, HOST_BAR_LABELS, spawned, openedMaps, palette, paletteCalls, paletteAtlas: { calls: paletteAtlasCalls, state: () => paletteAtlasState, settings: paletteSettingsState }, chooseAction, ready: true } });
+  Object.assign(window, { boardTest: { initiativeRules: rules.initiative, trackerSettings, bannerSwitch, announce, gmViewSwitch, pointer, hotkeyHelp, backgrounds, backgroundFiles, backgroundsReady, backgroundKit: { DEFAULT_BACKGROUND, emptyLayers, TERRAINS, backgroundFrame }, openBackgroundEditor, closeBackgroundEditor, backgroundEditor: null, studio: cutsceneHarness, api: { cutscene: channel },Board, FreeCamera, fog: { offers: fogOffers, state: fogState, record: () => fogRecord, reset: () => setFog({}) }, host, sounds, SoundEngine, CustomSounds, CATALOG, loadSound, DEFAULT_SOUND_SETTINGS, controlled, mountSoundControl, webSound, materialDrag, setHeroBase: (base: 'none' | 'round' | 'square') => { heroBase = base; board.refresh(); }, readMap, renderBoardCard, images, boardDice, savedState, savedTour, savedSettings, savedListeners, atlasBus, atlasListeners, otherAtlas, useAtlasView, atlasRolls, diceWarnings, setHosting: (on: boolean) => { hosting = on; board.refreshToolbar(); }, setSpellNotes, setLiquids, liquids: () => liquids, spellReaches: (spell: Spell, x: number, h: number, y: number) => { const shown = (board as unknown as { map: BoardMap; mapSize: { width: number; height: number } | null }); return spellReaches(spell, new THREE.Vector3(x, h, y), shown.map.walls, { size: shown.mapSize, cell: shown.map.grid.size }); }, keptMeasures: () => keptMeasures, measureEdit, setKeptMeasures: (list: BoardMeasure[]) => { keptMeasures = list; syncKeptMeasures(); }, clearKeptMeasures: () => { keptMeasures = []; syncKeptMeasures(); }, measureTool: () => measureTool, pinTool, pinStore, explored, engine, pinRecord, pinNotes, pinLevel, drawTool, wallTool, wallRecord, drawSelection, drawRecord, handoutUrl: images['green.png'], board, history, map, record, snapping, panel, rules, doorProps, doorFlips, wallHeights, windowSpans, wallWidthsKept, modes, props, shapes, groundState, stored, project, hero, QUALITY, Raycaster: THREE.Raycaster, Vector3: THREE.Vector3, Box3: THREE.Box3, Matrix4: THREE.Matrix4, Quaternion: THREE.Quaternion, insideFog, dice, loot, lootSaves, lootFiles, assets, noAtlasAssets, assetErrors, hostBar, mapName, HOST_BAR_LABELS, spawned, openedMaps, palette, paletteCalls, paletteAtlas: { calls: paletteAtlasCalls, state: () => paletteAtlasState, settings: paletteSettingsState }, chooseAction, ready: true } });
   Object.assign((window as unknown as { boardTest: object }).boardTest, { setToolbarAutoHide: (on: boolean) => { toolbarAutoHide = on; board.syncToolbarAutoHide(); } });
 }
 

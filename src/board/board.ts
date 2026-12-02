@@ -63,6 +63,8 @@ import { UNLIT, type BoardSight, type SightCells } from './atlasSight';
 /** Where the map is seen, by Atlas's raster. */
 type SeenMask = { readonly seenAt: (x: number, y: number) => boolean; readonly cells: SightCells };
 import { SightVeil } from './sightVeil';
+import { ExploredLayer } from './exploredLayer';
+import type { ExploredSnapshot } from './exploredMemory';
 import { LayerRuler } from './layerRuler';
 import { PlacementGizmo, type GizmoPart } from './placementGizmo';
 import { carryView, isNoPlacement, NO_PLACEMENT, snapTurn, turnAbout, turnStep, wrapTurn, type Placement } from './layerPlacement';
@@ -865,6 +867,9 @@ export class Board {
   private adjustPlacement: Placement = NO_PLACEMENT;
   private readonly veilSight = new SightVeil();
   private readonly veilPov = new SightVeil();
+  /** What players have explored, laid over the ground (`exploredLayer.ts`): the players' remembered look, and the GM's tint in the Wall tool's Explored memory mode. Made only once there is memory. */
+  private readonly explored = new ExploredLayer();
+  private exploredSnap: ExploredSnapshot | null = null;
   /** What the cast spells' rules stand on the map while they last (`spellRules.ts`): walls, and lights or darkness. */
   private ruleWalls: BoardWall[] = [];
   private ruleLights: BoardLight[] = [];
@@ -1166,7 +1171,7 @@ export class Board {
       flipOf: (id) => this.host.doorFlip?.(id) ?? NO_FLIP,
       prop: (glb) => this.model(glb),
     });
-    this.scene.add(this.fog.object3d, this.beam.object3d, this.walls.object3d, this.rig.object3d, this.veilSight.object3d, this.veilPov.object3d);
+    this.scene.add(this.fog.object3d, this.beam.object3d, this.walls.object3d, this.rig.object3d, this.veilSight.object3d, this.veilPov.object3d, this.explored.object3d);
     if (this.audience === 'gm' && this.host.fog) {
       this.fogTool = new FogTool({
         parent: this.scene,
@@ -1545,7 +1550,26 @@ export class Board {
     this.atlasSight = players;
     this.atlasPov = pov ?? UNLIT;
     this.sightRevision++;
+    this.syncExplored();
     this.wake(true);
+  }
+
+  /** Hands the board what players have explored of the shown level (`exploredMemory.ts`; null: nothing, or the scene remembers nothing). */
+  setExplored(snapshot: ExploredSnapshot | null): void {
+    this.exploredSnap = snapshot;
+    this.syncExplored();
+    this.wake(true);
+  }
+
+  /** The memory's sheet takes the coverage and what is seen now; made again only for what changed, and nothing while there is none. */
+  private syncExplored(): void {
+    const sight = this.atlasSight;
+    this.explored.update(this.exploredSnap, sight.kind === 'ready' ? sight.live : null, this.size);
+  }
+
+  /** The GM's overlay of the memory: the Wall tool is in its Explored memory mode, on the GM's own picture. */
+  private get exploredTool(): boolean {
+    return this.wallToolOn && this.editing && !this.sessionView && (this.host.wallTool?.mode() as string | null | undefined) === 'explored-memory';
   }
 
   /** Whether token `id` is being dragged on the board, or glides to where it was put. */
@@ -1584,6 +1608,8 @@ export class Board {
     const key = JSON.stringify([this.sightRevision, this.pov, veilHeight, this.size, pieces.map((piece) => [piece.key, round(piece.at.x), round(piece.at.y)])]);
     if (key === this.sightKey) return false;
     this.sightKey = key;
+    // The size of the map is part of the key: the memory's sheet is laid to it.
+    this.syncExplored();
     // Not known yet: nothing is seen, and the whole map is veiled.
     const whole: SightCells = { cellSize: Math.max(this.size.width, this.size.height, 1), cols: 1, rows: 1, shown: new Uint8Array(1) };
     const maskOf = (sight: BoardSight): SeenMask | null => sight.kind === 'unlit' ? null
@@ -7610,6 +7636,8 @@ export class Board {
     // The unseen squares: the players' view always, or the point of view being previewed on the GM's board.
     this.veilPov.object3d.visible = gm && this.povSight !== null;
     this.veilSight.object3d.visible = !revealed && this.sight !== null && !gm;
+    // What players remember of the map shows dim where no token sees now, in their picture; the GM's own shows it as a faint tint only while it is edited.
+    this.explored.show(!gm && !revealed && this.sight !== null ? 'remembered' : gm && this.exploredTool ? 'tint' : 'off', accent(this.container));
     // The GM's player window shows one scene at a time: what is stacked on it is the GM's. A Connect player's own board
     // shows the scenes stacked with theirs, which Connect sends (their form, never what stands on them).
     // Under sight (a point of view on the GM's board, or a player's board) the scenes stacked above
@@ -10125,6 +10153,7 @@ export class Board {
     this.parked.clear();
     this.veilSight.dispose();
     this.veilPov.dispose();
+    this.explored.dispose();
     this.layerRuler?.dispose();
     this.gizmo?.dispose();
     this.groupMarks.dispose();

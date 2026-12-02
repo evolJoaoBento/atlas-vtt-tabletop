@@ -11447,6 +11447,137 @@ feature('wall tool marks cost', async ({ page }) => {
   await tool(() => { const { pinStore } = window.boardTest; pinStore.setState({ objects: { ...pinStore.getState().objects, walls: {} } }); });
 });
 
+// ── Explored memory on the board (Atlas 0.18): the saved mask drawn as the players' remembered look, Forget clearing it ──────
+feature('explored memory', async ({ page, shot }) => {
+  const tool = (call, arg) => page.evaluate(call, arg);
+  const luma = async (map) => {
+    const p = await tool(([x, y]) => window.boardTest.project(x, y, 0), map);
+    const buf = await page.screenshot({ clip: { x: Math.round(p.x) - 2, y: Math.round(p.y) - 2, width: 4, height: 4 } });
+    return tool(async (b64) => { const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode(); const c = document.createElement('canvas'); c.width = 4; c.height = 4; const g = c.getContext('2d'); g.drawImage(img, 0, 0); const d = g.getImageData(0, 0, 4, 4).data; let t = 0; for (let i = 0; i < d.length; i += 4) t += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]; return t / 16; }, buf.toString('base64'));
+  };
+  const state = () => tool(() => {
+    const { board, explored } = window.boardTest;
+    const snap = explored.snapshot;
+    let max = 0; if (snap) for (const v of snap.coverage) if (v > max) max = v;
+    board.showFor('player');
+    const player = { visible: board.explored.object3d.visible, mode: board.explored.material?.uniforms.uMode.value };
+    board.showFor(board.sessionView ? 'player' : 'gm');
+    board.showFor('gm');
+    const gm = board.explored.object3d.visible;
+    board.showFor(board.sessionView ? 'player' : 'gm');
+    return { held: !!snap, max, made: board.explored.made, player, gm };
+  });
+  const hero = await tool(() => { const { board } = window.boardTest; const at = board.tokens.get('hero').at; return { x: at.x, y: at.y }; });
+  await tool(([hx, hy]) => {
+    const { board, modes, gmViewSwitch, pinStore } = window.boardTest;
+    modes.on = true; modes.mode = 'play'; board.setWallTool(false);
+    pinStore.setState({ lighting: { enabled: true, ambient: 0.9 }, exploredMask: null, exploredEdits: 0 });
+    board.map.lighting = { ...board.map.lighting, enabled: true, ambient: 0.9 };
+    board.toolbar.actions.setAmbient(0.9, true);
+    board.refreshToolbar();
+    board.camera.goal.yaw = 0; board.camera.goal.pitch = 1.25; board.camera.goal.target.x = hx; board.camera.goal.target.z = hy; board.camera.goal.distance = 900; board.camera.snap();
+    board.setAtlasSight({ kind: 'unlit' }, null);
+    gmViewSwitch.on = false; board.gmViewChanged();
+    board.wake(true);
+  }, [hero.x, hero.y]);
+  await wait(700);
+
+  // Nothing explored, and the board lit: no sheet is made, and nothing of it is drawn.
+  const none = await state();
+  check('explored memory: with nothing explored there is no coverage and no sheet', !none.held && !none.made && !none.player.visible && !none.gm, JSON.stringify(none));
+
+  // The scene's saved mask (what Atlas saves of its memory): a square round the hero, as a PNG of white with the coverage as alpha.
+  const rect = { x: hero.x - 260, y: hero.y - 260, width: 520, height: 520 };
+  await tool(async ({ rect }) => {
+    const { board, pinStore } = window.boardTest;
+    const size = board.mapSize;
+    const columns = Math.ceil(size.width / 2), rows = Math.ceil(size.height / 2);
+    const canvas = document.createElement('canvas'); canvas.width = columns; canvas.height = rows;
+    const g = canvas.getContext('2d'); g.fillStyle = '#fff';
+    g.fillRect(rect.x / 2, rect.y / 2, rect.width / 2, rect.height / 2);
+    pinStore.setState({ exploredMask: canvas.toDataURL('image/png') });
+  }, { rect });
+  await page.waitForFunction(() => window.boardTest.explored.snapshot !== null, null, { timeout: 5000 }).catch(() => undefined);
+  await wait(300);
+  const held = await tool(({ hero }) => {
+    const { explored, board } = window.boardTest;
+    const snap = explored.snapshot;
+    const at = (x, y) => snap.coverage[Math.floor(y / board.mapSize.height * snap.rows) * snap.columns + Math.floor(x / board.mapSize.width * snap.columns)];
+    return { columns: snap.columns, rows: snap.rows, inside: at(hero.x, hero.y), outside: at(hero.x + 400, hero.y + 400) };
+  }, { hero });
+  check('explored memory: the saved mask is read into coverage, texel for texel: explored inside the square, not outside it', held.inside === 255 && held.outside === 0, JSON.stringify(held));
+
+  // What the players are shown: cells of 25 px, the memory folded in (as Atlas's raster has it) and, apart, what the hero sees now.
+  const sight = (hx, hy, radius) => tool(([hx, hy, radius, rect]) => {
+    const { board } = window.boardTest;
+    const cell = 25, W = board.size.width, H = board.size.height;
+    const cols = Math.ceil(W / cell), rows = Math.ceil(H / cell);
+    const grid = (shows) => { const shown = new Uint8Array(cols * rows); for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) shown[r * cols + c] = shows((c + 0.5) * cell, (r + 0.5) * cell) ? 1 : 0; return { cellSize: cell, cols, rows, shown }; };
+    const live = (x, y) => Math.hypot(x - hx, y - hy) < radius;
+    const explored = (x, y) => x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height;
+    const cells = grid((x, y) => live(x, y) || explored(x, y));
+    const seenAt = (x, y) => { const c = Math.floor(x / cell), r = Math.floor(y / cell); return x >= 0 && y >= 0 && c < cols && r < rows && cells.shown[r * cols + c] === 1; };
+    board.setAtlasSight({ kind: 'ready', seen: new Set(['hero']), cells, live: grid(live), seenAt }, null);
+    board.wake(true);
+  }, [hx, hy, radius, rect]);
+  await sight(hero.x, hero.y, 130);
+  await wait(900);
+  const mem = [hero.x + 210, hero.y], lit = [hero.x + 40, hero.y], dark = [hero.x + 380, hero.y];
+  const players = await state();
+  check('explored memory: the players\' picture lays the sheet over the ground in its remembered look; the GM\'s own picture has none', players.made && players.player.visible && players.player.mode === 0 && !players.gm, JSON.stringify(players));
+  const withMemory = { lit: await luma(lit), mem: await luma(mem), dark: await luma(dark) };
+  await shot('explored-remembered');
+  await tool(() => window.boardTest.board.setExplored(null));
+  await wait(700);
+  const without = { lit: await luma(lit), mem: await luma(mem) };
+  await tool(() => window.boardTest.explored.refresh());
+  check('explored memory: explored ground that no token sees now shows dim, where a token sees it shows as it was, and what was never explored stays veiled', withMemory.mem < without.mem * 0.55 && Math.abs(withMemory.lit - without.lit) < 6 && withMemory.dark < 25, JSON.stringify({ withMemory, without }));
+
+  // The sheet is made again only for a change: the same coverage handed again builds nothing new.
+  await tool(() => { const { board, explored } = window.boardTest; board.setExplored(explored.snapshot); window.__sheet = board.explored.object3d.material; board.setExplored(explored.snapshot); });
+  check('explored memory: the same coverage and sight again keep the sheet\'s material and textures', await tool(() => window.__sheet === window.boardTest.board.explored.object3d.material && window.boardTest.board.explored.made));
+
+  // Forget explored areas (Atlas's own request, answered by an edit of its memory): the coverage is cleared at once, and shows so.
+  await tool(() => window.boardTest.board.setExplored(window.boardTest.explored.snapshot));
+  await wait(500);
+  const before = await tool(() => ({ edits: window.boardTest.pinStore.getState().exploredEdits, forgets: window.boardTest.record.forgets }));
+  await tool(() => window.boardTest.host.forgetExplored());
+  await wait(700);
+  const forgot = await state();
+  const after = await tool(() => ({ edits: window.boardTest.pinStore.getState().exploredEdits, forgets: window.boardTest.record.forgets }));
+  const dimmed = await luma(mem);
+  check('explored memory: Forget explored areas clears the picture at once: no coverage left, the remembered ground shows as lit ground again', forgot.max === 0 && after.edits === before.edits + 1 && after.forgets === before.forgets + 1 && dimmed > withMemory.mem * 1.5, JSON.stringify({ forgot, before, after, dimmed, remembered: withMemory.mem }));
+  await shot('explored-forgotten');
+  // Undo (Atlas's history moves the count back) brings the memory back; redo forgets it again.
+  await page.keyboard.press('Control+z');
+  await wait(700);
+  const undone = await state();
+  const dimAgain = await luma(mem);
+  check('explored memory: undo of the Forget brings the memory back at once, dim again', undone.max === 255 && dimAgain < dimmed * 0.7, JSON.stringify({ undone, dimAgain, dimmed }));
+  await page.keyboard.press('Control+y');
+  await wait(700);
+  check('explored memory: redo forgets it again', (await state()).max === 0);
+  await page.keyboard.press('Control+z');
+  await wait(400);
+
+  // Once the engine has saved a mask (a moment after an edit), the board reads that: the same memory, from the scene.
+  await wait(1200);
+  const reconciled = await tool(() => { const { explored, engine, pinStore } = window.boardTest; return { saved: !!engine.saved, mask: !!pinStore.getState().exploredMask, held: !!explored.snapshot }; });
+  check('explored memory: the mask Atlas saves after an edit is read back as the same memory', reconciled.held && reconciled.mask, JSON.stringify(reconciled));
+
+  // The scene stops remembering (or is unlit): nothing is held or drawn.
+  await tool(() => { const { pinStore } = window.boardTest; pinStore.setState({ lighting: { enabled: true, ambient: 0.9, exploredMemory: false } }); });
+  await wait(500);
+  const forgetful = await state();
+  check('explored memory: a scene that keeps no memory holds none and draws none', !forgetful.held && !forgetful.made && !forgetful.player.visible, JSON.stringify(forgetful));
+  await tool(() => {
+    const { pinStore, board, gmViewSwitch } = window.boardTest;
+    pinStore.setState({ lighting: { enabled: true, ambient: 0.1 }, exploredMask: null, exploredEdits: 0 });
+    board.setAtlasSight({ kind: 'unlit' }, null);
+    gmViewSwitch.on = true; board.gmViewChanged();
+  });
+});
+
 // ── The Wall tool's Lights and Light zones modes (Atlas's place-light, light-zone) ───────────────────────────────────────
 feature('wall tool lights', async ({ page, shot }) => {
   const tool = (call, arg) => page.evaluate(call, arg);
