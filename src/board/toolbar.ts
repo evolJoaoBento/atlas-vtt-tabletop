@@ -10,6 +10,7 @@
 import { FOG_MIN, GROUND_NOISES, MAX_MARGIN, MAX_TILE, type GroundMode, type GroundSettings } from './ground';
 import type { LiquidKind, WaterMotion } from './water';
 import { setSvg } from '../svg';
+import { ToolbarAutoHide } from './toolbarAutoHide';
 import { atlasMeasureControlIcon, atlasMeasureEffectIcon, atlasMeasureIcon, atlasToolIcon, fogIcon, gmViewIcon, helpIcon, historyIcon, modeIcon, peekIcon, waterIcon } from './atlasToolIcons';
 import { peekButtonState, type PeekButtonState } from './lightingPeek';
 import { FogToolBars, paintSwitch, switchRow } from './fogToolBar';
@@ -205,6 +206,9 @@ export interface ToolbarActions {
   /** Whether the laser is on; choosing Move/Select or the laser pointer; the laser's colour and size, and changing them. */
   laserOn(): boolean;
   selectTool(tool: 'move' | 'laser'): void;
+  /** Atlas's "Show toolbar on hover" (its setting for every map; absent or false: the bars stay shown) and whether Atlas's command palette is open over the board. */
+  toolbarAutoHide?(): boolean;
+  paletteOpen?(): boolean;
   laser(): LaserSettings;
   setLaser(changes: Partial<LaserSettings>): void;
   /** Whether the initiative tracker shows on the board; showing or hiding it. */
@@ -376,6 +380,8 @@ export class BoardToolbar {
   /** Where Atlas's turn banner stands: centred above the toolbar (its `atlas-bottom-toolbar-row__above`). */
   readonly turnBannerHost: HTMLElement;
   private readonly bar: HTMLElement;
+  /** Show toolbar on hover (Atlas's setting): the toolbar and its bars show only near the pointer. */
+  private readonly autoHide: ToolbarAutoHide;
   /** Atlas 0.17's keyboard shortcuts bar, in the board's bottom-right corner (hidden until `setHelp`). */
   private readonly helpBar: HTMLElement;
   private readonly helpButton: HTMLButtonElement;
@@ -545,6 +551,13 @@ export class BoardToolbar {
     const line = el('div', 'atlas-tabletop-bar-line', this.row);
     const bar = el('div', 'atlas-vtt-toolbar atlas-main-toolbar atlas-tabletop-toolbar', line);
     this.bar = bar;
+    this.autoHide = new ToolbarAutoHide(this.row, {
+      on: () => !this.row.hidden && this.actions.toolbarAutoHide?.() === true,
+      paletteOpen: () => this.actions.paletteOpen?.() === true,
+      // The toolbar with the tool bars above it (the row's other children), then the shortcuts bar.
+      units: () => [[bar, ...([...this.row.children] as HTMLElement[]).filter((child) => child !== this.turnBannerHost && child !== line)], [this.helpBar]],
+      face: () => [...bar.querySelectorAll<HTMLElement>('[aria-pressed="true"], .is-active')].map((button) => button.dataset.toolbarId ?? button.getAttribute('aria-label') ?? '').join('|'),
+    });
     bar.setAttribute('role', 'toolbar');
     // Atlas's ToolButton: a wrapper, a span, and the button itself (a toolbar icon button).
     const toolIn = (parent: HTMLElement, svg: string, onClick: () => void): HTMLButtonElement => {
@@ -1514,6 +1527,7 @@ export class BoardToolbar {
 
   /** Shows the player view's state: open or not, its camera frozen or not (the freeze button only while it is open). */
   refresh(): void {
+    this.autoHide.sync();
     if (this.paintedPicker?.isOpen) this.syncPainted();
     this.refreshAtlasTools();
     this.refreshHelp();
@@ -2714,6 +2728,12 @@ export class BoardToolbar {
     this.row.hidden = hidden;
     // The row lays itself out as flex, which `hidden` alone does not undo.
     this.row.style.display = hidden ? 'none' : '';
+    this.autoHide.sync();
+  }
+
+  /** Atlas's "Show toolbar on hover" changed (or the board's toolbar did): the bars hide or show as it says. */
+  syncAutoHide(): void {
+    this.autoHide.sync();
   }
 
   private dropOutsideIfClosed(): void {
@@ -2836,6 +2856,7 @@ export class BoardToolbar {
   }
 
   dispose(): void {
+    this.autoHide.dispose();
     this.closeWater();
     this.closeMeasure();
     this.closeMeasureLook();

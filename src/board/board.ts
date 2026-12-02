@@ -342,6 +342,10 @@ export interface BoardHost {
   /** When a dragged token shows its distance (Atlas 0.15's setting); without it, always. */
   dragDistance?(): DragDistance;
   setDragDistance?(choice: DragDistance): void;
+  /** Atlas's "Show toolbar on hover" (Atlas 0.21's setting, vault-wide): the toolbar shows only near the pointer. Without it, the toolbar stays shown. */
+  toolbarAutoHide?(): boolean;
+  /** Whether Atlas's command palette is open over the board (a hidden toolbar's bars stay as they were while it is). */
+  paletteOpen?(): boolean;
   /** The GM's Measure tool choices (persisted across boards); defaults to `DEFAULT_MEASURE_TOOL`. */
   /** Atlas's Measure tool choices (the board's bar and Atlas's toolbar share them); null where Atlas has none (the board keeps its own). */
   measureTool?(): MeasureToolOptions | null;
@@ -1295,6 +1299,8 @@ export class Board {
       hasLevels: () => (this.map?.levels.length ?? 0) > 1,
       dragDistance: () => this.host.dragDistance?.() ?? 'always',
       setDragDistance: (choice) => { this.host.setDragDistance?.(choice); this.toolbar.refresh(); },
+      toolbarAutoHide: () => this.host.toolbarAutoHide?.() === true,
+      paletteOpen: () => this.host.paletteOpen?.() === true,
       ...(this.host.openMeasureRules && {
         openMeasureRules: () => this.host.openMeasureRules?.(),
         ...(this.host.canOpenMeasureRules && { canOpenMeasureRules: () => this.host.canOpenMeasureRules?.() === true }),
@@ -7195,6 +7201,11 @@ export class Board {
   /** Shows the board's toolbar, as its actions stand now (a player view opened or closed, the undo history changed). */
   refreshToolbar(): void {
     this.toolbar.refresh();
+  }
+
+  /** Atlas's "Show toolbar on hover" changed: the toolbar hides or shows as it says. */
+  syncToolbarAutoHide(): void {
+    this.toolbar.syncAutoHide();
   }
 
   /**

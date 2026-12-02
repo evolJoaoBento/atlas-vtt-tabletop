@@ -39,6 +39,8 @@ export interface AtlasSettingsService {
   getGmFogOpacity?(): unknown;
   setGmFogOpacity?(opacity: number): void;
   setDragDistance?(choice: DragDistance): void;
+  /** Atlas 0.21: whether the map's bars show only near the pointer ("Show toolbar on hover"). */
+  isToolbarAutoHide?(): unknown;
   /** What a turn change does (Atlas 0.8 on): the turn banner is on unless `banner` is false. */
   initiativeTurnOptions?(): { banner?: boolean; movesOnTurn?: boolean };
   setInitiativeTurnOptions?(changes: { banner?: boolean; movesOnTurn?: boolean }): void;
@@ -157,6 +159,12 @@ export class AtlasBridge {
     let choice: unknown = undefined;
     try { choice = typeof settings?.getDragDistance === 'function' ? settings.getDragDistance() : undefined; } catch { choice = undefined; }
     return readDragDistance(choice);
+  }
+
+  /** Atlas 0.21's "Show toolbar on hover" (its setting for every map); false without Atlas, or one that has none. */
+  toolbarAutoHide(): boolean {
+    const settings = this.settings();
+    try { return typeof settings?.isToolbarAutoHide === 'function' && settings.isToolbarAutoHide() === true; } catch { return false; }
   }
 
   /** Changes when a dragged token shows its distance in Atlas; false when Atlas is not there to keep it. */

@@ -51,6 +51,7 @@ const MEMBERS = [
   ['setLaserPointerSettings', 'atlasBridge.ts (settings service)'],
   ['getDragDistance', 'atlasBridge.ts (settings service)'],
   ['setDragDistance', 'atlasBridge.ts (settings service)'],
+  ['isToolbarAutoHide', 'atlasBridge.ts (settings service, 0.21: Show toolbar on hover)'],
   ['getDiceVolume', 'atlasBridge.ts (settings service)'],
   ['initiativeTurnOptions', 'turnBanner.ts (settings service: the Turn banner switch; absent = on)'],
   ['setInitiativeTurnOptions', 'trackerOptions.ts (settings service: the Turn banner row of the tracker menu; absent = no row)'],

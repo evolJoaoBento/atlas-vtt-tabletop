@@ -12418,3 +12418,88 @@ feature('toolbar tooltips', async ({ page, shot }) => {
   check('toolbar tooltips: every visible toolbar button of every mode shows a tooltip with its name', silent.size === 0, [...silent].join(', '));
   check('toolbar tooltips: no element of the toolbar, its menus or its bars keeps a native title', seen.size === 0, [...seen].slice(0, 12).join(' | '));
 });
+
+feature('toolbar on hover', async ({ page, shot }) => {
+  // Atlas 0.21's "Show toolbar on hover" on the board: read from Atlas's setting, bars show only near the pointer.
+  const row = '.atlas-tabletop-toolbar-row';
+  const bar = `${row} .atlas-tabletop-toolbar`;
+  const wait = (ms) => page.waitForTimeout(ms);
+  const state = (selector) => page.evaluate((selector) => { const e = document.querySelector(selector); if (!e) return null; const s = getComputedStyle(e); return { shown: s.visibility !== 'hidden' && Number(s.opacity) > 0.9, near: e.hasAttribute('data-near'), peek: e.hasAttribute('data-peek') }; }, selector);
+  const centre = () => page.evaluate((bar) => { const r = document.querySelector(bar).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }, bar);
+  const setOn = (on) => page.evaluate((on) => window.boardTest.setToolbarAutoHide(on), on);
+  await page.evaluate(() => { const { board, modes } = window.boardTest; modes.on = true; modes.mode = 'play'; board.refreshToolbar(); });
+  await page.mouse.move(5, 5);
+  await wait(300);
+  const off = await state(bar);
+  check('toolbar on hover: with the setting off the toolbar is shown and nothing hides', off?.shown === true && (await page.evaluate((row) => !document.querySelector(row).hasAttribute('data-chrome-auto-hide'), row)));
+
+  await setOn(true);
+  await wait(900);
+  check('toolbar on hover: the setting on hides the toolbar while the pointer is far from it', (await state(bar))?.shown === false);
+  const at = await centre();
+  await page.mouse.move(at.x, at.y, { steps: 4 });
+  await wait(700);
+  check('toolbar on hover: the pointer near the toolbar shows it', (await state(bar))?.shown === true && (await state(bar))?.near === true);
+  await shot('toolbar-on-hover-near');
+  await page.mouse.move(5, 5, { steps: 4 });
+  await wait(900);
+  check('toolbar on hover: the pointer going away hides it again', (await state(bar))?.shown === false);
+  await shot('toolbar-on-hover-far');
+
+  // A drag (a button held) that passes the toolbar does not bring it up.
+  await page.mouse.move(200, 150);
+  await page.mouse.down();
+  await page.mouse.move(at.x, at.y, { steps: 8 });
+  await wait(700);
+  const dragged = await state(bar);
+  await page.mouse.up();
+  check('toolbar on hover: a drag passing the toolbar does not show it', dragged?.shown === false && dragged?.near === false, JSON.stringify(dragged));
+  await page.mouse.move(5, 5, { steps: 4 });
+  await wait(700);
+
+  // A menu open in the toolbar keeps it while the pointer is away.
+  await page.mouse.move(at.x, at.y, { steps: 4 });
+  await wait(600);
+  await page.locator(`${bar} [data-toolbar-id="move-options"]`).click();
+  await wait(200);
+  await page.mouse.move(5, 5, { steps: 4 });
+  await wait(900);
+  check('toolbar on hover: the toolbar with a menu open stays shown', (await state(bar))?.shown === true);
+  await page.mouse.move(at.x, at.y, { steps: 4 });
+  await wait(500);
+  await page.locator(`${bar} [data-toolbar-id="move-options"]`).click();
+  await wait(200);
+  await page.mouse.move(5, 5, { steps: 4 });
+  await wait(900);
+  check('toolbar on hover: the toolbar goes once the menu is closed', (await state(bar))?.shown === false);
+
+  // A tool change shows the toolbar for a moment.
+  await page.evaluate(() => { const { board, modes } = window.boardTest; modes.mode = 'edit'; board.refreshToolbar(); });
+  await wait(450);
+  const peeking = await state(bar);
+  check('toolbar on hover: a change of tool shows the toolbar for a moment', peeking?.peek === true && peeking?.shown === true, JSON.stringify(peeking));
+  await wait(1800);
+  check('toolbar on hover: and it hides again after', (await state(bar))?.shown === false);
+
+  // The tool bars above the toolbar go and come with it.
+  await page.mouse.move(at.x, (await centre()).y, { steps: 4 });
+  await wait(600);
+  await page.locator(`${bar} button[aria-label="Fog Tool"]`).click();
+  await wait(400);
+  check('toolbar on hover: the tool bars above the toolbar show with it', (await state('.atlas-tabletop-fog-bars'))?.shown === true);
+  await page.mouse.move(5, 5, { steps: 4 });
+  await wait(900);
+  const bars = await state('.atlas-tabletop-fog-bars');
+  check('toolbar on hover: the tool bars hide with the toolbar', bars?.shown === false && (await state(bar))?.shown === false, JSON.stringify(bars));
+  await page.mouse.move(at.x, (await centre()).y, { steps: 4 });
+  await wait(600);
+  await page.locator(`${bar} button[aria-label="Fog Tool"]`).click();
+  await page.mouse.move(5, 5);
+
+  // Turning the setting off shows everything again, at once.
+  await setOn(false);
+  await wait(900);
+  const after = await state(bar);
+  check('toolbar on hover: the setting off shows the toolbar and takes the hiding away', after?.shown === true && (await page.evaluate((row) => !document.querySelector(row).hasAttribute('data-chrome-auto-hide') && !document.querySelector(row).querySelector('[data-near]'), row)), JSON.stringify(after));
+  await page.evaluate(() => { const { board, modes } = window.boardTest; modes.mode = 'play'; board.refreshToolbar(); });
+});

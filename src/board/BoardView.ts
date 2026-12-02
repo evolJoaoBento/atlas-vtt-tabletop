@@ -431,7 +431,7 @@ export class BoardView extends ItemView {
     this.initiative.onOpenChange = () => this.playerInitiative?.trackerChanged();
     this.widgets = new BoardWidgets(this.contentEl, this.app);
     // The Compact view and Turn banner switches are Atlas's own settings: a change made in Atlas's map or here redraws the tracker.
-    this.register(new AtlasBridge(this.app).onSettingsChange(() => { this.initiative?.render(); }));
+    this.register(new AtlasBridge(this.app).onSettingsChange(() => { this.initiative?.render(); this.board?.syncToolbarAutoHide(); }));
     this.studio = new CutsceneStudio(this.contentEl, this.studioHost());
     // Atlas's scene tabs over the board: switch scenes here, and present one with its eye, as in Atlas.
     this.sceneTabs = new SceneTabBar(this.contentEl, {
@@ -1815,6 +1815,9 @@ export class BoardView extends ItemView {
         };
       },
       dragDistance: () => new AtlasBridge(this.app).dragDistance(),
+      // Atlas's own "Show toolbar on hover": read live from Atlas, never copied.
+      toolbarAutoHide: () => new AtlasBridge(this.app).toolbarAutoHide(),
+      paletteOpen: () => this.atlasTools?.palette.isOpen() === true,
       setDragDistance: (choice) => {
         if (!new AtlasBridge(this.app).setDragDistance(choice)) new Notice('Tabletop: drag distance is kept in Atlas, which is not enabled.');
         this.board?.refreshToolbar();

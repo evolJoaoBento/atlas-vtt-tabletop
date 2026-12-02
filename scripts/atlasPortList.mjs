@@ -385,6 +385,9 @@ export const NEWER_ENTRIES = [
   'react/components/command-palette/DiceSettingsPanel.tsx',
   'react/components/command-palette/ExperimentalFeaturesPanel.tsx',
   'react/components/command-palette/GraphicsPanel.tsx',
+  // Show toolbar on hover (Atlas 0.21): how near the pointer must come (`isNear`, `unitIsNear`) and how long a tool change shows the toolbar.
+  'react/components/chrome-auto-hide/useChromeAutoHide.ts',
+  'react/components/chrome-auto-hide/useToolbarPeek.ts',
 ];
 
 /** Floor files the newer Atlas's version replaces (a superset: it only adds what the fog's room logic needs). */
