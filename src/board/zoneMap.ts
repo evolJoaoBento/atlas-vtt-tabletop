@@ -16,6 +16,8 @@
  * Pure, so it is tested without a card.
  */
 import { linearColor } from '../atlasPort/app/lighting/srgb';
+import { limitedMargin } from '../atlasPort/app/lighting/lightingConstants';
+import { DEFAULT_LIGHTING_QUALITY, pictureTexel } from '../atlasPort/app/lighting/lightingQuality';
 
 interface Point { x: number; y: number }
 export interface ZoneShape { id?: string; polygon: readonly Point[]; ambient: number; ambientColor?: string }
@@ -38,6 +40,11 @@ export interface ZoneMapInput {
   walls: readonly WallLine[];
   /** How far past its outline a dark zone lies on the walls. */
   wallReach: number;
+  /**
+   * How far from a wall's centre line the soft edge's way is blocked: Atlas traces it through the walls' capsule field, so a wall stops it
+   * within `wallRadius + fieldMargin` of its line, ends included (`wallCapsuleRadius`). Unset or 0: only a path crossing the line is stopped.
+   */
+  wallRadius?: number;
 }
 
 export interface ZoneMapData {
@@ -88,6 +95,25 @@ function meets(a: Point, b: Point, c: Point, d: Point): boolean {
   if (((o1 > 0 && o2 < 0) || (o1 < 0 && o2 > 0)) && ((o3 > 0 && o4 < 0) || (o3 < 0 && o4 > 0))) return true;
   const on = (p: Point, q: Point, r: Point, o: number): boolean => o === 0 && Math.min(p.x, q.x) <= r.x && r.x <= Math.max(p.x, q.x) && Math.min(p.y, q.y) <= r.y && r.y <= Math.max(p.y, q.y);
   return on(a, b, c, o1) || on(a, b, d, o2) || on(c, d, a, o3) || on(c, d, b, o4);
+}
+
+function pointToSegment(p: Point, a: Point, b: Point): number {
+  const dx = b.x - a.x, dy = b.y - a.y, len2 = dx * dx + dy * dy;
+  const t = len2 < 1e-9 ? 0 : Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2));
+  return Math.hypot(p.x - (a.x + dx * t), p.y - (a.y + dy * t));
+}
+/** The least distance between the segments a-b and c-d: 0 where they meet. */
+export function segmentGap(a: Point, b: Point, c: Point, d: Point): number {
+  if (meets(a, b, c, d)) return 0;
+  return Math.min(pointToSegment(a, c, d), pointToSegment(b, c, d), pointToSegment(c, a, b), pointToSegment(d, a, b));
+}
+
+/**
+ * The capsule Atlas gives a wall in the walls' field (`CapsuleField`: the wall's own segment grown by `wallRadius`, and the trace is
+ * stopped `fieldMargin` early, `limitedMargin`), for a map of this size and grid, at the lighting picture's texel (`pictureTexel`).
+ */
+export function wallCapsuleRadius(map: { width: number; height: number }, cell: number): number {
+  return limitedMargin(pictureTexel(map, DEFAULT_LIGHTING_QUALITY, cell));
 }
 
 export function buildZoneMap(input: ZoneMapInput): ZoneMapData | null {
@@ -161,7 +187,8 @@ export function buildZoneMap(input: ZoneMapInput): ZoneMapData | null {
 
   const blockers = (zone: ZoneShape): WallLine[] => {
     const xs = zone.polygon.map((p) => p.x), ys = zone.polygon.map((p) => p.y);
-    const lo = { x: Math.min(...xs) - margin, y: Math.min(...ys) - margin }, hi = { x: Math.max(...xs) + margin, y: Math.max(...ys) + margin };
+    const grow = margin + (input.wallRadius ?? 0);
+    const lo = { x: Math.min(...xs) - grow, y: Math.min(...ys) - grow }, hi = { x: Math.max(...xs) + grow, y: Math.max(...ys) + grow };
     return input.walls.filter((w) => Math.max(w.p1.x, w.p2.x) >= lo.x && Math.min(w.p1.x, w.p2.x) <= hi.x && Math.max(w.p1.y, w.p2.y) >= lo.y && Math.min(w.p1.y, w.p2.y) <= hi.y);
   };
 
@@ -169,6 +196,7 @@ export function buildZoneMap(input: ZoneMapInput): ZoneMapData | null {
   zones.forEach((zone, n) => {
     const local = locals(zone);
     const walls = soft > 0 ? blockers(zone) : [];
+    const radius = input.wallRadius ?? 0;
     const lightOf = lights[n]!;
     for (let j = 0; j < local.h; j++) {
       for (let i = 0; i < local.w; i++) {
@@ -178,7 +206,7 @@ export function buildZoneMap(input: ZoneMapInput): ZoneMapData | null {
         if (!share && d < soft) {
           const px = x0 + (local.i0 + i + 0.5) * texel, py = y0 + (local.j0 + j + 0.5) * texel;
           const from = { x: px, y: py }, to = { x: local.qx[at]!, y: local.qy[at]! };
-          if (!walls.some((w) => meets(from, to, w.p1, w.p2))) {
+          if (!walls.some((w) => (radius > 0 ? segmentGap(from, to, w.p1, w.p2) <= radius : meets(from, to, w.p1, w.p2)))) {
             const u = 1 - d / soft;
             share = u * u * (3 - 2 * u);
           }

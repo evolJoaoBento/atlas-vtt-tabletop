@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildZoneMap, softOf, zonesInEffect, type ZoneShape } from '../src/board/zoneMap';
+import { buildZoneMap, segmentGap, softOf, wallCapsuleRadius, zonesInEffect, type ZoneShape } from '../src/board/zoneMap';
 
 const square = (x: number, y: number, s: number, ambient = 0.5, extra: Partial<ZoneShape> = {}): ZoneShape => ({ ambient, ...extra, polygon: [{ x, y }, { x: x + s, y }, { x: x + s, y: y + s }, { x, y: y + s }] });
 const base = { scene: { ambient: 0.9 }, cell: 70, walls: [], wallReach: 8 };
@@ -82,4 +82,20 @@ test('zone map: walls take a dark zone with no soft edge, a little past its outl
 test('zone map: a big map keeps the picture to a size cap', () => {
   const data = buildZoneMap({ ...base, zones: [square(0, 0, 20000, 0.2)] })!;
   assert.ok(data.cols <= 1025 && data.rows <= 1025);
+});
+
+test('zone map: a wall stops the soft edge within its capsule, ends included, as Atlas wall field does (not only on its centre line)', () => {
+  const radius = wallCapsuleRadius({ width: 1200, height: 900 }, 70);
+  assert.ok(radius > 3 && radius < 10, `radius ${radius}`);
+  // A wall standing 3 px past the zone's edge ends where the path from (306, 200) back to the outline's nearest point (300, 200) runs
+  // 3 px from its end: it misses the centre line, and lies inside the capsule.
+  const near = [{ p1: { x: 303, y: 203 }, p2: { x: 303, y: 400 } }];
+  const line = buildZoneMap({ ...base, zones: [square(100, 100, 200, 0.2)], walls: near })!;
+  const capsule = buildZoneMap({ ...base, zones: [square(100, 100, 200, 0.2)], walls: near, wallRadius: radius })!;
+  assert.ok(at(line, line.mul, 306, 200) < 255, 'the centre line alone is missed');
+  assert.equal(at(capsule, capsule.mul, 306, 200), 255, 'the capsule stops it');
+  assert.ok(at(capsule, capsule.mul, 306, 150) < 255, 'beyond the end of the wall it is untouched');
+  // The gap between segments: 0 where they cross, else the nearest ends.
+  assert.equal(segmentGap({ x: 0, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }, { x: 10, y: 0 }), 0);
+  assert.equal(segmentGap({ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 5, y: 4 }, { x: 5, y: 9 }), 4);
 });

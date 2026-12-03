@@ -19,6 +19,7 @@ export interface ZoneInput {
   cell: number;
   walls: readonly WallLine[];
   wallReach: number;
+  wallRadius?: number;
 }
 
 const neutral = (value: number): THREE.DataTexture => {
@@ -58,7 +59,7 @@ export class ZoneLight {
 
   /** Lights the scene by these zones (none: as it was). Does nothing again for what it already shows. */
   update(input: ZoneInput | null): void {
-    const key = !input || input.zones.length === 0 ? '' : JSON.stringify([input.scene.ambient, input.scene.ambientColor ?? null, input.cell, input.wallReach, input.zones.map((z) => [z.polygon, z.ambient, z.ambientColor ?? null]), input.walls.map((w) => [w.p1.x, w.p1.y, w.p2.x, w.p2.y])]);
+    const key = !input || input.zones.length === 0 ? '' : JSON.stringify([input.scene.ambient, input.scene.ambientColor ?? null, input.cell, input.wallReach, input.wallRadius ?? 0, input.zones.map((z) => [z.polygon, z.ambient, z.ambientColor ?? null]), input.walls.map((w) => [w.p1.x, w.p1.y, w.p2.x, w.p2.y])]);
     if (key === this.key) return;
     this.key = key;
     const data = input && key !== '' ? buildZoneMap(input) : null;

@@ -141,6 +141,7 @@ import { WallSet, wallRise } from './wallPieces';
 import { LightRig } from './lightRig';
 import { DarknessLayer } from './darkness';
 import { ZoneLight } from './zoneLight';
+import { wallCapsuleRadius } from './zoneMap';
 import { memoryHookOn, zoneHookOn } from './zoneHook';
 import { BoardMarks } from './marks';
 import { AreaVolumes, areaVolumeOf, markShape, type AreaVolume } from './areaVolume';
@@ -4048,6 +4049,7 @@ export class Board {
     this.zoneLight.update({
       zones: map.zones, scene: { ambient, ambientColor: this.tintShown ?? this.host.tint() }, cell: map.grid.size, walls,
       wallReach: Math.max(this.host.wallThickness() * map.grid.size * 0.75, map.grid.size * 0.1),
+      wallRadius: wallCapsuleRadius(this.size, map.grid.size),
     });
   }
 
