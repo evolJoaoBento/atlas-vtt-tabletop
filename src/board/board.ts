@@ -6908,6 +6908,14 @@ export class Board {
   /** Paint on a door the board does not stand: kept, never shown. */
   private readonly unhungPaint = Object.assign(new THREE.Group(), { visible: false });
 
+  /** Whether door `id` stands shut (its leaf where its paint is kept); false for a door the board does not stand. */
+  doorIsShut(id: string): boolean {
+    const hinge = this.walls.doorHinge(id);
+    if (!hinge) return false;
+    const now = hinge.pivot.matrixWorld.elements;
+    return hinge.shut.elements.every((value, index) => Math.abs(value - now[index]!) < 1e-3);
+  }
+
   /** Where a place on a door's leaf as it stands now lies when the door is shut. */
   doorShut(door: string, at: Point3): Point3 | null {
     const hinge = this.walls.doorHinge(door);
@@ -7133,7 +7141,8 @@ export class Board {
 
   /** Draws the frame and handles of the selection over the board, in screen pixels: kept in size at every distance. */
   private drawInkHandles(): void {
-    const view = this.inkSelection.length > 0 ? this.inkHandles : null;
+    // Handles on paint on a door's leaf stand in the shut leaf's plane: they go while the door swings.
+    const view = this.inkSelection.length > 0 && !(this.inkHandles?.doors?.some((door) => !this.doorIsShut(door))) ? this.inkHandles : null;
     const hover = this.inkHover;
     const doc = this.canvas.ownerDocument;
     // Not while another tool is in hand: the handles and the outline are the Move tool's.

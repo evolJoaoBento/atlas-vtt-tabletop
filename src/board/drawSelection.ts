@@ -60,6 +60,8 @@ export interface DrawSelectionBoard {
   groundAt(x: number, y: number): number;
   /** Screen pixels to a map pixel at `at`. */
   zoomAt(at: Point3): number;
+  /** Whether door `id` stands shut: paint on its leaf has handles only then. */
+  doorIsShut(door: string): boolean;
   /** Shows the selection's handles (null: none). */
   showInkHandles(view: HandlesView | null): void;
   /** Shows Atlas's quiet outline of the drawing the pointer is over (null: none). */
@@ -438,14 +440,17 @@ export class BoardDrawSelection {
     const board = this.deps.board();
     const drawings = this.deps.store()?.getState().objects?.drawings;
     const cache = this.reshapeCache;
-    if (cache && cache.drawings === drawings && cache.selected === this.selected) return cache.value;
     let value: Reshaping | null = null;
-    if (board && this.selected.length > 0) {
-      const entries = this.selected.flatMap((id) => { const record = this.record(id); return record && !isLocked(record as never) ? [{ id, record }] : []; });
-      value = reshapingOf(entries, surfaceOf(entries, (at) => board.groundAt(at.x, at.y)));
+    if (cache && cache.drawings === drawings && cache.selected === this.selected) value = cache.value;
+    else {
+      if (board && this.selected.length > 0) {
+        const entries = this.selected.flatMap((id) => { const record = this.record(id); return record && !isLocked(record as never) ? [{ id, record }] : []; });
+        value = reshapingOf(entries, surfaceOf(entries, (at) => board.groundAt(at.x, at.y), (door) => board.doorIsShut(door)));
+      }
+      this.reshapeCache = { drawings, selected: this.selected, value };
     }
-    this.reshapeCache = { drawings, selected: this.selected, value };
-    return value;
+    // Paint on a door's leaf: handles only while the leaf stands shut, which is not what the cache is keyed by.
+    return value && board && value.doors.some((door) => !board.doorIsShut(door)) ? null : value;
   }
 
   // ── The quiet outline of what the pointer is over ──────────────────────────
@@ -473,7 +478,7 @@ export class BoardDrawSelection {
     const record = id && !this.selected.includes(id) ? this.record(id) : null;
     if (id && record) {
       const entry = { id, record };
-      const surface = surfaceOf([entry], (at) => board.groundAt(at.x, at.y));
+      const surface = surfaceOf([entry], (at) => board.groundAt(at.x, at.y), (door) => board.doorIsShut(door));
       hover = surface ? hoverOf(entry, surface) : null;
     }
     // The same drawing at the same place shows no new outline: nothing is told to the board.
@@ -485,7 +490,7 @@ export class BoardDrawSelection {
   /** Tells the board what handles to show now. */
   private showHandles(): void {
     const reshaping = this.reshaping();
-    this.deps.board()?.showInkHandles(reshaping ? { surface: reshaping.surface, handles: reshaping.handles, hot: this.hot } : null);
+    this.deps.board()?.showInkHandles(reshaping ? { surface: reshaping.surface, handles: reshaping.handles, hot: this.hot, doors: reshaping.doors } : null);
   }
 
   /** Where the pointer lies in `surface`'s plane. */
@@ -621,7 +626,7 @@ export class BoardDrawSelection {
       const read = line && record ? readDrawing(line.id, { ...planarOf(record, grip.reshaping.surface), ...reshape.place }) : null;
       if (read) handles = handlesOf([read]) ?? handles;
     }
-    board.showInkHandles({ surface: grip.reshaping.surface, handles, hot: grip.ref });
+    board.showInkHandles({ surface: grip.reshaping.surface, handles, hot: grip.ref, doors: grip.reshaping.doors });
   }
 
   /** The handle let go: what it showed is written, in one undo step. */

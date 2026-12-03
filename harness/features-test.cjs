@@ -11280,6 +11280,49 @@ feature('draw selection edit', async ({ page, shot }) => {
   }
   await tool(() => { const { drawSelection, pinStore } = window.boardTest; drawSelection.clear(); pinStore.setState({ objects: { ...pinStore.getState().objects, drawings: {} } }); });
   await wait(200);
+  // ── Part 5: paint on a door's leaf has handles while the door is shut ──
+  await tool(() => window.boardTest.board.setDrawTool(true));
+  const doorSpot = await tool(() => {
+    const { board } = window.boardTest;
+    const r = board.canvas.getBoundingClientRect();
+    for (let y = r.top + 40; y < r.bottom - 40; y += 6) for (let x = r.left + 40; x < r.right - 40; x += 6) { const hit = board.drawHit(x, y); if (hit?.door && !hit.floor && hit.at.h > 15) return { x, y, door: hit.door }; }
+    return null;
+  });
+  check('draw selection edit: a door\'s leaf is found to paint on', !!doorSpot, JSON.stringify(doorSpot));
+  if (doorSpot) {
+    await drag([doorSpot, { x: doorSpot.x + 6, y: doorSpot.y + 6 }, { x: doorSpot.x + 12, y: doorSpot.y }]);
+    await tool(() => window.boardTest.board.setDrawTool(false));
+    await tool(() => { const { pinStore, board } = window.boardTest; const state = pinStore.getState(); const drawings = Object.fromEntries(Object.entries(state.objects.drawings).filter(([, d]) => d.tabletop?.door)); pinStore.setState({ objects: { ...state.objects, drawings } }); board.annotationsChanged(); });
+    await wait(300);
+    const [leaf] = await drawings();
+    if (!leaf) check('draw selection edit: paint is left on the door', false);
+    else {
+      await tool((id) => window.boardTest.drawSelection.click(id, false), leaf.id);
+      await wait(300);
+      const names = await tool(() => [...document.querySelectorAll('.atlas-tabletop-ink-handles [data-handle]')].map((el) => el.getAttribute('data-handle')));
+      check('draw selection edit: paint on a shut door\'s leaf shows Atlas\'s frame and handles', names.includes('frame') && names.includes('turn') && names.some((n) => n.startsWith('corner')), JSON.stringify(names));
+      const corner = await handleAt('corner 1,1');
+      if (corner) {
+        const reach = (d) => Math.max(...d.points.map((q) => q.x * -d.tabletop.normal.y + q.y * d.tabletop.normal.x)) - Math.min(...d.points.map((q) => q.x * -d.tabletop.normal.y + q.y * d.tabletop.normal.x));
+        await drag([corner, { x: corner.x + 12, y: corner.y }, { x: corner.x + 24, y: corner.y }]);
+        const grown = (await drawings()).find((d) => d.id === leaf.id);
+        check('draw selection edit: a corner drag of paint on a door grows it along the leaf, naming the same door, in the same plane', Math.abs(reach(grown) - reach(leaf)) > 2 && grown.tabletop.door === leaf.tabletop.door && grown.points.every((q) => Math.abs((q.x - leaf.points[0].x) * leaf.tabletop.normal.x + (q.y - leaf.points[0].y) * leaf.tabletop.normal.y) < 1.5), JSON.stringify([reach(leaf), reach(grown), grown.tabletop]));
+        await undoKeys();
+      } else check('draw selection edit: paint on a door has a corner handle', false);
+      // The door swings: the handles go with the shut leaf's plane, and come back when it is shut again.
+      await tool((id) => { window.boardTest.board.walls.setOpen(id, true); window.boardTest.board.wake(true); }, doorSpot.door);
+      await page.waitForFunction((id) => !window.boardTest.board.doorIsShut(id), doorSpot.door, { timeout: 15000 }).catch(() => undefined);
+      await wait(400);
+      const open = await tool(() => document.querySelectorAll('.atlas-tabletop-ink-handles [data-handle]').length);
+      await tool((id) => { window.boardTest.board.walls.setOpen(id, false); window.boardTest.board.wake(true); }, doorSpot.door);
+      await page.waitForFunction((id) => window.boardTest.board.doorIsShut(id), doorSpot.door, { timeout: 15000 }).catch(() => undefined);
+      await wait(400);
+      const shut = await tool(() => document.querySelectorAll('.atlas-tabletop-ink-handles [data-handle]').length);
+      check('draw selection edit: the handles of paint on a door are away while the door is open and back when it is shut', open === 0 && shut > 4, JSON.stringify([open, shut]));
+    }
+  }
+  await tool(() => { const { drawSelection, pinStore } = window.boardTest; drawSelection.clear(); pinStore.setState({ objects: { ...pinStore.getState().objects, drawings: {} } }); });
+  await wait(200);
 });
 
 // ── Atlas's Wall tool (W, Shift+W here), Walls mode: chains and strokes on the floor, wall ends, Atlas's wall menu ───────────

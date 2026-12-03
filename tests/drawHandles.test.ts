@@ -32,6 +32,9 @@ test('the selection stands on one surface: the ground, a top, a face; several, o
   assert.equal(surfaceOf([ground, top], flat), null);
   const door: Entry = { id: 'd', record: { ...wall.record, tabletop: { ...(wall.record.tabletop as object), door: 'door-1' } } };
   assert.equal(surfaceOf([door], flat), null, "paint on a door's leaf turns with the leaf: no handles");
+  assert.equal(surfaceOf([door], flat, () => false), null, "a swung door's paint has no plane that holds still");
+  assert.equal(surfaceOf([door], flat, (id) => id === 'door-1')?.kind, 'face', "paint on a shut door's leaf lies in the plane its record names");
+  assert.deepEqual(reshapingOf([door], surfaceOf([door], flat, () => true))?.doors, ['door-1']);
   const other = wallFrame({ x: 100, y: 300 }, { x: 0, y: 1 })!;
   const further = { id: 'f', record: drawingOnWall({ type: 'pen', color: '#ffffff', width: 4, opacity: 1, points: [{ x: 0, y: -10 }, { x: 9, y: -10 }] }, other) as Record<string, unknown> };
   assert.equal(surfaceOf([wall, further], flat), null, 'a wall further along the map is another face');

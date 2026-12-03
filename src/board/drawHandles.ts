@@ -42,8 +42,12 @@ export interface Entry {
   record: Record_;
 }
 
-/** The surface the unlocked `entries` all lie on; null for none, for several, or for paint on a door's leaf. `ground` says how high the ground stands at a place. */
-export function surfaceOf(entries: readonly Entry[], ground: (at: Point) => number): Surface | null {
+/**
+ * The surface the unlocked `entries` all lie on; null for none, for several, or for paint on a door's leaf unless `shut` says that
+ * door stands shut (its paint is kept where the leaf stands shut, so there it lies in the plane its record names). `ground` says how
+ * high the ground stands at a place.
+ */
+export function surfaceOf(entries: readonly Entry[], ground: (at: Point) => number, shut?: (door: string) => boolean): Surface | null {
   let found: Surface | null = null;
   for (const { record } of entries) {
     const first = record.points?.[0] as Point | undefined;
@@ -51,7 +55,7 @@ export function surfaceOf(entries: readonly Entry[], ground: (at: Point) => numb
     const extra = readDrawExtra(record);
     let own: Surface;
     if (!extra) own = { kind: 'ground', h: ground(first) };
-    else if (extra.door) return null;
+    else if (extra.door && !shut?.(extra.door)) return null;
     else if (extra.top) own = { kind: 'top', h: extra.heights[0] ?? 0 };
     else {
       const frame = frameOfExtra(record.points, extra);
@@ -89,6 +93,13 @@ export function planarOf(record: Record_, surface: Surface): Record_ {
   return extra ? drawingInFrame(record as { points: Point[] }, extra, surface.frame) as Record_ : record;
 }
 
+/** The doors whose leaf paint the entries hold (the handles are theirs only while those stand shut). */
+export function doorsOf(entries: readonly Entry[]): string[] {
+  const doors = new Set<string>();
+  for (const { record } of entries) { const door = readDrawExtra(record)?.door; if (door) doors.add(door); }
+  return [...doors];
+}
+
 /** The selection as Atlas's handles take it: its drawings in the plane, and their handles. Null where nothing can be moved. */
 export interface Reshaping {
   surface: Surface;
@@ -96,6 +107,8 @@ export interface Reshaping {
   /** The drawings in the plane, in the order of `entries`. */
   annotations: DrawingAnnotation[];
   handles: HandleSet;
+  /** The doors whose leaf paint is among the drawings: the handles stand in the plane of the shut leaf, so only while these are shut. */
+  doors: string[];
 }
 
 /** The handles of the drawings `entries` (those unlocked) on `surface`; null where they have none. */
@@ -109,7 +122,7 @@ export function reshapingOf(entries: readonly Entry[], surface: Surface | null):
     annotations.push(read);
   }
   const handles = handlesOf(annotations as Annotation[]);
-  return handles ? { surface, entries: moved, annotations, handles } : null;
+  return handles ? { surface, entries: moved, annotations, handles, doors: doorsOf(moved) } : null;
 }
 
 /** Screen pixels a frame must reach across a side for that side to have a handle: a flatter shape is pressed to be moved, and its corners still scale it. */
@@ -239,6 +252,8 @@ export interface HandlesView {
   surface: Surface;
   handles: HandleSet;
   hot: HandleRef | null;
+  /** The doors whose paint the selection holds: the handles show only while they stand shut. */
+  doors?: readonly string[];
 }
 
 /** What the board shows of the drawing under the pointer: its own frame on the plane it lies on (Atlas's quiet outline). */
