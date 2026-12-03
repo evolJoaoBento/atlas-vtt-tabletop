@@ -141,6 +141,7 @@ function levelLayersFor(data: BoardData, materials: MaterialView, scenes: Pick<L
     const extras = extrasOf(map, legacy);
     const shapes = shapesOn(level.id);
     out.push({
+      level: level.id,
       elevation: levelRise(own.levels, shown, level.id, units),
       stands: { x: 0, y: 0, turn: 0 },
       image: map.background,

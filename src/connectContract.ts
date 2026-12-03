@@ -111,6 +111,8 @@ export interface BoardLook {
 
 /** A scene stacked with a map, as Tabletop hands it to Connect (vault paths, which Connect turns into asset ids). */
 export interface BoardLayerLook {
+  /** The Atlas level this layer is (a scene with levels); players are sent the levels below the one shown by what Atlas shows them of each (`BoardExtras.below`). */
+  level?: string;
   elevation: number;
   stands: { x: number; y: number; turn: number };
   /** The vault path of its floor image. */
