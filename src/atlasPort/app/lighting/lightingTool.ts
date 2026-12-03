@@ -1,6 +1,6 @@
 // Atlas source: src/app/lighting/lightingTool.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
-import type { TapPlacing } from '../../shims/atlasTypes';
+import type { TapPlacing } from '../types/tapPlacing';
 import type { ViewState } from '../types/viewState';
 
 /** How the lighting tool draws walls: corner by corner, or as a stroke. */

@@ -50,6 +50,8 @@ export const ATLAS_TEXT_KEYS = [
   'sceneLight.memoryNeeded',
   'sceneLight.memory.brushSize',
   'sceneLight.revealAll',
+  // Rooms bucket: the notice when a pour found no floor.
+  'rooms.bucketFoundNothing',
 ] as const;
 
 /** The fog tool's texts are Atlas 0.18's, the synced snapshot lacks them: `atlasTextFog.ts` has them (generated from 0.18). */

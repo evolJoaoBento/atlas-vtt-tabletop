@@ -406,6 +406,11 @@ export const NEWER_ENTRIES = [
   'types/tapPlacing.ts',
   'react/components/OpenShapeStrip.tsx',
   'react/components/PlacementHint.tsx',
+  // The Rooms bucket (experimental `roomBucket`): the floor a pour finds over the map's colours (`pouredFloor`, its window reader
+  // is the board's), the holes a carving pour fills; the board draws the spreading water itself (`src/board/wallBucket.ts`).
+  'pixi/lighting/roomBucket.ts',
+  'lighting/bucketFill/fillHoles.ts',
+  'experimental/experimentalFeatures.ts',
 ];
 
 /** Floor files the newer Atlas's version replaces (a superset: it only adds what the fog's room logic needs). */
