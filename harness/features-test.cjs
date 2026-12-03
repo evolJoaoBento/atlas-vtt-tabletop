@@ -12827,6 +12827,122 @@ feature('level openings', async ({ page, shot }) => {
 });
 
 
+// ── Level openings, the rest: what stands on the floor is open where the floor is ────────────────────────────────────
+feature('level openings rest', async ({ page, shot }) => {
+  const tool = (call, arg) => page.evaluate(call, arg);
+  const levelsText = (surfaces) => JSON.stringify({ version: 1, state: {
+    background: 'low.png', grid: { size: 70, enabled: true, visible: true, unitDistance: 5 },
+    levels: [{ id: 'ground', elevation: { bottom: 0, top: 10 } }, { id: 'upper', elevation: { bottom: 10, top: 20 }, background: 'up.png' }],
+    objects: { tokens: {}, walls: {}, levelSurfaces: surfaces, pins: {} },
+  } });
+  const square = (id, level, open, x0, y0, x1, y1) => ({ id, kind: 'level-surface', level, open, polygon: [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }] });
+  const hole = { o1: square('o1', 'upper', true, 280, 280, 420, 420) };
+  await tool(() => {
+    const solid = (colour) => { const c = document.createElement('canvas'); c.width = 1200; c.height = 900; const g = c.getContext('2d'); g.fillStyle = colour; g.fillRect(0, 0, 1200, 900); return c.toDataURL('image/png'); };
+    window.boardTest.images['low.png'] = solid('#d02020');
+    window.boardTest.images['up.png'] = solid('#2030d0');
+  });
+  const colour = (x, y) => tool(([x, y]) => {
+    const { board, project } = window.boardTest;
+    board.renderer.render(board.scene, board.view);
+    const at = project(x, y, 0);
+    const canvas = board.renderer.domElement;
+    const rect = canvas.getBoundingClientRect();
+    const gl = board.renderer.getContext();
+    const px = new Uint8Array(4);
+    gl.readPixels(Math.round((at.x - rect.left) * canvas.width / rect.width), Math.round(canvas.height - (at.y - rect.top) * canvas.height / rect.height), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    return [px[0], px[1], px[2]];
+  }, [x, y]);
+  const red = (c) => c[0] > c[2] + 30, blue = (c) => c[2] > c[0] + 30;
+  const setSurfaces = (surfaces) => tool((surfaces) => { const { pinStore } = window.boardTest; pinStore.setState({ objects: { ...pinStore.getState().objects, levelSurfaces: surfaces } }); }, surfaces);
+  const shaderErrors = [];
+  page.on('console', (m) => { if (m.type() === 'error' && /Shader Error|program not valid/.test(m.text())) shaderErrors.push(m.text().slice(0, 160)); });
+  await tool(() => { window.boardTest.shapes.length = 0; });
+  await tool(async ([text]) => {
+    const { board, readMap, shapes } = window.boardTest;
+    await board.load(readMap('m.atlasmap', text, 'upper'));
+    board.setStack([['ground', -2]].map(([id, elevation]) => ({ path: `atlas-level:${id}`, elevation, map: readMap('m.atlasmap', text, id), wallHeight: () => null, windowOf: () => null, wallWidth: () => null, wallMaterial: () => null, doorProp: () => null, doorFlip: () => null, lightHeight: () => 1, fogHeight: 1, wallThickness: 0.12, props: [], water: null, stands: { x: 0, y: 0, turn: 0 }, placement: () => null, style: () => 'disc' })));
+    // A raised shape over the hole's middle, and a drawing across it.
+    shapes.push({ id: 's1', outline: [{ x: 300, y: 300, h: 1 }, { x: 400, y: 300, h: 1 }, { x: 400, y: 400, h: 1 }, { x: 300, y: 400, h: 1 }], inner: [] });
+    board.refresh();
+    board.map.inks = [{ id: 'k1', points: [{ x: 250, y: 350 }, { x: 450, y: 350 }], color: '#20e020', width: 24, opacity: 1, closed: false, fill: null, holes: [], hidden: false, rank: 0, layer: 'map' }];
+    board.annotationsChanged();
+    board.camera.goal.yaw = 0; board.camera.goal.pitch = 1.5; board.camera.goal.target.x = 600; board.camera.goal.target.z = 450; board.camera.goal.distance = 1300; board.camera.snap(); board.wake(true);
+  }, [levelsText({})]);
+  await wait(700);
+  const whole = await colour(350, 350);
+  check('level openings rest: with no opening the shape top stands over the floor', !red(whole), JSON.stringify(whole));
+  const flags = () => tool(() => {
+    const { board } = window.boardTest;
+    const shape = [...board.shapesView.meshes.values()][0].mesh;
+    const tops = (Array.isArray(shape.material) ? shape.material : [shape.material]).map((m) => !!m.userData.openingCut);
+    return { shapes: tops, ink: board.inks.map((i) => !!i.cut), inkMat: board.inks.map((i) => !!i.object3d.material.userData.openingCut) };
+  });
+  const before = await flags();
+  check('level openings rest: no opening, no cut on shapes or drawings', before.shapes.every((x) => !x) && before.ink.every((x) => !x), JSON.stringify(before));
+
+  // An opening under the shape and the drawing: both are cut with the floor, the lower level shows through.
+  await setSurfaces(hole);
+  await wait(700);
+  const cut = await flags();
+  check('level openings rest: the shape\'s top and sides wear the cut', cut.shapes.length === 2 && cut.shapes.every((x) => x), JSON.stringify(cut));
+  check('level openings rest: the drawing on the ground wears the cut', cut.ink.length === 1 && cut.ink[0] && cut.inkMat[0], JSON.stringify(cut));
+  const through = await colour(350, 350);
+  check('level openings rest: over the hole the shape and the drawing are not drawn, the lower level shows', red(through), JSON.stringify(through));
+  const beside = await colour(300, 350);
+  check('level openings rest: the lower level shows through the hole where the shape stood too (not only in its middle)', red(beside), JSON.stringify(beside));
+  const outsideInk = await colour(435, 350);
+  check('level openings rest: the drawing outside the hole is still drawn', outsideInk[1] > outsideInk[0] + 30 && outsideInk[1] > outsideInk[2] + 30, JSON.stringify(outsideInk));
+  await shot('level-openings-rest');
+
+  // Liquids and the explored sheet.
+  await tool(() => { const a = window.boardTest.board.toolbarActions(); a.setWaterTool('fill'); a.setWaterFill(100); });
+  const box = await tool(() => { const r = window.boardTest.board.canvas.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+  await page.mouse.click(box.x, box.y);
+  await wait(500);
+  const wet = await tool(() => { const { board } = window.boardTest; const a = board.toolbarActions(); a.setWaterTool(null); return [...board.liquids.values()].map((s) => !!s.material.userData.openingCut); });
+  check('level openings rest: the painted liquid made over a hole is cut too', wet.length >= 1 && wet.every((x) => x), JSON.stringify(wet));
+  await tool(() => window.boardTest.board.toolbarActions().setWaterTool('erase'));
+  await tool(() => window.boardTest.board.toolbarActions().setWaterTool(null));
+
+  // The opening taken off puts everything back.
+  await setSurfaces({});
+  await wait(500);
+  const back = await flags();
+  const filled = await colour(350, 350);
+  check('level openings rest: the opening taken off puts the shape and the drawing back whole', back.shapes.every((x) => !x) && back.ink.every((x) => !x) && !red(filled), JSON.stringify({ back, filled }));
+  const wetBack = await tool(() => [...window.boardTest.board.liquids.values()].map((s) => !!s.material.userData.openingCut));
+  check('level openings rest: and the liquid whole', wetBack.every((x) => !x), JSON.stringify(wetBack));
+  check('level openings rest: no shader failed to compile with the cut on shapes, drawings and liquid', shaderErrors.length === 0, shaderErrors.join(' | '));
+
+  // Cost: no cut in the scene's materials while there is no opening (no copies, no patched shader), and turning the camera with one costs the same as without.
+  const turn = (cpu) => tool((cpu) => new Promise((resolve) => {
+    const { board } = window.boardTest;
+    const draw = board.renderer.render, tilt = board.tilt?.render;
+    if (cpu) { board.renderer.render = () => {}; if (board.tilt) board.tilt.render = () => {}; }
+    const times = [];
+    let last = performance.now(), n = 0;
+    const step = () => {
+      const now = performance.now();
+      times.push(now - last); last = now;
+      board.camera.goal.yaw += 0.03; board.camera.snap(); board.wake();
+      if (++n < 160) requestAnimationFrame(step);
+      else { board.renderer.render = draw; if (board.tilt) board.tilt.render = tilt; const t = times.slice(10).sort((a, b) => a - b); resolve({ median: t[Math.floor(t.length / 2)], p90: t[Math.floor(t.length * 0.9)] }); }
+    };
+    requestAnimationFrame(step);
+  }), cpu);
+  await turn(true);
+  const off = await turn(true);
+  await setSurfaces(hole);
+  await wait(700);
+  await turn(true);
+  const on = await turn(true);
+  console.log('LEVEL OPENINGS REST FRAME TIME', JSON.stringify({ off, on }));
+  check('level openings rest cost: turning the camera with shapes, a drawing and liquid cut costs within 2 ms of none (median, the board\'s own work per frame)', on.median - off.median <= 2, JSON.stringify({ off, on }));
+  await tool(() => { const { board, map, shapes } = window.boardTest; shapes.length = 0; board.setStack([]); return board.load(map); });
+  await wait(300);
+});
+
 // ── The Wall tool's Rooms mode, polish: the rock's shade, the ring under a still pointer ────────────────────────────────
 feature('wall tool rooms polish', async ({ page }) => {
   const tool = (call, arg) => page.evaluate(call, arg);

@@ -378,6 +378,7 @@ export class ElevationLayerView {
       const surface = new WaterSurface(mask, width, height, cell, motions[liquid], liquid);
       this.liquids.set(liquid, surface);
       this.content.add(surface.object3d);
+      if (this.cut) surface.setOpenings(this.cut);
     }
     if (this.liquids.size > 0) this.host.wake();
   }
@@ -659,6 +660,8 @@ export class ElevationLayerView {
     this.cut = cut;
     for (const material of [this.image, this.shade]) cutWith(material, cut);
     cutShadow(this.floor, this.image, cut);
+    this.shapes.setOpenings(cut);
+    for (const liquid of this.liquids.values()) liquid.setOpenings(cut);
     this.host.wake();
   }
 

@@ -14,6 +14,7 @@
  * built again only when the coverage or what is seen changed, so a board with no memory pays nothing per frame.
  */
 import * as THREE from 'three';
+import { cutWith, type OpeningCut } from './openingCut';
 import type { ExploredSnapshot } from './exploredMemory';
 import type { SightCells } from './atlasSight';
 
@@ -71,6 +72,8 @@ const dataTexture = (data: Uint8Array, width: number, height: number): THREE.Dat
 export class ExploredLayer {
   readonly object3d = new THREE.Mesh();
   private material: THREE.ShaderMaterial | null = null;
+  /** The cut of the floor under it, if the floor has openings. */
+  private cut: OpeningCut | null = null;
   private memory: THREE.DataTexture | null = null;
   private live: THREE.DataTexture | null = null;
   private fromSnapshot: ExploredSnapshot | null = null;
@@ -107,6 +110,7 @@ export class ExploredLayer {
         uniforms: { uMemory: { value: null }, uLive: { value: null }, uLiveScale: { value: new THREE.Vector2(1, 1) }, uMode: { value: 0 }, uTint: { value: new THREE.Color(0xffffff) } },
       });
       this.object3d.material = this.material;
+      if (this.cut) cutWith(this.material, this.cut);
     }
     const size = `${map.width}x${map.height}`;
     if (size !== this.size) {
@@ -153,6 +157,12 @@ export class ExploredLayer {
     if (!shown || !material) return;
     material.uniforms.uMode!.value = look === 'tint' ? 1 : 0;
     if (look === 'tint' && tint) material.uniforms.uTint!.value.set(tint);
+  }
+
+  /** The sheet is open where the level's floor has openings (`cut`): the memory of a floor is not drawn over a hole. Kept for a sheet made later. */
+  setOpenings(cut: OpeningCut | null): void {
+    this.cut = cut;
+    if (this.material) cutWith(this.material, cut);
   }
 
   private clear(): void {

@@ -84,8 +84,14 @@ export function cutWith(material: THREE.Material, cut: OpeningCut | null): void 
     const now = material.userData.openingCut as OpeningCut;
     shader.uniforms.uOpenMask = now.mask;
     shader.uniforms.uOpenFrame = now.frame;
-    shader.vertexShader = `${VERTEX}${shader.vertexShader}`.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vOpenAt = (modelMatrix * vec4(transformed, 1.0)).xz;');
-    shader.fragmentShader = `${FRAGMENT}${shader.fragmentShader}`.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>\n${TEST}`);
+    // A sheet with a shader of its own (the explored memory's) has no chunks to hook: its main is, and the vertex it reads is `position`.
+    const raw = (material as THREE.ShaderMaterial).isShaderMaterial === true;
+    shader.vertexShader = raw
+      ? `${VERTEX}${shader.vertexShader}`.replace(/void main\(\)\s*\{/, 'void main() {\n  vOpenAt = (modelMatrix * vec4(position, 1.0)).xz;')
+      : `${VERTEX}${shader.vertexShader}`.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vOpenAt = (modelMatrix * vec4(transformed, 1.0)).xz;');
+    shader.fragmentShader = raw
+      ? `${FRAGMENT}${shader.fragmentShader}`.replace(/void main\(\)\s*\{/, `void main() {${TEST}`)
+      : `${FRAGMENT}${shader.fragmentShader}`.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>\n${TEST}`);
   };
   material.customProgramCacheKey = () => `${key()}|opening-cut`;
   material.needsUpdate = true;

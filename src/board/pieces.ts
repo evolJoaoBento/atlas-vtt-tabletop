@@ -20,6 +20,7 @@ import { hexCenter, ringDiameter, tokenDiameter } from './geometry';
 import { isDowned, type BoardGrid, type BoardIcon, type BoardInk, type BoardPin, type BoardText, type BoardToken } from './mapModel';
 import { inkTriangles3d, type InkGround } from './ink3d';
 import { PROP_FILL } from './propSize';
+import { cutWith, type OpeningCut } from './openingCut';
 import type { ResourceDefinition } from './resources';
 import { mapIconSvg } from './mapIcons';
 import { pinShownName } from './pinIcons';
@@ -846,6 +847,20 @@ export class InkPiece {
       fill.renderOrder = this.object3d.renderOrder - 0.5e-4;
       this.object3d.add(fill);
     }
+  }
+
+  /** The cut it wears now (the floor under a drawing on the ground has openings), kept for the check. */
+  cut: OpeningCut | null = null;
+
+  /**
+   * A drawing on the ground is open where the level's floor has openings (`cut`): its line and inside are not over a hole. One drawn on an
+   * upright face (a wall's) is left whole, the wall is not cut. Null puts it whole.
+   */
+  setOpenings(cut: OpeningCut | null): void {
+    if (this.ink.wall) return;
+    this.cut = cut;
+    cutWith(this.object3d.material as THREE.Material, cut);
+    for (const child of this.object3d.children) if (child instanceof THREE.Mesh) cutWith(child.material as THREE.Material, cut);
   }
 
   dispose(): void {

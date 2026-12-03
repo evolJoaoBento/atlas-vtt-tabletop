@@ -2042,6 +2042,8 @@ export class Board {
       const piece = new InkPiece(ink, ground);
       this.inkKeys.set(piece, key);
       this.scene.add(piece.object3d);
+      const cut = this.openingCuts.get('shown');
+      if (cut) piece.setOpenings(cut);
       return piece;
     });
     for (const piece of keptInks.values()) piece.dispose();
@@ -6024,7 +6026,7 @@ export class Board {
       this.openingsRead = readOpenings(mapLevels, map.level, map.levelSurfaces, this.size);
     }
     const read = this.openingsRead;
-    this.cutFloor('shown', read?.mask ?? null, (cut) => surface.setOpenings(cut));
+    this.cutFloor('shown', read?.mask ?? null, (cut) => this.cutShown(surface, cut));
     for (const [key, view] of [...this.layerViews, ...this.parked]) {
       const id = key.startsWith(LEVEL_KEY) ? key.slice(LEVEL_KEY.length) : null;
       this.cutFloor(key, (id !== null ? read?.below.find((one) => one.id === id)?.mask : null) ?? null, (cut) => view.setOpenings(cut));
@@ -6040,6 +6042,19 @@ export class Board {
       for (const [key, view] of this.layerViews) view.object3d.visible = this.host.layerHidden?.(key) !== true && !closed.has(key);
     }
     this.wake(true);
+  }
+
+  /**
+   * What stands on the shown level's floor is cut where the floor is: the floor itself, the raised shapes' tops and sides, the painted
+   * liquids, the drawings on the ground and the explored memory's sheet. (The zones' light has no sheet of its own: it is read by the
+   * floor's and the shapes' own materials, so it goes with them.) Things made later take the cut when they are made.
+   */
+  private cutShown(surface: BoardSurface, cut: OpeningCut | null): void {
+    surface.setOpenings(cut);
+    this.shapesView.setOpenings(cut);
+    for (const liquid of this.liquids.values()) liquid.setOpenings(cut);
+    for (const ink of this.inks) ink.setOpenings(cut);
+    this.explored.setOpenings(cut);
   }
 
   /** Gives a floor its cut (or takes it away, and lets the mask go), keeping the same cut while the floor has one. */
@@ -8055,6 +8070,8 @@ export class Board {
     this.liquids.get(liquid)?.dispose();
     this.liquids.set(liquid, surface);
     this.scene.add(surface.object3d);
+    const cut = this.openingCuts.get('shown');
+    if (cut) surface.setOpenings(cut);
     return surface;
   }
 

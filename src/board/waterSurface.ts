@@ -9,6 +9,7 @@
  * The same sheet draws lava and acid (`liquidShaders.ts`): one sheet for each liquid, each with its own motion.
  */
 import * as THREE from 'three';
+import { cutWith, type OpeningCut } from './openingCut';
 import { ACID_BODY, LAVA_BODY, LAVA_EMISSION, LIQUID_HEAD } from './liquidShaders';
 import { LAVA_STYLES, WATER_MOTION_KINDS, type LiquidKind, type WaterMask, type WaterMotion } from './water';
 
@@ -227,6 +228,11 @@ export class WaterSurface {
     this.object3d.raycast = () => {};
     this.motion = motion;
     this.setMotion(motion);
+  }
+
+  /** The sheet is open where the level's floor has openings (`cut`, shared with the floor's): nothing over a hole. Null puts it whole. */
+  setOpenings(cut: OpeningCut | null): void {
+    cutWith(this.material, cut);
   }
 
   /** The mask changed (painted, erased): shown at the next frame. */
