@@ -14399,3 +14399,78 @@ feature('wall look zones unlit', async ({ page, shot }) => {
   const gone = await tool(() => { const { board } = window.boardTest; return { ...board.zoneInfo(), stamp: board.icons.map((i) => i.object3d.material.customProgramCacheKey()) }; });
   check('wall look zones unlit: the last zone gone, nothing is held and the stamp has no zone chunk', gone.zones === 0 && gone.pictures === 0 && gone.hooked === false && gone.stamp.every((k) => !/zone/.test(k)), JSON.stringify(gone));
 });
+
+// ── Wall look parity: openings also cut stamps, texts, the sea and the painted background's liquids ──────────────────────
+feature('wall look openings', async ({ page, shot }) => {
+  const tool = (call, arg) => page.evaluate(call, arg);
+  const levelsText = (surfaces) => JSON.stringify({ version: 1, state: {
+    background: 'low.png', grid: { size: 70, enabled: true, visible: true, unitDistance: 5 },
+    levels: [{ id: 'ground', elevation: { bottom: 0, top: 10 } }, { id: 'upper', elevation: { bottom: 10, top: 20 }, background: 'up.png' }],
+    objects: { tokens: {}, walls: {}, levelSurfaces: surfaces, pins: {} },
+  } });
+  const square = (id, level, open, x0, y0, x1, y1) => ({ id, kind: 'level-surface', level, open, polygon: [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }] });
+  const hole = { o1: square('o1', 'upper', true, 280, 280, 420, 420) };
+  await tool(() => {
+    const solid = (colour) => { const c = document.createElement('canvas'); c.width = 1200; c.height = 900; const g = c.getContext('2d'); g.fillStyle = colour; g.fillRect(0, 0, 1200, 900); return c.toDataURL('image/png'); };
+    window.boardTest.images['low.png'] = solid('#d02020');
+    window.boardTest.images['up.png'] = solid('#2030d0');
+  });
+  const colour = (x, y) => tool(([x, y]) => {
+    const { board, project } = window.boardTest;
+    board.renderer.render(board.scene, board.view);
+    const at = project(x, y, 0);
+    const canvas = board.renderer.domElement;
+    const rect = canvas.getBoundingClientRect();
+    const gl = board.renderer.getContext();
+    const px = new Uint8Array(4);
+    gl.readPixels(Math.round((at.x - rect.left) * canvas.width / rect.width), Math.round(canvas.height - (at.y - rect.top) * canvas.height / rect.height), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    return [px[0], px[1], px[2]];
+  }, [x, y]);
+  const red = (c) => c[0] > c[2] + 30 && c[0] > c[1] + 30;
+  const setSurfaces = (surfaces) => tool((surfaces) => { const { pinStore } = window.boardTest; pinStore.setState({ objects: { ...pinStore.getState().objects, levelSurfaces: surfaces } }); }, surfaces);
+  const shaderErrors = [];
+  page.on('console', (m) => { if (m.type() === 'error' && /Shader Error|program not valid/.test(m.text())) shaderErrors.push(m.text().slice(0, 160)); });
+  await tool(() => { window.boardTest.shapes.length = 0; });
+  await tool(async ([text]) => {
+    const { board, readMap, groundState } = window.boardTest;
+    await board.load(readMap('m.atlasmap', text, 'upper'));
+    board.setStack([['ground', -2]].map(([id, elevation]) => ({ path: `atlas-level:${id}`, elevation, map: readMap('m.atlasmap', text, id), wallHeight: () => null, windowOf: () => null, wallWidth: () => null, wallMaterial: () => null, doorProp: () => null, doorFlip: () => null, lightHeight: () => 1, fogHeight: 1, wallThickness: 0.12, props: [], water: null, stands: { x: 0, y: 0, turn: 0 }, placement: () => null, style: () => 'disc' })));
+    board.map.inks = [];
+    board.map.icons = [{ id: 's1', icon: 'door-closed', x: 350, y: 300, color: '#ffffff', size: 70, opacity: 1, rotation: 0, hidden: false, rank: 0 }, { id: 's2', icon: 'door-closed', x: 520, y: 300, color: '#ffffff', size: 70, opacity: 1, rotation: 0, hidden: false, rank: 1 }];
+    board.map.texts = [{ id: 'x1', x: 350, y: 390, text: 'MMM', fontSize: 30, fontFamily: 'Arial', color: '#20e020', backgroundColor: '#20e020', padding: 10, borderRadius: 0, opacity: 1, align: 'center', bold: false, italic: false, rotation: 0, scale: 1 }];
+    board.annotationsChanged();
+    groundState.value = { ...groundState.value, mode: 'water' };
+    board.refresh();
+    board.camera.goal.yaw = 0; board.camera.goal.pitch = 1.5; board.camera.goal.target.x = 600; board.camera.goal.target.z = 450; board.camera.goal.distance = 1300; board.camera.snap(); board.wake(true);
+  }, [levelsText({})]);
+  await wait(1200);
+  const flags = () => tool(() => {
+    const { board } = window.boardTest;
+    return {
+      icons: board.icons.map((i) => !!i.object3d.material.userData.openingCut), texts: board.texts.map((t) => !!t.object3d.material.userData.openingCut),
+      sea: !!board.seaPlane.surface?.material.userData.openingCut, bed: !!board.seaPlane.bed.material.userData.openingCut, seaHere: board.seaPlane.object3d.parent !== null,
+      painted: !!board.painted.cut,
+    };
+  });
+  const before = await flags();
+  check('wall look openings: no opening, nothing of stamps, texts, sea or painted liquids is cut', before.seaHere && before.icons.length === 2 && before.icons.every((x) => !x) && before.texts.every((x) => !x) && !before.sea && !before.bed && !before.painted, JSON.stringify(before));
+  await setSurfaces(hole);
+  await wait(900);
+  const cut = await flags();
+  check('wall look openings: a hole cuts the stamps, the text, the sea and its bed, and the painted liquids\' cut is the floor\'s', cut.icons.every((x) => x) && cut.texts.every((x) => x) && cut.sea && cut.bed && cut.painted, JSON.stringify(cut));
+  const stamp = await colour(350, 300), word = await colour(350, 390), outside = await colour(520, 300);
+  check('wall look openings: over the hole the stamp and the text are not drawn, the lower level shows', red(stamp) && red(word), JSON.stringify({ stamp, word }));
+  check('wall look openings: a stamp beside the hole is still drawn', !red(outside), JSON.stringify(outside));
+  await shot('wall-look-openings');
+  // A stamp or text made while the floor has an opening takes the cut as it is made.
+  await tool(() => { const { board } = window.boardTest; board.map.icons = [...board.map.icons, { id: 's3', icon: 'door-closed', x: 380, y: 340, color: '#ffffff', size: 40, opacity: 1, rotation: 0, hidden: false, rank: 2 }]; board.annotationsChanged(); });
+  await wait(500);
+  const later = await tool(() => window.boardTest.board.icons.map((i) => !!i.object3d.material.userData.openingCut));
+  check('wall look openings: a stamp made while there is a hole is cut too', later.length === 3 && later.every((x) => x), JSON.stringify(later));
+  await setSurfaces({});
+  await wait(700);
+  const back = await flags();
+  check('wall look openings: the opening taken off puts everything back whole', back.icons.every((x) => !x) && back.texts.every((x) => !x) && !back.sea && !back.bed && !back.painted, JSON.stringify(back));
+  check('wall look openings: no shader failed to compile with the cut on stamps, texts and the sea', shaderErrors.length === 0, shaderErrors.join(' | '));
+  await tool(() => { const { groundState, board } = window.boardTest; groundState.value = { ...groundState.value, mode: 'board' }; board.refresh(); });
+});

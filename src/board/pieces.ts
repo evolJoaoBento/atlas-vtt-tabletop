@@ -730,6 +730,16 @@ export class IconPiece {
     return this.icon.id;
   }
 
+  /** The cut it wears now (the floor under a stamp on the ground has openings), kept for the check. */
+  cut: OpeningCut | null = null;
+
+  /** A stamp on the ground is open where the level's floor has openings (`cut`); one on an upright face or a wall's top is left whole. Null puts it whole. */
+  setOpenings(cut: OpeningCut | null): void {
+    if (this.icon.wall) return;
+    this.cut = cut;
+    cutWith(this.object3d.material as THREE.Material, cut);
+  }
+
   dispose(): void {
     this.disposed = true;
     disposeTree(this.object3d, true);
@@ -785,6 +795,15 @@ export class TextPiece {
     this.object3d.rotation.y = -THREE.MathUtils.degToRad(label.rotation);
     // In Atlas 0.16's one order of drawings, texts and stamps: a box drawn over a text hides it.
     this.object3d.renderOrder = 2 + label.rank * 1e-4;
+  }
+
+  /** The cut it wears now, kept for the check. */
+  cut: OpeningCut | null = null;
+
+  /** A text is open where the level's floor has openings (`cut`). Null puts it whole. */
+  setOpenings(cut: OpeningCut | null): void {
+    this.cut = cut;
+    cutWith(this.object3d.material as THREE.Material, cut);
   }
 
   dispose(): void {

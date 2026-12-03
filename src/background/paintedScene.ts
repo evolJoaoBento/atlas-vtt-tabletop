@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import type { LoadedMaterial } from '../materials';
 import { LIQUID_KINDS, type LiquidKind } from '../board/water';
 import { WaterSurface } from '../board/waterSurface';
+import type { OpeningCut } from '../board/openingCut';
 import type { PaintedLook } from '../board/groundPlane';
 import type { LoadedBackground } from './backgroundData';
 import { paintedGroundMaterial, splatTexture } from './paintedGround';
@@ -165,6 +166,15 @@ export class PaintedScene {
     }
   }
 
+  /** The cut of the shown level's floor, kept so a sheet made later takes it. */
+  private cut: OpeningCut | null = null;
+
+  /** The liquid sheets are open where the shown level's floor has openings (`cut`); null puts them whole. */
+  setOpenings(cut: OpeningCut | null): void {
+    this.cut = cut;
+    for (const surface of this.liquids.values()) surface.setOpenings(cut);
+  }
+
   /** Moves the liquids on to this time, in seconds. */
   tick(seconds: number): void {
     for (const surface of this.liquids.values()) surface.tick(seconds);
@@ -259,6 +269,7 @@ export class PaintedScene {
       // (which lies a hair under the map), past it the beds the ground sinks to lie under it. It is never under the map.
       surface.object3d.position.set(area.width / 2, 0, area.height / 2);
       this.object3d.add(surface.object3d);
+      if (this.cut) surface.setOpenings(this.cut);
       this.liquids.set(kind, surface);
     }
     // Only a new forest is made: one standing (or loading) for the same background and map stays as it is.

@@ -2145,6 +2145,8 @@ export class Board {
       }
       const piece = new IconPiece(icon, () => this.wake(true), iconGround.height?.(icon.x, icon.y) ?? 0);
       this.scene.add(piece.object3d);
+      const cut = this.openingCuts.get('shown');
+      if (cut) piece.setOpenings(cut);
       return piece;
     });
     for (const piece of kept.values()) piece.dispose();
@@ -2162,6 +2164,8 @@ export class Board {
       }
       const piece = new TextPiece(text);
       this.scene.add(piece.object3d);
+      const cut = this.openingCuts.get('shown');
+      if (cut) piece.setOpenings(cut);
       return piece;
     });
     for (const piece of keptTexts.values()) piece.dispose();
@@ -6243,6 +6247,10 @@ export class Board {
     this.shapesView.setOpenings(cut);
     for (const liquid of this.liquids.values()) liquid.setOpenings(cut);
     for (const ink of this.inks) ink.setOpenings(cut);
+    for (const icon of this.icons) icon.setOpenings(cut);
+    for (const text of this.texts) text.setOpenings(cut);
+    this.seaPlane.setOpenings(cut);
+    this.painted.setOpenings(cut);
     this.explored.setOpenings(cut);
   }
 

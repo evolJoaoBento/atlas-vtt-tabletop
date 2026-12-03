@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { WaterMask, type LiquidKind, type WaterMotion } from './water';
 import { WaterSurface } from './waterSurface';
+import { cutWith, type OpeningCut } from './openingCut';
 
 /** How deep the bed lies, in squares. */
 const DEPTH = 2.5;
@@ -16,6 +17,8 @@ export class SeaPlane {
   private surface: WaterSurface | null = null;
   private readonly bed: THREE.Mesh;
   private key = '';
+  /** The cut of the shown level's floor, kept so a sheet made later takes it. */
+  private cut: OpeningCut | null = null;
 
   constructor() {
     this.object3d.name = 'sea';
@@ -46,11 +49,19 @@ export class SeaPlane {
       // own depth offset (it is drawn over painted floors) never brings it up through the map far from the camera.
       this.surface.object3d.position.set(area.width / 2, -area.cell * 0.1, area.height / 2);
       this.object3d.add(this.surface.object3d);
+      if (this.cut) this.surface.setOpenings(this.cut);
       this.bed.scale.set(reach, 1, reach);
       this.bed.position.set(area.width / 2, -DEPTH * area.cell, area.height / 2);
       this.bed.visible = liquid !== 'lava';
     }
     this.surface?.setMotion(motion);
+  }
+
+  /** The sea (and its bed) is open where the shown level's floor has openings (`cut`, shared with the floor's); null puts it whole. */
+  setOpenings(cut: OpeningCut | null): void {
+    this.cut = cut;
+    this.surface?.setOpenings(cut);
+    cutWith(this.bed.material as THREE.Material, cut);
   }
 
   /** Moves the liquid on to this time, in seconds. */
