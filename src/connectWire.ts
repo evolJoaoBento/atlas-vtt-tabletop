@@ -117,6 +117,9 @@ export interface BoardPropRecord { id: string; asset: string; x: number; y: numb
 
 export interface BoardLighting { enabled: boolean; ambient: number; ambientColor: string | null }
 
+/** One of Atlas's light zones: an area with its own ambient light (a copy of Connect's `BoardZoneRecord`). */
+export interface BoardZoneRecord { polygon: Array<{ x: number; y: number }>; ambient: number; ambientColor?: string }
+
 /**
  * A scene stacked with the one shown (an elevation layer): its floor and the walls, doors, lights and props standing in it,
  * at its height and place. Never what is on it (tokens, pins, notes, fog). Materials are those of `BoardExtras.materials`.
@@ -276,6 +279,8 @@ export interface BoardExtras {
   shapes?: BoardShapeRecord[];
   /** The ground round the map; absent: the map on its table, as before. Sent with the first part only. */
   ground?: BoardGround;
+  /** The scene's light zones where players see any of them, in Atlas's order; absent for none (or from an older Connect). Sent with the first part only. */
+  zones?: BoardZoneRecord[];
 }
 
 export interface BoardCamera {

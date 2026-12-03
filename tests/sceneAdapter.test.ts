@@ -160,3 +160,14 @@ test("a player's board stands a drawing the GM painted on a wall in it, and draw
   assert.deepEqual(map.inks.find((ink) => ink.id === 'odd')!.wall, { heights: [5, 5], normal: { x: 0, y: 1 } }, 'heights that do not fit its points, still in its face: kept on the wall, at their mean');
   assert.deepEqual(map.icons[0]!.wall, { heights: [30], normal: { x: 0, y: 1 } });
 });
+
+test("the light zones Connect sends become the map's zones, in order, with their tint", () => {
+  const zones = [
+    { polygon: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }], ambient: 0.2 },
+    { polygon: [{ x: 200, y: 0 }, { x: 300, y: 0 }, { x: 300, y: 100 }], ambient: 0.9, ambientColor: '#ff0000' },
+  ];
+  const { map } = boardFromScene(scene(), { ...extras, zones });
+  assert.equal(map.zones?.length, 2);
+  assert.deepEqual(map.zones?.map((zone) => [zone.ambient, zone.ambientColor ?? null]), [[0.2, null], [0.9, '#ff0000']]);
+  assert.equal(boardFromScene(scene(), extras).map.zones, undefined);
+});

@@ -332,6 +332,8 @@ export function boardFromScene(scene: PlayerSceneLike, given: BoardExtras | null
       tokenSettings: { showNameplates: true, showInstanceBadges: true, hiddenResources: [] },
       tokens, pins, icons, texts, initiative, inks, fog, darkness, walls, lights,
       lighting: extras ? { ...extras.lighting } : { enabled: false, ambient: 1, ambientColor: null },
+      // The GM's light zones as Connect sent them: the board lights them as it does the GM's (`zoneLight.ts`).
+      ...(extras?.zones?.length ? { zones: extras.zones.map((zone, i) => ({ id: `zone-${i}`, kind: 'light-zone' as const, polygon: zone.polygon.map((p) => ({ ...p })), ambient: zone.ambient, ...(zone.ambientColor ? { ambientColor: zone.ambientColor } : {}) })) } : {}),
       rawGrid: null,
       measures: [], measuresElsewhere: [], liquids: [],
     },
