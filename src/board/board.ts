@@ -6918,7 +6918,8 @@ export class Board {
   private drawInkHandles(): void {
     const view = this.inkHandles;
     const doc = this.canvas.ownerDocument;
-    if (!view || this.inkSelection.length === 0) {
+    // Not while another tool is in hand: the handles are the Move tool's.
+    if (!view || this.inkSelection.length === 0 || !this.selectsInk()) {
       if (this.inkHandlesSvg && this.inkHandlesSvg.style.display !== 'none') this.inkHandlesSvg.style.display = 'none';
       this.inkHandlesDrawn = '';
       return;
