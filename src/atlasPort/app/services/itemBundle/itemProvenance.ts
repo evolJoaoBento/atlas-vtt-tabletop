@@ -1,4 +1,4 @@
-// Atlas source: src/app/services/itemBundle/itemProvenance.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/services/itemBundle/itemProvenance.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * Where an item installed from the Armarium came from, kept in the item's own file (a template's

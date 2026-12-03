@@ -1,4 +1,4 @@
-// Atlas source: src/app/lighting/lightPresetChoice.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/lighting/lightPresetChoice.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * Choosing among a collection's light presets: the light a preset gives, the preset a light
@@ -39,6 +39,7 @@ export function emissionOf(preset: LightPresetDefinition): LightEmission {
     ...(preset.darkness && { darkness: true }),
     ...(preset.priority !== undefined && preset.priority !== 0 && { priority: preset.priority }),
     ...(preset.angle !== undefined && { angle: preset.angle }),
+    ...(preset.innerAngle !== undefined && { innerAngle: preset.innerAngle }),
   };
 }
 

@@ -1,4 +1,4 @@
-// Atlas source: src/app/packages/components/asset-manager/components/SectionHeader.tsx @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/packages/components/asset-manager/components/SectionHeader.tsx @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import React from 'react';
 import { ChevronDown } from 'lucide-react';

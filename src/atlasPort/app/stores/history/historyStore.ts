@@ -1,4 +1,4 @@
-// Atlas source: src/app/stores/history/historyStore.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/stores/history/historyStore.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { createStore, type StoreApi } from 'zustand';
 import { createAttribution } from './historyActor';
@@ -55,7 +55,7 @@ export interface TrackedStore {
   /** The branches undo tracks, and how deep. */
   depths: UndoDepths;
   read: () => HistorySnapshot;
-  /** Writes below every other middleware: never recorded, never saved by itself. */
+  /** Writes below immer and persist: never recorded, never saved by itself. */
   write: (slice: HistorySnapshot) => void;
 }
 

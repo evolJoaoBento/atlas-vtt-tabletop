@@ -1,4 +1,4 @@
-// Atlas source: src/app/input/touchMenuPoint.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/input/touchMenuPoint.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * Where a finger's long press asked for a context menu. The menu that opens there stands with its

@@ -1,4 +1,4 @@
-// Atlas source: src/app/dice3d/atlasCell.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/dice3d/atlasCell.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /** The face atlas of a die: one square cell per face, plus a blank one for chamfers and corners. */
 

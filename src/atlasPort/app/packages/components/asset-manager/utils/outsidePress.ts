@@ -1,4 +1,4 @@
-// Atlas source: src/app/packages/components/asset-manager/utils/outsidePress.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/packages/components/asset-manager/utils/outsidePress.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * What lies outside the asset manager's window in the document yet belongs to it or to what opened over it: a press

@@ -1,4 +1,4 @@
-// Atlas source: src/app/soundLibrary/soundLengths.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/soundLibrary/soundLengths.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /** Files read for their length at one time: a row in view never waits long, and fast scrolling asks little of the disk. */
 const AT_ONCE = 2;

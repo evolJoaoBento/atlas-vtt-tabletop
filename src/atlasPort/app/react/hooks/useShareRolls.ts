@@ -1,4 +1,4 @@
-// Atlas source: src/app/react/hooks/useShareRolls.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/react/hooks/useShareRolls.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { useAtlasStore } from '../../../shims/viewStore';
 import { useAtlasUI } from '../../../shims/atlasUI';
@@ -19,5 +19,5 @@ export function useShareRolls(): ShareRolls | null {
   const shown = useShowDiceRolls(app ?? undefined);
   const settings = SettingsService.forApp(app ?? undefined);
   if (isPlayerView || !settings) return null;
-  return { shown, onToggle: () => settings.setLocalPlayerViewSettings({ showDiceRolls: !shown }) };
+  return { shown, onToggle: () => settings.set('localPlayerView', { showDiceRolls: !shown }) };
 }

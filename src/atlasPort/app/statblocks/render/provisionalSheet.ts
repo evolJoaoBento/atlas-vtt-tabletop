@@ -1,4 +1,4 @@
-// Atlas source: src/app/statblocks/render/provisionalSheet.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/statblocks/render/provisionalSheet.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * A tile just placed in the template editor shows no field until it is named.

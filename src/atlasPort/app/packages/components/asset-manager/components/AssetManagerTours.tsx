@@ -1,4 +1,4 @@
-// Atlas source: src/app/packages/components/asset-manager/components/AssetManagerTours.tsx @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/packages/components/asset-manager/components/AssetManagerTours.tsx @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import React from 'react';
 import { Tutorial } from '../../../../onboarding/Tutorial';
@@ -31,7 +31,7 @@ export function AssetManagerTours({ isOpen, settings, crud, tags, statblock, onS
       ]} action={{ label: t('am.tour.showMaps'), onClick: onShowMaps }} />
     );
   }
-  if (settings?.getSetting('onboarding').tokenImported) {
+  if (settings?.get('onboarding').tokenImported) {
     return (
       <Tutorial settings={settings} id="tokenStatblocks" steps={[
         { title: t('am.tour.statblockTitle'), body: tPointer('am.tour.statblockBody'), selector: '.atlas-asset-manager-main' },

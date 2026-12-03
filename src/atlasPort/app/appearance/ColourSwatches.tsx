@@ -1,10 +1,10 @@
-// Atlas source: src/app/appearance/ColourSwatches.tsx @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/appearance/ColourSwatches.tsx @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { presetOfAccent } from './accentColour';
 import { COLOUR_PRESETS } from './colourPresets';
-import { IvyLeaf } from './IvyLeaf.tsx';
+import { IvyLeaf } from './IvyLeaf';
 import { LabelTooltip } from '../packages/components/primitives/tooltip';
 import { t } from '../../shims/i18n';
 import { debounce } from '../../utils/debounce';

@@ -1,4 +1,4 @@
-// Atlas source: src/app/services/statblockImageKeys.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/services/statblockImageKeys.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * The frontmatter fields of a statblock note that may name its artwork, in the

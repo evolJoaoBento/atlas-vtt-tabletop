@@ -10,7 +10,7 @@ import { DIE_TYPES, type DieType } from './kit/faces';
 import { defaultDice, edgeOf, MAX_DICE, type DiceRules, type RollRequest } from './rollRules';
 import { at } from '../atlasPort/atlasText';
 import { presetText } from '../atlasPort/app/react/components/dice/presetLook';
-import { presetFaceParts } from '../atlasPort/app/react/components/dice/presetFace';
+import { presetFaceParts } from '../atlasPort/app/react/components/dice/presetFaceParts';
 import { STANDARD_ROW_CHANGE } from '../atlasPort/app/react/components/dice/diceShelf';
 import { placeKey, rowColumns, rowPlaces, type RowPlace } from './diceRow';
 import { buildRowEditor } from './diceRowEditor';

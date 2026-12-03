@@ -1,4 +1,4 @@
-// Atlas source: src/app/ui/atlasButton.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/ui/atlasButton.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { setIcon, type Setting } from 'obsidian';
 import { buttonClasses, type ButtonSize, type ButtonVariant } from '../packages/components/primitives/buttonClasses';

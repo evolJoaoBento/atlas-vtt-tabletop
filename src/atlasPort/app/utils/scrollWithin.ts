@@ -1,4 +1,4 @@
-// Atlas source: src/app/utils/scrollWithin.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/utils/scrollWithin.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 type Edges = Record<'top' | 'bottom' | 'left' | 'right', number>;
 type EdgesOf = (element: Element) => Edges;

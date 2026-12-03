@@ -1,4 +1,4 @@
-// Atlas source: src/app/stores/annotationsSlice.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/stores/annotationsSlice.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * Drawings and texts (annotations) in the view store: scene objects, each action one store write

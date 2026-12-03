@@ -1,4 +1,4 @@
-// Atlas source: src/app/dice3d/dieColours.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/dice3d/dieColours.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * Dice in a colour of their own: the dice a dice set colours ("Sun" in gold).

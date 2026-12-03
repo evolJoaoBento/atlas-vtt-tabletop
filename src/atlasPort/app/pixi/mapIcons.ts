@@ -1,4 +1,4 @@
-// Atlas source: src/app/pixi/mapIcons.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/pixi/mapIcons.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { t } from '../../shims/i18n';
 import { getPinIconDefinition, PIN_ICON_PATHS, type PinIconId } from '../types/pinIcons';

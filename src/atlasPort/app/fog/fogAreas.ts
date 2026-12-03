@@ -1,4 +1,4 @@
-// Atlas source: src/app/fog/fogAreas.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/fog/fogAreas.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * Fog that was revealed from its menu and can be hidden again: a revealing lasso or rectangle

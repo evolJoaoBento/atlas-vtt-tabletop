@@ -1,4 +1,4 @@
-// Atlas source: src/app/statblocks/bundles/bundleTemplates.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/statblocks/bundles/bundleTemplates.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * Statblock templates in collection bundles (§4.3, §6.5): the templates an export carries, the

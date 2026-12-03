@@ -1,4 +1,4 @@
-// Atlas source: src/app/services/itemBundle/vaultItems.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/services/itemBundle/vaultItems.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * The vault's shareable items: its own statblock templates, user game system presets and dice

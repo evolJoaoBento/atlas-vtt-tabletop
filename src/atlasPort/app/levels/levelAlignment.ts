@@ -1,4 +1,4 @@
-// Atlas source: src/app/levels/levelAlignment.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/levels/levelAlignment.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { readMapStretch, sameStretch, type MapStretch } from '../grid/mapStretch';
 import type { GridState } from '../../shims/atlasTypes';

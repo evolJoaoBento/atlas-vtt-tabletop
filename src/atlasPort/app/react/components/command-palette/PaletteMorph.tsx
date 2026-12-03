@@ -1,4 +1,4 @@
-// Atlas source: src/app/react/components/command-palette/PaletteMorph.tsx @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/react/components/command-palette/PaletteMorph.tsx @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { animate, AnimatePresence, motion, useIsPresent, useMotionValue, type Variants } from 'framer-motion';

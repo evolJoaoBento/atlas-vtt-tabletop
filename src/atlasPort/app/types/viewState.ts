@@ -1,4 +1,4 @@
-// Atlas source: src/app/types/viewState.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/types/viewState.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import type { TokenEntity, Character, NotePin, TextElement, DrawingStroke } from '../../shims/atlasTypes';
 import type { FogOperation } from './fogTypes';
@@ -18,6 +18,8 @@ import type { KeptMeasure } from '../measure/measureTypes';
 import type { TurnMove } from '../../shims/atlasTypes';
 import type { SavedPlayerFrame } from '../../shims/atlasTypes';
 import type { SceneSound } from '../../shims/atlasTypes';
+import type { FogLook } from '../../shims/atlasTypes';
+import type { SceneWeather } from '../../shims/atlasTypes';
 
 /** Data read from a map view, independent of the store and persistence services. */
 export interface ViewState extends ViewUIState {
@@ -96,6 +98,10 @@ export interface ViewState extends ViewUIState {
   playerFrames: SavedPlayerFrame[];
   /** The moods this scene links to; saved with the map, never undo-tracked. */
   sound: SceneSound | null;
+  /** What the fog looks like where it covers; saved with the map, never undo-tracked. */
+  fogLook: FogLook;
+  /** The weather over the scene, null for none; saved with the map, never undo-tracked. Read with `readSceneWeather`. */
+  weather: SceneWeather | null;
   /** What the players' tokens have explored, as a PNG data URL; saved with the map, never undo-tracked. */
   exploredMask: string | null;
   /** The explored memories of the levels above the first, by level id; the first level's is `exploredMask`. */

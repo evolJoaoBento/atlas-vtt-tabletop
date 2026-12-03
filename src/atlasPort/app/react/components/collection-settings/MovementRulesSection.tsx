@@ -1,4 +1,4 @@
-// Atlas source: src/app/react/components/collection-settings/MovementRulesSection.tsx @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/react/components/collection-settings/MovementRulesSection.tsx @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * MovementRulesSection — The steps a token's movement falls into (one move, a second one), each a

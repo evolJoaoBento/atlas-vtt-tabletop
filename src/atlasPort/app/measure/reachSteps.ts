@@ -1,4 +1,4 @@
-// Atlas source: src/app/measure/reachSteps.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/measure/reachSteps.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * The steps a reach set by hand moves in: a token's height and its aura, which the token menu's

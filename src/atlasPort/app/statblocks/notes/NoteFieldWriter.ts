@@ -1,4 +1,4 @@
-// Atlas source: src/app/statblocks/notes/NoteFieldWriter.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/statblocks/notes/NoteFieldWriter.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * The one writer of statblock note values (§8.1 invariant 6, §8.4, §8.5).

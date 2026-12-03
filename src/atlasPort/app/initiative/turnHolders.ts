@@ -1,4 +1,4 @@
-// Atlas source: src/app/initiative/turnHolders.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/initiative/turnHolders.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * Who holds the turn of a running fight, as the map's marker, the turn banner, the GM's camera and

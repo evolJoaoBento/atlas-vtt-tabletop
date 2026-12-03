@@ -1,4 +1,4 @@
-// Atlas source: src/app/statblocks/render/blockDisplay.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/statblocks/render/blockDisplay.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * Whether a block shows, and with what: its own values, its fallback, or (in

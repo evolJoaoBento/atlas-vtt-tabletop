@@ -1,4 +1,4 @@
-// Atlas source: src/app/statblocks/notes/openEditors.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/statblocks/notes/openEditors.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * The Markdown views that hold a note, in every window (spike S2).

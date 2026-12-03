@@ -1,4 +1,4 @@
-// Atlas source: src/app/tools/pinPlaceFlyout.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/tools/pinPlaceFlyout.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { PIN_PLACE_GROUPS, getPinIconDefinition, type PinIconId, type PinPlaceGroup } from '../types/pinIcons';
 import { visibleViewport } from '../host/visibleViewport';

@@ -1,7 +1,8 @@
-// Atlas source: src/app/services/assetTransfer/assetTransfer.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/services/assetTransfer/assetTransfer.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import type { App } from 'obsidian';
 import { AssetService, type Asset } from '../../../shims/assetService';
+import { tokenArtwork } from '../assetBelongings';
 import { refersToFiles, rewriteText, toBuffer } from '../collectionBundle/bundleContent';
 import type { BundleFile } from '../collectionBundle/bundleFormat';
 import { CollectionReferenceCollector } from '../collectionBundle/collectionReferences';
@@ -13,7 +14,7 @@ import { snapshotOwnerOf } from '../../snapshots/snapshotPaths';
 import { dropSceneLinksFromJson } from '../sceneLinks';
 import { sceneAdoption, unlessUnreadable, type SceneAdoption, type TextRewrite } from './sceneAdoption';
 import { TransferFiles } from './transferFiles';
-import { planTransfer, tokenArtwork, type TransferMode, type TransferStep } from './transferPlan';
+import { planTransfer, type TransferMode, type TransferStep } from './transferPlan';
 import { tagsToRegister, transferredRecord } from './transferRecords';
 
 export interface AssetTransferRequest {

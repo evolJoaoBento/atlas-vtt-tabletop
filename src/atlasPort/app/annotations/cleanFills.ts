@@ -1,4 +1,4 @@
-// Atlas source: src/app/annotations/cleanFills.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/annotations/cleanFills.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * Which fills are known to need no cleaning: an outline that does not cross itself, on the

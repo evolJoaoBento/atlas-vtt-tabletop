@@ -1,4 +1,4 @@
-// Atlas source: src/app/react/components/command-palette/PlayerViewSettingsPanel.tsx @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/react/components/command-palette/PlayerViewSettingsPanel.tsx @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import React from 'react';
 import { MonitorUp } from 'lucide-react';
@@ -27,8 +27,8 @@ const renderAudience = ({ id, label, audience, onChange }: ResourceAudienceChoic
 
 /** The sliders: how large the players' initiative list is, and how many cards it shows. */
 function InitiativeLookSliders({ settings }: { settings: SettingsService | undefined }): React.ReactElement {
-  const values: AtlasSettings['localPlayerView'] = settings?.getLocalPlayerViewSettings() ?? DEFAULT_SETTINGS.localPlayerView;
-  const update = (changes: Partial<AtlasSettings['localPlayerView']>): void => settings?.setLocalPlayerViewSettings(changes);
+  const values: AtlasSettings['localPlayerView'] = settings?.get('localPlayerView') ?? DEFAULT_SETTINGS.localPlayerView;
+  const update = (changes: Partial<AtlasSettings['localPlayerView']>): void => settings?.set('localPlayerView', changes);
   const initiativeScale = initiativeScaleOf(values.initiativeScale);
   const maxCards = initiativeMaxCardsOf(values.initiativeMaxCards);
   return (

@@ -1,4 +1,4 @@
-// Atlas source: src/app/services/collectionBundle/bundleSnapshots.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/services/collectionBundle/bundleSnapshots.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import type { Asset, SceneAsset } from '../../../shims/assetService';
 import { legacySnapshotFolderFor, snapshotOwnerOf } from '../../snapshots/snapshotPaths';

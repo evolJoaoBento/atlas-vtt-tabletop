@@ -1,8 +1,8 @@
-// Atlas source: src/app/services/collectionBundle/pathRemap.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/services/collectionBundle/pathRemap.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { COLLECTIONS_DIR, ATLAS_VTT_DIR, GLOBAL_ASSETS_DIR } from '../../../shims/assetService';
 import { ID_MATCHED_ROLES, REUSABLE_FILE_ROLES, SNAPSHOT_FILE_ROLES, type BundleFile, type BundleFileRole } from './bundleFormat';
-import { sceneThumbnailPath } from './collectionReferences';
+import { sceneThumbnailPath } from '../assetBelongings';
 import { baseName, parentPath } from '../../utils/pathUtils';
 import { sceneSnapshotFolder } from '../../snapshots/snapshotPaths';
 import { mapStrings } from '../../utils/mapStrings';

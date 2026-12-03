@@ -1,4 +1,4 @@
-// Atlas source: src/app/react/components/collection-settings/fan/fanArc.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/react/components/collection-settings/fan/fanArc.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * Where the round buttons of a fan sit: on an arc around the thing they act

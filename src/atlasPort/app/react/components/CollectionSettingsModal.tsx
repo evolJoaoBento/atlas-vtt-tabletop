@@ -1,4 +1,4 @@
-// Atlas source: src/app/react/components/CollectionSettingsModal.tsx @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/react/components/CollectionSettingsModal.tsx @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * CollectionSettingsModal
@@ -20,7 +20,6 @@ import { useSystemPresets } from '../hooks/useSystemPresets';
 import { useDiceSets } from '../hooks/useDiceSets';
 import { useCollectionSettingsDraft } from './collection-settings/useCollectionSettingsDraft';
 import { collectionRulesView } from './collection-settings/collectionRulesView';
-import { useExperimentalFeature } from '../hooks/useExperimentalFeature';
 import { DefaultWidgetsTab } from './collection-settings/DefaultWidgetsTab';
 import { resourceFieldSuggestions } from '../../resources/resourceFieldSuggestions';
 import { useModifierFieldOffer } from './collection-settings/useModifierFieldOffer';
@@ -57,14 +56,10 @@ interface CollectionSettingsModalProps {
 
 export type CollectionSettingsTab = Exclude<SettingsTab, 'initiative'>;
 
-/** The tabs in order; Statblocks only while the statblock editor is switched on. */
-function collectionTabs(statblockEditorOn: boolean): readonly CollectionSettingsTab[] {
-  return [
-    'system', 'dice', 'grid', 'vision', 'widgets', 'conditions', 'resources',
-    ...(statblockEditorOn ? ['statblocks' as const] : []),
-    'creatureFilters', 'loot', 'party',
-  ];
-}
+/** The tabs in order. */
+const COLLECTION_TABS: readonly CollectionSettingsTab[] = [
+  'system', 'dice', 'grid', 'vision', 'widgets', 'conditions', 'resources', 'statblocks', 'creatureFilters', 'loot', 'party',
+];
 
 export function CollectionSettingsModal({
   isOpen,
@@ -74,7 +69,6 @@ export function CollectionSettingsModal({
   onEditTemplate,
 }: CollectionSettingsModalProps): React.ReactElement | null {
   const { app } = useAtlasUI();
-  const statblockEditorOn = useExperimentalFeature('statblockEditor');
   const assetService = app ? AssetService.getInstance(app) : null;
   const systemPresets = useSystemPresets(app);
   const diceSets = useDiceSets(app);
@@ -166,7 +160,7 @@ export function CollectionSettingsModal({
           />
         );
       case 'statblocks':
-        return app && statblockEditorOn && (
+        return app && (
           <StatblocksTab
             app={app}
             collectionId={collectionId}
@@ -233,7 +227,7 @@ export function CollectionSettingsModal({
       size="fullscreen"
     >
       <RulesSettingsTabs
-        tabs={collectionTabs(statblockEditorOn)}
+        tabs={COLLECTION_TABS}
         activeTab={activeTab}
         onTabChange={setActiveTab}
         draft={draft}

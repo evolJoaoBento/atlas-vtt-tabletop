@@ -1,4 +1,4 @@
-// Atlas source: src/app/services/library/libraryPaths.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/services/library/libraryPaths.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { ATLAS_VTT_DIR, COLLECTIONS_DIR, collectionFolderPath, collectionIdOfPath } from '../assetPaths';
 import { recordFilePath } from '../vault-sync/assetFiles';

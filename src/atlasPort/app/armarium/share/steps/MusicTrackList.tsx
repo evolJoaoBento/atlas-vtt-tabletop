@@ -1,4 +1,4 @@
-// Atlas source: src/app/armarium/share/steps/MusicTrackList.tsx @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/armarium/share/steps/MusicTrackList.tsx @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import React, { useCallback, useId, useLayoutEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react';
 import { GripVertical, X } from 'lucide-react';

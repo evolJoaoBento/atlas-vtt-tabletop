@@ -1,4 +1,4 @@
-// Atlas source: src/app/gameSystems/presetValidation.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/gameSystems/presetValidation.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * Reads user presets from their files, and the game system rules they and campaigns store. A file

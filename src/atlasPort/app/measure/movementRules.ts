@@ -1,4 +1,4 @@
-// Atlas source: src/app/measure/movementRules.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/measure/movementRules.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * How a game system reads a token's movement: the steps a move falls into, each a multiple of the

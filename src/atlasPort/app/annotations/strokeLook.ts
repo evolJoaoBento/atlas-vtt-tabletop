@@ -1,4 +1,4 @@
-// Atlas source: src/app/annotations/strokeLook.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/annotations/strokeLook.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * How a line is drawn beyond its plain stroke: its dashes, its arrowheads, and the outline of its

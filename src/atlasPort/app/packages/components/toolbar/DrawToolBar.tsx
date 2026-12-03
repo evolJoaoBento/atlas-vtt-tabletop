@@ -1,4 +1,4 @@
-// Atlas source: src/app/packages/components/toolbar/DrawToolBar.tsx @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/packages/components/toolbar/DrawToolBar.tsx @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import React, { useEffect } from "react"
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion"
@@ -6,6 +6,7 @@ import type { DrawMode } from "../../../annotations/annotationTypes"
 import { t } from "../../../../shims/i18n"
 import { useHotkeyLabels } from "../../../keyboard/useMapHotkeys"
 import { useAtlasStore } from "../../../../shims/viewStore"
+import { barShown } from "../../../stores/viewSurfaces"
 import { MOTION_FAST_MS, easeOut } from "../../../utils/motion"
 import { TooltipProvider } from "../primitives/tooltip"
 import { DrawModeTool } from "./DrawModeTools"
@@ -13,7 +14,6 @@ import { PlacingMenu } from "./DrawToolMenus"
 import { DRAW_MODE_CHOICES, drawModeChoice, drawModeTools, drawModeUnavailable } from "./drawToolChoices"
 import { ChoiceButtons, GroupBreak, ToolOptionsBars } from "./ToolOptionsBar"
 import { useDrawStyle } from "./useDrawStyle"
-import { shownTool } from "../../../measure/heldRuler"
 
 /** Why the bars take no choice now, or null: drawing is done in the GM's view, and the session view shows the players'. */
 function useLockedReason(): string | null {
@@ -33,8 +33,7 @@ function useLockedReason(): string | null {
  * while the toolbar is arranged.
  */
 export function DrawToolBar(): React.ReactElement {
-  const shown = useAtlasStore((state) => shownTool(state) === 'draw' && !state.isPlayerView
-    && !state.isToolbarEditing && !state.isMapLoading)
+  const shown = useAtlasStore((state) => barShown(state, 'draw'))
   return <ToolOptionsBars shown={shown}><DrawBars /></ToolOptionsBars>
 }
 

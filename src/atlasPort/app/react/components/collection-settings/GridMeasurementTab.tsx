@@ -1,4 +1,4 @@
-// Atlas source: src/app/react/components/collection-settings/GridMeasurementTab.tsx @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/react/components/collection-settings/GridMeasurementTab.tsx @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * GridMeasurementTab — How the collection measures: what its ruler shows, what one square spans,

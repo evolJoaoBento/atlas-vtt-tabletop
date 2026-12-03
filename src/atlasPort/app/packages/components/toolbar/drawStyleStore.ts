@@ -1,4 +1,4 @@
-// Atlas source: src/app/packages/components/toolbar/drawStyleStore.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/packages/components/toolbar/drawStyleStore.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /** The Draw tool's style in a view's store: what is selected there, and a pick written to it. */
 

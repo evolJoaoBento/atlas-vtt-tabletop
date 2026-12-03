@@ -1,4 +1,4 @@
-// Atlas source: src/app/services/PlayerWidgetBar.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/services/PlayerWidgetBar.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import type { ViewAtlasState } from '../../shims/paletteSettings';
 import type { AnyWidget, ClockWidget, CounterWidget, TimerWidget } from '../../shims/atlasTypes';
@@ -57,10 +57,10 @@ export class PlayerWidgetBar extends PlayerSceneOverlay<WidgetScene> {
 
   constructor(private readonly settings: SettingsService) {
     super({ cls: 'atlas-vtt-plugin', attr: { id: 'atlas-player-widgets' } }, settings);
-    this.shape = playersListShape(settings.initiativeLayout());
+    this.shape = playersListShape(settings.get('initiativeLayout'));
     // The GM's layout is no player setting: the widgets are laid out anew when the players' list changes shape
     this.stopLayout = settings.onChange(() => {
-      const shape = playersListShape(settings.initiativeLayout());
+      const shape = playersListShape(settings.get('initiativeLayout'));
       if (shape === this.shape) return;
       this.shape = shape;
       this.refresh();

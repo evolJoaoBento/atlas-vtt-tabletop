@@ -1,4 +1,4 @@
-// Atlas source: src/app/imageProcessing/band/png/pngUnfilter.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/imageProcessing/band/png/pngUnfilter.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * Reverses a scanline's filter (PNG spec, 9.2). `line` and `previous` hold the filter type byte at

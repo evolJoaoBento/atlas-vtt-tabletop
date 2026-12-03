@@ -1,4 +1,4 @@
-// Atlas source: src/app/services/markdownLink.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/services/markdownLink.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /** A Markdown link as a note writes it: `[words](address)`, `[words](<address>)`, either with a title in quotes after the address. */
 export interface MarkdownLink {

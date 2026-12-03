@@ -129,6 +129,8 @@ export const BOUNDARIES = {
   'appearance/lookPictures.ts': 'paletteSettings.ts',
   // Atlas 0.21's light and zone popovers stand beside their marker on Atlas's Pixi map; on the board they stand beside the bulb's or the zone's place on the screen.
   'pixi/lighting/useLightPopoverPosition.ts': 'lightPopoverPosition.ts',
+  // Atlas 0.22's animated art: the art stills key a video file by its content; the rest of viewVideos.ts holds videos as Pixi textures.
+  'pixi/video/viewVideos.ts': 'viewVideos.ts',
 };
 
 /** Atlas's pictures the copies import with Vite's `?inline`, embedded as data URLs (src/atlasPort/assets). */
@@ -285,7 +287,7 @@ export const NEWER_ENTRIES = [
   'react/components/dice/diceShelf.ts',
   'react/components/dice/presetLook.ts',
   // The dice row (0.18): how a saved roll shows on its place (the body of its first die, with marks).
-  'react/components/dice/presetFace.ts',
+  'react/components/dice/presetFaceParts.ts',
   // Saved rolls, the rest (Atlas 0.21): Atlas's own panel beside the tray, its editor (a roll's dice dressed as in the Dice Lab,
   // its bonus and rules), the flask that keeps a Dice Lab set as a saved roll, and the saved rolls' tour.
   'react/components/dice/DicePresetsPanel.tsx',

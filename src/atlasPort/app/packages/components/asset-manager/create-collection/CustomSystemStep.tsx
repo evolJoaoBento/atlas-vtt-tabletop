@@ -1,4 +1,4 @@
-// Atlas source: src/app/packages/components/asset-manager/create-collection/CustomSystemStep.tsx @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/packages/components/asset-manager/create-collection/CustomSystemStep.tsx @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import React from 'react';
 import { ConditionsTab } from '../../../../react/components/collection-settings/ConditionsTab';

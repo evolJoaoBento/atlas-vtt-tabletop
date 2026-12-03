@@ -1,4 +1,4 @@
-// Atlas source: src/app/sound/codec/fileRanges.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/sound/codec/fileRanges.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /** A file read by its ranges, so only what is asked for leaves the disk. */
 export interface FileRanges {

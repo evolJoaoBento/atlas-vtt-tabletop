@@ -1,4 +1,4 @@
-// Atlas source: src/app/utils/base64.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/utils/base64.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /** Bytes in base64, in slices small enough for `String.fromCharCode`. */
 export function toBase64(bytes: Uint8Array): string {

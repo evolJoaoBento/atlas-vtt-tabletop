@@ -1,4 +1,4 @@
-// Atlas source: src/app/annotations/annotationBounds.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/annotations/annotationBounds.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * Where an annotation is: the box that holds all of it, for the index and for leaving out what

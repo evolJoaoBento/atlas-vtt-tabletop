@@ -1,4 +1,4 @@
-// Atlas source: src/app/gameSystems/difficultTerrain.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/gameSystems/difficultTerrain.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import type { CollectionGridDefaults, DifficultTerrainRule } from '../types/collectionSettingsTypes';
 import { BUILT_IN_SYSTEM_PRESETS } from './builtInPresets';

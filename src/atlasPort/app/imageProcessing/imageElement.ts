@@ -1,4 +1,4 @@
-// Atlas source: src/app/imageProcessing/imageElement.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/imageProcessing/imageElement.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * Decodes `blob` with an `<img>` and hands the loaded image to `use`. This is

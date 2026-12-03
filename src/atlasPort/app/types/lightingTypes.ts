@@ -1,4 +1,4 @@
-// Atlas source: src/app/types/lightingTypes.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/types/lightingTypes.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import type { TokenSense } from '../../shims/atlasTypes';
 import type { OnLevels } from '../../shims/atlasTypes';
@@ -85,6 +85,12 @@ export interface LightEmission {
    * the token that carries it. Read with `coneAngle`.
    */
   angle?: number;
+  /**
+   * Width in degrees of a beam's full brightness, from 0 up to its `angle`: beyond it the light
+   * fades to nothing at the beam's sides, which stay where the rules end it. Unset, the beam is at
+   * full brightness out to its soft sides. Read with `beamInner`.
+   */
+  innerAngle?: number;
   /**
    * Id of the collection's light preset the light was made from (`LightPresetDefinition.id`); it
    * stays while the light's values are edited. Read with `lightPresetOf`, which also reads lights

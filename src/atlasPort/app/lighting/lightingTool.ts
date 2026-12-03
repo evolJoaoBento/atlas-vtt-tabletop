@@ -1,6 +1,7 @@
-// Atlas source: src/app/lighting/lightingTool.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/lighting/lightingTool.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import type { TapPlacing } from '../../shims/atlasTypes';
+import type { ViewState } from '../types/viewState';
 
 /** How the lighting tool draws walls: corner by corner, or as a stroke. */
 export type WallToolMode = 'point-to-point' | 'freeform';
@@ -32,4 +33,9 @@ export function lightingTapPlacing({ mode, drawMode }: LightingToolOptions, unde
   if (underWay) return 'taps';
   if (mode === 'rooms' || mode === 'explored-memory' || (mode === 'draw' && drawMode === 'freeform')) return null;
   return 'press';
+}
+
+/** Lit scenes show their lights' markers, and the lighting tool shows them in any scene. */
+export function lightMarkersShown({ lighting, activeTool }: Pick<ViewState, 'lighting' | 'activeTool'>): boolean {
+  return lighting.enabled || activeTool === 'wall';
 }

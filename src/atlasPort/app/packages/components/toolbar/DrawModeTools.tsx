@@ -1,4 +1,4 @@
-// Atlas source: src/app/packages/components/toolbar/DrawModeTools.tsx @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/packages/components/toolbar/DrawModeTools.tsx @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import React from "react"
 import { Blend, BringToFront, Eye, EyeOff, Group, Layers2, Lock, LockOpen, SendToBack, Shapes, Spline, Trash2, Ungroup } from "lucide-react"

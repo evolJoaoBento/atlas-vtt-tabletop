@@ -1,4 +1,4 @@
-// Atlas source: src/app/soundLibrary/soundLibraryDeps.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/soundLibrary/soundLibraryDeps.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { FileSystemAdapter, Platform, TFolder, type App } from 'obsidian';
 import { systemTrash } from '../services/electronRemote';
@@ -23,8 +23,8 @@ const vaultFolderOf = (app: App): string | null => (app.vault.adapter instanceof
 function rootFacts(app: App): SoundRootFacts {
   const settings = (): SettingsService | undefined => SettingsService.forApp(app);
   return {
-    shared: () => settings()?.getSoundRoots() ?? {},
-    setShared: (roots) => settings()?.setSoundRoots(roots),
+    shared: () => settings()?.get('soundRoots') ?? {},
+    setShared: (roots) => settings()?.set('soundRoots', roots),
     onSharedChange: (listener) => settings()?.onChange(listener) ?? (() => undefined),
     local: (kind) => {
       const path: unknown = app.loadLocalStorage(localKey(kind));

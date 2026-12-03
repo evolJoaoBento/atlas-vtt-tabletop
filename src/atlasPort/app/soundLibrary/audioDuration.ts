@@ -1,4 +1,4 @@
-// Atlas source: src/app/soundLibrary/audioDuration.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/soundLibrary/audioDuration.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /** A file whose length does not show by then is taken as of unknown length. */
 const METADATA_TIMEOUT_MS = 5000;

@@ -1,4 +1,4 @@
-// Atlas source: src/app/react/components/collection-settings/RulesSettingsTabs.tsx @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/react/components/collection-settings/RulesSettingsTabs.tsx @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import React, { useId } from 'react';
 import { Dice5, Dices, Eye, Gauge, Grid3X3, LayoutGrid, ListFilter, ScrollText, ShieldAlert, Swords, Users } from 'lucide-react';
@@ -136,6 +136,7 @@ export function RulesSettingsTabs({
             vision={draft.defaultTokenVision}
             onChange={draft.setDefaultTokenVision}
             senses={view.senses}
+            systemSenses={view.systemSenses}
             onSensesChange={(next) => draft.setSenses(editedSenses(next, view.systemSenses))}
           />
         );

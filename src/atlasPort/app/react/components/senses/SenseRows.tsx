@@ -1,4 +1,4 @@
-// Atlas source: src/app/react/components/senses/SenseRows.tsx @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/react/components/senses/SenseRows.tsx @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import React, { useId } from 'react';
 import { X } from 'lucide-react';
@@ -17,6 +17,10 @@ function StatblockTag(): React.ReactElement {
   return <span className="atlas-sense-row__tag">{t('senses.fromStatblock')}</span>;
 }
 
+function RemovedTag(): React.ReactElement {
+  return <span className="atlas-sense-row__tag">{t('senses.removedFromSystem')}</span>;
+}
+
 /** What the empty range field of a sense says: its default distance, that it has no limit, or that it needs one. */
 function rangePlaceholder(definition: SenseDefinition | undefined): string {
   if (definition?.range === 'required') return definition.defaultRange === undefined ? t('senses.rangePlaceholder') : numberText(definition.defaultRange);
@@ -30,13 +34,15 @@ interface SenseRowFieldsProps {
   unit: string;
   /** The row still says what the token's statblock says. */
   fromStatblock: boolean;
+  /** The GM removed the sense from the collection's game system: the token keeps it, and it does nothing. */
+  removed?: boolean;
   inputRef: (input: HTMLInputElement | null) => void;
   onRangeChange: (range: string) => void;
   onRemove: () => void;
 }
 
 /** One sense of a list being edited: its name, its range where it takes one, and its remove button. */
-export function SenseRowFields({ row, definition, unit, fromStatblock, inputRef, onRangeChange, onRemove }: SenseRowFieldsProps): React.ReactElement {
+export function SenseRowFields({ row, definition, unit, fromStatblock, removed = false, inputRef, onRangeChange, onRemove }: SenseRowFieldsProps): React.ReactElement {
   const rangeLabel = useId();
   const name = definition ? senseDisplayName(definition) : UNKNOWN_SENSE;
   // A stored distance limits any sense, so it shows on one that takes none as well.
@@ -46,6 +52,7 @@ export function SenseRowFields({ row, definition, unit, fromStatblock, inputRef,
       <span className="atlas-sense-row__name">
         {name}
         {fromStatblock && <StatblockTag />}
+        {removed && <RemovedTag />}
       </span>
       {hasRange && (
         <span className="atlas-sense-row__range">

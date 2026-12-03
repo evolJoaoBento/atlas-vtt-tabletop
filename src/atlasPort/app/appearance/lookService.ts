@@ -1,4 +1,4 @@
-// Atlas source: src/app/appearance/lookService.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/appearance/lookService.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import type { App } from 'obsidian';
 import type { SettingsService } from '../../shims/settingsService';
@@ -77,8 +77,8 @@ export class LookService {
         this.save(PREVIOUS_THEME_STORAGE_KEY, JSON.stringify(this.theme()));
         this.app.customCss?.setTheme?.(DEFAULT_THEME);
       }
-      this.settings.setFogEdge({ style: LOOK_FOG_EDGE_STYLE[choice] });
-      this.settings.setDiceLook({ font: LOOK_DICE_FONT[choice] });
+      this.settings.set('fogEdge', { style: LOOK_FOG_EDGE_STYLE[choice] });
+      this.settings.set('diceLook', { font: LOOK_DICE_FONT[choice] });
     } else {
       this.restoreTheme();
     }

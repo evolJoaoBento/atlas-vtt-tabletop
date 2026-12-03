@@ -1,4 +1,4 @@
-// Atlas source: src/app/initiative/art/opaqueInset.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/initiative/art/opaqueInset.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /** How far in from each edge the art of an image lies, as shares (0 to 1) of its width and height. */
 export interface ArtInset {

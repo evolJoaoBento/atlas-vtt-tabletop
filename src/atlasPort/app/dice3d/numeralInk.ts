@@ -1,4 +1,4 @@
-// Atlas source: src/app/dice3d/numeralInk.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/dice3d/numeralInk.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * **The ink of a coloured die's numerals**, chosen on the face as the stage

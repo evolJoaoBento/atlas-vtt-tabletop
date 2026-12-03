@@ -1,4 +1,4 @@
-// Atlas source: src/app/snapshots/sceneSnapshotFormat.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/snapshots/sceneSnapshotFormat.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { isPersistedMapEnvelope, type PersistedMapEnvelope } from '../services/MapPersistence';
 import { isRecord } from '../utils/guards';

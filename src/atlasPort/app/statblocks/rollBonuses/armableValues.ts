@@ -1,4 +1,4 @@
-// Atlas source: src/app/statblocks/rollBonuses/armableValues.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/statblocks/rollBonuses/armableValues.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * The values of a card that add to rolls: each whole number a Value, Metric

@@ -1,4 +1,4 @@
-// Atlas source: src/app/utils/math.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/utils/math.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /** `value` within `min` and `max`; where the two cross, `min`. */
 export function clamp(value: number, min: number, max: number): number {

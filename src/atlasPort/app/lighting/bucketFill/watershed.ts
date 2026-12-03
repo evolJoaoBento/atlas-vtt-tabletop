@@ -1,4 +1,4 @@
-// Atlas source: src/app/lighting/bucketFill/watershed.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/lighting/bucketFill/watershed.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * A flood from two markers over a cost map (Meyer's watershed): both grow at once, always into the

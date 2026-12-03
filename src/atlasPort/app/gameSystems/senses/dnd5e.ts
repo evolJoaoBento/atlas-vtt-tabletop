@@ -1,4 +1,4 @@
-// Atlas source: src/app/gameSystems/senses/dnd5e.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/gameSystems/senses/dnd5e.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { IN_ANY_LIGHT, granting, seeing, sensing, sensesOf } from './senseHelpers';
 

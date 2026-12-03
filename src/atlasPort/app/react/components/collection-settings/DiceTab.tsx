@@ -1,4 +1,4 @@
-// Atlas source: src/app/react/components/collection-settings/DiceTab.tsx @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/react/components/collection-settings/DiceTab.tsx @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * DiceTab — The dice set a bare bonus of the collection rolls with, picked

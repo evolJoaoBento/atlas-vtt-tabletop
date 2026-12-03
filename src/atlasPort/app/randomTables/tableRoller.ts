@@ -1,4 +1,4 @@
-// Atlas source: src/app/randomTables/tableRoller.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/randomTables/tableRoller.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * Rolling on a table: its die looked up in its rows' ranges, or a pick by the

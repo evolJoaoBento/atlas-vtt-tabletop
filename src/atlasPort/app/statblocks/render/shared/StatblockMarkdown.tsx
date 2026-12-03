@@ -1,4 +1,4 @@
-// Atlas source: src/app/statblocks/render/shared/StatblockMarkdown.tsx @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/statblocks/render/shared/StatblockMarkdown.tsx @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import React, { useEffect, useMemo, useRef } from 'react';
 import { Component, MarkdownRenderer, type App } from 'obsidian';

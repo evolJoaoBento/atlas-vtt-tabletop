@@ -1,4 +1,4 @@
-// Atlas source: src/app/annotations/inkWork.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/annotations/inkWork.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * How much there is to work out for a drawing's even ink or its cleaned fill, told before it is

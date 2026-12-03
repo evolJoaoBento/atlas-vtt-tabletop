@@ -1,4 +1,4 @@
-// Atlas source: src/app/react/components/chrome-auto-hide/useChromeAutoHide.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/react/components/chrome-auto-hide/useChromeAutoHide.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { useEffect, useRef, type RefObject } from 'react';
 import { useAtlasSettings } from '../../../keyboard/useMapHotkeys';
@@ -68,7 +68,7 @@ export function useChromeAutoHide(rootRef: RefObject<HTMLElement | null>, player
   // Passed in: UIRoot, which calls this, is where the view's context is provided, so none reaches it.
   const settings = useAtlasSettings(explicitSettings);
   const editing = useAtlasStore(state => state.isToolbarEditing);
-  const on = !playerView && !editing && settings?.isToolbarAutoHide() === true;
+  const on = !playerView && !editing && settings?.get('toolbarAutoHide') === true;
   useToolbarPeek(rootRef, on);
   // The palette takes a hidden toolbar's place: while it is open the bars stay as they were.
   const paletteOpen = useRef(false);

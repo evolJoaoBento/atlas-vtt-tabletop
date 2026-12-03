@@ -1,4 +1,4 @@
-// Atlas source: src/app/statblocks/notes/applyWrites.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/statblocks/notes/applyWrites.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * Applying queued writes to a note's text, one after another, the way the writer does at flush

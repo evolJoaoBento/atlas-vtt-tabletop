@@ -1,4 +1,4 @@
-// Atlas source: src/app/services/collectionBundle/bundleContents.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/services/collectionBundle/bundleContents.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import type { Asset } from '../../../shims/assetService';
 import type { BundleFile } from './bundleFormat';

@@ -1,4 +1,4 @@
-// Atlas source: src/app/pixi/lighting/useGestureTransactions.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/pixi/lighting/useGestureTransactions.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { useCallback, useEffect, useRef, type ChangeEvent, type PointerEvent, type RefObject } from 'react';
 import type { ViewAtlasStore } from '../../../shims/paletteSettings';

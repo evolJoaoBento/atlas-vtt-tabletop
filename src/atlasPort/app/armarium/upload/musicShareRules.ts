@@ -1,4 +1,4 @@
-// Atlas source: src/app/armarium/upload/musicShareRules.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/armarium/upload/musicShareRules.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import type { MusicKind } from '../../services/itemBundle/itemBundleFormat';
 import { holdsTrackCount, isOneLine, MAX_MUSIC_TEXT, shownText } from '../../services/musicBundle/musicBundleFormat';

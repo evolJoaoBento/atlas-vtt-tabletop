@@ -1,4 +1,4 @@
-// Atlas source: src/app/fog/fogRoomOutline.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/fog/fogRoomOutline.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * A room's outline from the raster it was found on (`fogRoomRaster.ts`): the edge of its ground

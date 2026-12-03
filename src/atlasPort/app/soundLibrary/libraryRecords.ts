@@ -1,4 +1,4 @@
-// Atlas source: src/app/soundLibrary/libraryRecords.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/soundLibrary/libraryRecords.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import type { SoundRecord } from '../../shims/atlasTypes';
 import { hashText } from '../utils/hashing';

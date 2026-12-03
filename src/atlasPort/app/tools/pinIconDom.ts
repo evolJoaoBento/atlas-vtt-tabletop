@@ -1,4 +1,4 @@
-// Atlas source: src/app/tools/pinIconDom.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/tools/pinIconDom.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { PIN_ICON_PATHS, type PinIconId, type PinTone } from '../types/pinIcons';
 import { WIDGET_ICON_VIEW_BOX } from '../types/widgetIcons';

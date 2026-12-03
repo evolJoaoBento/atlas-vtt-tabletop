@@ -1,4 +1,4 @@
-// Atlas source: src/app/react/components/collection-settings/random-tables/TableSourceRow.tsx @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/react/components/collection-settings/random-tables/TableSourceRow.tsx @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import React, { useId, useState } from 'react';
 import { AlertTriangle, ChevronRight, EyeOff, Trash2 } from 'lucide-react';

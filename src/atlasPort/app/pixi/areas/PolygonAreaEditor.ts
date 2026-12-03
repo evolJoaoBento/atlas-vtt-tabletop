@@ -1,4 +1,4 @@
-// Atlas source: src/app/pixi/areas/PolygonAreaEditor.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/pixi/areas/PolygonAreaEditor.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import type { Container } from 'pixi.js';
 import type { Viewport } from 'pixi-viewport';
@@ -20,6 +20,8 @@ export interface AreaToolPointer {
   pointerUp(): void;
   doubleClick(): void;
   cursorAt(point: Point): string;
+  /** An area is being drawn or a corner dragged. */
+  busy(): boolean;
 }
 
 /** How the editor reads and writes one kind of area in the view's store. */
@@ -100,6 +102,10 @@ export class PolygonAreaEditor<Area extends PolygonArea> implements AreaToolPoin
   /** An area is being drawn. */
   get drawing(): boolean {
     return this.draft.length > 0;
+  }
+
+  busy(): boolean {
+    return this.drawing || this.drag !== null;
   }
 
   protected get shown(): boolean {

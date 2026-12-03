@@ -1,4 +1,4 @@
-// Atlas source: src/app/armarium/upload/musicShareState.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/armarium/upload/musicShareState.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import type { SoundRefusal } from '../../../shims/atlasTypes';
 import type { MusicKind } from '../../services/itemBundle/itemBundleFormat';

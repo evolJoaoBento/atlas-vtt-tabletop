@@ -1,4 +1,4 @@
-// Atlas source: src/app/stores/history/keyOrder.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/stores/history/keyOrder.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /** A plain record of entities (or collections, or values) as the store keeps them. */
 export type Entries = Readonly<Record<string, unknown>>;

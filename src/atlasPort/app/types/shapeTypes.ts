@@ -1,4 +1,4 @@
-// Atlas source: src/app/types/shapeTypes.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/types/shapeTypes.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /** Integer world coordinates in eighths of a pixel. */
 export type Q = number;

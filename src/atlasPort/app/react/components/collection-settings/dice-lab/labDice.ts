@@ -1,4 +1,4 @@
-// Atlas source: src/app/react/components/collection-settings/dice-lab/labDice.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/react/components/collection-settings/dice-lab/labDice.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * A set's dice as the lab's tray shows them: one by one. A set stores groups

@@ -1,4 +1,4 @@
-// Atlas source: src/app/services/collectionBundle/collectionCover.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/services/collectionBundle/collectionCover.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { TFile, type App } from 'obsidian';
 import { COLLECTIONS_DIR, type Asset, type CollectionMetadata } from '../../../shims/assetService';
@@ -6,7 +6,7 @@ import { sceneBackground } from '../sceneBackground';
 import { readVaultBinary } from '../../utils/hiddenVaultFiles';
 import { optimizeImage } from '../../imageProcessing/imageProcessing';
 import { baseName } from '../../utils/pathUtils';
-import { sceneThumbnailPath } from './collectionReferences';
+import { sceneThumbnailPath } from '../assetBelongings';
 import { derivedImageExtension } from '../assetImageFiles';
 import type { DerivedFormat } from '../../imageProcessing/imageEncoder';
 import { asNamedWebp } from './webpNamedFiles';

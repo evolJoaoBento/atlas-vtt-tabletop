@@ -1,4 +1,4 @@
-// Atlas source: src/app/services/PlayerSceneOverlay.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/services/PlayerSceneOverlay.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import type { EventEmitter } from '../utils/typedEmitter';
 import type { StoreApi } from 'zustand';
@@ -43,9 +43,9 @@ export abstract class PlayerSceneOverlay<Scene extends object> implements Player
   private readonly unsubscribeSettings: () => void;
 
   protected constructor(private readonly containerInfo: DomElementInfo, settings: SettingsService) {
-    this.playerSettings = settings.getLocalPlayerViewSettings();
+    this.playerSettings = settings.get('localPlayerView');
     this.unsubscribeSettings = settings.onChange(() => {
-      const playerSettings = settings.getLocalPlayerViewSettings();
+      const playerSettings = settings.get('localPlayerView');
       if (shallow(this.playerSettings, playerSettings)) return;
       this.playerSettings = playerSettings;
       this.refresh();

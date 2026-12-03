@@ -1,4 +1,4 @@
-// Atlas source: src/app/imageProcessing/band/png/pngBlockAverage.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/imageProcessing/band/png/pngBlockAverage.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /** The side of the block a reduced decode averages into one pixel. */
 export const BLOCK = 8;

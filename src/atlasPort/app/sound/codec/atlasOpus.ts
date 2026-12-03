@@ -1,4 +1,4 @@
-// Atlas source: src/app/sound/codec/atlasOpus.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/sound/codec/atlasOpus.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { FLAG_FIRST, FLAG_LAST, lacingOf, MAX_PAGE_BYTES, MAX_SEGMENTS, OggCorruptError, packetsOfPage, readPage, writePage, type OggPage } from './oggPages';
 import { isOpusHead, MAX_COMMENTS, readOpusComments, readOpusHead, writeOpusTags } from './opusFormat';

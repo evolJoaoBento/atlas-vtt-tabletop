@@ -1,4 +1,4 @@
-// Atlas source: src/app/platform/deviceProfile.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/platform/deviceProfile.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { Platform } from 'obsidian';
 import { FINGER_REACH_SCALE } from '../pixi/utils/pointerReach';

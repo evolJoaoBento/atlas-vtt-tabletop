@@ -1,4 +1,4 @@
-// Atlas source: src/app/statblocks/notes/noteBatch.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/statblocks/notes/noteBatch.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * The loop of a batch that writes notes one after another (a template switch, a key rename):

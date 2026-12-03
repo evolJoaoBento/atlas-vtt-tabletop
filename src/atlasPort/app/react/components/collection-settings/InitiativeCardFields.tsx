@@ -1,4 +1,4 @@
-// Atlas source: src/app/react/components/collection-settings/InitiativeCardFields.tsx @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/react/components/collection-settings/InitiativeCardFields.tsx @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * A fight by cards: how many cards the deck holds, whether it is dealt every round, and whether

@@ -1,4 +1,4 @@
-// Atlas source: src/app/react/components/collection-settings/resources/resourceSockets.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/react/components/collection-settings/resources/resourceSockets.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { t, tPointer } from '../../../../../shims/i18n';
 import { RESOURCE_COLORS } from '../../../../resources/resourceColors';

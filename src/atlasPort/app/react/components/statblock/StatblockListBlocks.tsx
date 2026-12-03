@@ -1,4 +1,4 @@
-// Atlas source: src/app/react/components/statblock/StatblockListBlocks.tsx @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/react/components/statblock/StatblockListBlocks.tsx @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import React from 'react';
 import type { Trait } from '../../../../shims/atlasTypes';
@@ -9,6 +9,7 @@ import { StatblockMarkdown } from '../../../statblocks/render/shared/StatblockMa
 import { EntryLine } from '../../../statblocks/render/shared/EntryLine';
 import { spellGroups } from '../../../statblocks/render/shared/spellGroups';
 import { t } from '../../../../shims/i18n';
+import { numericValue } from '../../../statblocks/values/numberText';
 
 /** `saves` — a list of save/skill pairs. */
 export function SavesBlock({ item, monster, app, sourcePath }: BlockProps): React.JSX.Element | null {
@@ -23,11 +24,10 @@ export function SavesBlock({ item, monster, app, sourcePath }: BlockProps): Reac
       if (typeof save === 'string') return save;
       if (save && typeof save === 'object') {
         return Object.entries(save as Record<string, unknown>)
-          .map(([key, value]) =>
-            typeof value === 'number'
-              ? `${toTitleCase(key)} ${signed(value)}`
-              : `${toTitleCase(key)} ${stringify(value)}`,
-          )
+          .map(([key, value]) => {
+            const bonus = typeof value === 'number' || typeof value === 'string' ? numericValue(value) : null;
+            return `${toTitleCase(key)} ${bonus === null ? stringify(value) : signed(bonus)}`;
+          })
           .join(', ');
       }
       return stringify(save);

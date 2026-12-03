@@ -1,4 +1,4 @@
-// Atlas source: src/app/appearance/DiceColourRow.tsx @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/appearance/DiceColourRow.tsx @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import React from 'react';
 import type { App } from 'obsidian';
@@ -13,7 +13,7 @@ export function DiceColourRow({ app }: { app: App }): React.JSX.Element {
   const previews = useDicePreviews(app, look.font);
   return (
     <div className="atlas-appearance-dice">
-      <DiceColourStrip value={look.colour} previews={previews} onChange={(colour) => SettingsService.forApp(app)?.setDiceLook({ colour })} />
+      <DiceColourStrip value={look.colour} previews={previews} onChange={(colour) => SettingsService.forApp(app)?.set('diceLook', { colour })} />
     </div>
   );
 }

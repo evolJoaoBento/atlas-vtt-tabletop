@@ -1,4 +1,4 @@
-// Atlas source: src/app/dice3d/dieTour.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/dice3d/dieTour.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * The path of a throw: a billiard in a rectangle that closes on itself.

@@ -1,4 +1,4 @@
-// Atlas source: src/app/pixi/utils/pinActions.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/pixi/utils/pinActions.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import type { NotePin } from '../../../shims/atlasTypes';
 import type { PinActionEventDetail } from '../../../shims/atlasTypes';

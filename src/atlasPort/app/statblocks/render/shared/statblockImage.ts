@@ -1,7 +1,8 @@
-// Atlas source: src/app/statblocks/render/shared/statblockImage.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/statblocks/render/shared/statblockImage.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { normalizePath, type App, type TFile } from 'obsidian';
 import { AssetService, type TokenAsset } from '../../../../shims/assetService';
+import { artSrc } from '../../../services/artStills';
 
 const WIKI_BRACKETS = /(^!?\[\[|\]\]$)/g;
 const WEB_ADDRESS = /^https?:/;
@@ -26,7 +27,7 @@ export function statblockImageSrc(app: App | undefined, raw: string, sourcePath:
   const src = linkTarget(raw);
   if (WEB_ADDRESS.test(src) || !app) return src;
   const file = statblockImageFile(app, raw, sourcePath);
-  return file ? app.vault.getResourcePath(file) : '';
+  return file ? artSrc(app, file) ?? '' : '';
 }
 
 /** What a value names: a path or a wiki link's target, without its alias. */
@@ -79,7 +80,8 @@ export function linkedTokenArt(app: App, statblockPath: string | undefined): Lin
   for (const token of AssetService.getInstance(app).loadedTokenAssets()) {
     if (token.statblockPath !== statblockPath || !token.imagePath) continue;
     const file = app.vault.getFileByPath(token.imagePath);
-    if (file) return { src: app.vault.getResourcePath(file), token };
+    const src = file ? artSrc(app, file) : null;
+    if (src !== null) return { src, token };
   }
   return null;
 }

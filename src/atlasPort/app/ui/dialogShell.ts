@@ -1,4 +1,4 @@
-// Atlas source: src/app/ui/dialogShell.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/ui/dialogShell.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { setIcon } from 'obsidian';
 import { portalHost } from '../../shims/portalHost';

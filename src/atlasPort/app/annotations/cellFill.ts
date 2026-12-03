@@ -1,4 +1,4 @@
-// Atlas source: src/app/annotations/cellFill.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/annotations/cellFill.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * What the Cells mode makes of the cells a drag passed (`cellGrid.ts`). Filled cells that touch

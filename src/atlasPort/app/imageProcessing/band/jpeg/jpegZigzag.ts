@@ -1,4 +1,4 @@
-// Atlas source: src/app/imageProcessing/band/jpeg/jpegZigzag.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/imageProcessing/band/jpeg/jpegZigzag.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /** The natural (row-major) index of each coefficient in zigzag order, JPEG spec figure A.6. */
 export const ZIGZAG = new Uint8Array([

@@ -1,8 +1,8 @@
-// Atlas source: src/app/services/collectionSenseCleanup.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/services/collectionSenseCleanup.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import type { App } from 'obsidian';
 import type { AtlasView } from '../../shims/atlasTypes';
-import { findSense } from '../gameSystems/senseRules';
+import { collectionSenses, findSense } from '../gameSystems/senseRules';
 import { readCollectionSenses } from '../gameSystems/senseValidation';
 import { rewriteCollectionSnapshots } from '../snapshots/sceneSnapshotFolders';
 import { runUntracked } from '../stores/history.ts';
@@ -17,7 +17,8 @@ import { updateCollectionScenes } from './collectionScenes';
  * Tokens store their senses by id. When a collection stops defining a sense (one of its own was
  * deleted, its game system switched), these helpers take it off every token of the collection's
  * scenes, their snapshots, the maps open right now and what new tokens start with, so no sense
- * that resolves to nothing is left behind.
+ * that resolves to nothing is left behind. A sense its game system ships stays while the GM has
+ * it removed: it does nothing then, and works again on those tokens once the GM restores it.
  */
 
 type TokensWithVision = Record<string, { vision?: TokenVision | undefined }>;
@@ -67,13 +68,14 @@ function pruneOpenView(view: AtlasView, definitions: readonly SenseDefinition[])
 }
 
 /**
- * Takes every sense the collection does not define (any more) off the tokens of its scenes (in
- * open maps, in map files and in scene snapshots) and out of what its new tokens start with.
+ * Takes every sense neither the collection nor its game system defines (any more) off the tokens
+ * of its scenes (in open maps, in map files and in scene snapshots) and out of what its new tokens
+ * start with.
  */
 export async function removeUndefinedSenses(app: App, collectionId: string, presets: readonly SystemPreset[]): Promise<void> {
   const assets = AssetService.getInstance(app);
   const settings = assets.getCollectionSettings(collectionId);
-  const definitions = readCollectionSenses(settings, presets);
+  const definitions = [...readCollectionSenses(settings, presets), ...collectionSenses({ systemPresetId: settings.systemPresetId }, presets)];
 
   const defaults = settings.defaultTokenVision && withoutUnknownSenses(settings.defaultTokenVision, definitions);
   if (defaults !== settings.defaultTokenVision) await assets.updateCollectionSettings(collectionId, { defaultTokenVision: defaults });

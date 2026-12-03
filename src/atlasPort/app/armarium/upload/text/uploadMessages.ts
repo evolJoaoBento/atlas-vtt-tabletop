@@ -1,4 +1,4 @@
-// Atlas source: src/app/armarium/upload/text/uploadMessages.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/armarium/upload/text/uploadMessages.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { getLocale, t } from '../../../../shims/i18n';
 import type { MessageKey, MessageValues } from '../../../../shims/i18n';

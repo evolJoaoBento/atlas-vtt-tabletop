@@ -1,4 +1,4 @@
-// Atlas source: src/app/statblocks/resolve/resolveStatblockText.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/statblocks/resolve/resolveStatblockText.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * The resolver for note text that is not in the vault, such as the notes of a

@@ -1,4 +1,4 @@
-// Atlas source: src/app/statblocks/render/blocks/tableBandFits.ts @ 0.21.3 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/statblocks/render/blocks/tableBandFits.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { flushSync } from 'react-dom';
 import { resizeObserverOf } from '../../../utils/observeResize';
