@@ -10788,6 +10788,67 @@ feature('draw selection', async ({ page, shot }) => {
   await click(there);
   const gone = await tool(() => { const removed = window.boardTest.board.deleteSelection(); return { removed, left: Object.keys(window.boardTest.pinStore.getState().objects.drawings).length, ids: window.boardTest.drawSelection.ids.length }; });
   check('draw selection: Delete removes the selected drawing', gone.removed && gone.left === 0 && gone.ids === 0, JSON.stringify(gone));
+  // Atlas's handles on a selected drawing: a frame with corners, sides and a turn disc; each drag is one undo step.
+  const handleAt = (name) => tool((n) => { const el = document.querySelector('.atlas-tabletop-ink-handles [data-handle="' + n + '"]'); if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }, name);
+  const handleNames = () => tool(() => [...document.querySelectorAll('.atlas-tabletop-ink-handles [data-handle]')].map((el) => el.getAttribute('data-handle')));
+  const extent = (d) => ({ w: Math.max(...d.points.map((p) => p.x)) - Math.min(...d.points.map((p) => p.x)), h: Math.max(...d.points.map((p) => p.y)) - Math.min(...d.points.map((p) => p.y)), cx: (Math.max(...d.points.map((p) => p.x)) + Math.min(...d.points.map((p) => p.x))) / 2, cy: (Math.max(...d.points.map((p) => p.y)) + Math.min(...d.points.map((p) => p.y))) / 2 });
+  const undoKeys = async () => { await tool(() => document.querySelector('.atlas-tabletop-draw-selection button')?.focus()); await page.keyboard.press('Control+z'); await wait(200); };
+  await tool(() => { const { board, pinStore } = window.boardTest; pinStore.setState({ objects: { ...pinStore.getState().objects, drawings: {} } }); board.setDrawTool(true); });
+  await drag([await at(400, 700), await at(440, 740), await at(480, 700), await at(520, 740)]);
+  await tool(() => window.boardTest.board.setDrawTool(false));
+  const [zig] = await drawings();
+  await click(await at(420, 720));
+  const names = await handleNames();
+  check('draw selection: a selected drawing shows Atlas\'s frame: four corners, the sides, and the turn disc', ['corner -1,-1', 'corner 1,-1', 'corner 1,1', 'corner -1,1', 'side 1,0', 'side -1,0', 'turn'].every((name) => names.includes(name)) && names.includes('frame'), JSON.stringify(names));
+  await shot('draw-selection-handles');
+  const before = extent(zig);
+  const side = await handleAt('side 1,0');
+  await drag([side, { x: side.x + 30, y: side.y }, { x: side.x + 60, y: side.y }]);
+  const stretched = (await drawings()).find((d) => d.id === zig.id);
+  const after1 = extent(stretched);
+  check('draw selection: a side handle stretches the drawing along that side only, the far side staying', after1.w > before.w * 1.2 && Math.abs(after1.h - before.h) < 1 && Math.abs((after1.cx - after1.w / 2) - (before.cx - before.w / 2)) < 1, JSON.stringify([before, after1]));
+  await undoKeys();
+  const unstretched = (await drawings()).find((d) => d.id === zig.id);
+  check('draw selection: a handle drag is one undo step', Math.abs(extent(unstretched).w - before.w) < 0.01, JSON.stringify(extent(unstretched)));
+  const corner = await handleAt('corner 1,1');
+  await drag([corner, { x: corner.x + 20, y: corner.y + 10 }, { x: corner.x + 40, y: corner.y + 20 }]);
+  const grown = extent((await drawings()).find((d) => d.id === zig.id));
+  check('draw selection: a corner handle scales both ways at once', grown.w > before.w * 1.1 && grown.h > before.h * 1.1, JSON.stringify([before, grown]));
+  await undoKeys();
+  // The turn disc: pulled a quarter turn round the middle, the drawing turns: wide becomes tall.
+  const disc = await handleAt('turn');
+  const centreAt = await at(before.cx, before.cy);
+  const rightOf = await at(before.cx + 150, before.cy);
+  await page.mouse.move(disc.x, disc.y);
+  await page.mouse.down();
+  await page.mouse.move((disc.x + rightOf.x) / 2, (disc.y + rightOf.y) / 2 - 20, { steps: 6 });
+  const turning = await tool((id) => ({ x: window.boardTest.board.inks.find((one) => one.ink.id === id)?.object3d.geometry.boundingBox, written: window.boardTest.pinStore.getState().objects.drawings[id].points[0].x }), zig.id);
+  await page.mouse.move(rightOf.x, rightOf.y, { steps: 6 });
+  await page.mouse.up();
+  await wait(300);
+  const turned = extent((await drawings()).find((d) => d.id === zig.id));
+  check('draw selection: the turn disc turns the drawing about the middle of its frame, written when let go', turned.h > turned.w && Math.abs(turned.cx - before.cx) < 3 && Math.abs(turned.cy - before.cy) < 3 && Math.abs(turning.written - zig.points[0].x) < 0.01, JSON.stringify([before, turned, turning.written, zig.points[0].x, centreAt]));
+  await undoKeys();
+  // Select more and the rubber-band box: a box adds every drawing it touches.
+  await tool(() => { window.boardTest.drawSelection.clear(); window.boardTest.board.setDrawTool(true); });
+  await drag([await at(400, 640), await at(440, 660), await at(480, 640)]);
+  await tool(() => window.boardTest.board.setDrawTool(false));
+  await click(await at(560, 760));
+  const none = await tool(() => window.boardTest.drawSelection.ids.length);
+  await tool(() => window.boardTest.drawSelection.setSelectMore(true));
+  const topLeft = await at(340, 600), bottomRight = await at(560, 770);
+  await drag([topLeft, { x: (topLeft.x + bottomRight.x) / 2, y: (topLeft.y + bottomRight.y) / 2 }, bottomRight]);
+  const boxed = await tool(() => ({ ids: [...window.boardTest.drawSelection.ids], more: window.boardTest.drawSelection.selectMore }));
+  check('draw selection: with Select more on, a drag from the empty ground draws a box that adds the drawings it touches', none === 0 && boxed.ids.length === 2 && boxed.more === true, JSON.stringify([none, boxed, (await drawings()).map((d) => [d.id, d.points[0], d.points.at(-1)])]));
+  await tool(() => window.boardTest.drawSelection.clear());
+  const off = await tool(() => window.boardTest.drawSelection.selectMore);
+  check('draw selection: Select more switches itself off when the selection is cleared', off === false, String(off));
+  await page.keyboard.down('Shift');
+  await drag([topLeft, { x: (topLeft.x + bottomRight.x) / 2, y: (topLeft.y + bottomRight.y) / 2 }, bottomRight]);
+  await page.keyboard.up('Shift');
+  const shifted = await tool(() => [...window.boardTest.drawSelection.ids]);
+  check('draw selection: Shift with a drag from the empty ground draws the same box', shifted.length === 2, JSON.stringify(shifted));
+  await tool(() => { const { drawSelection, pinStore } = window.boardTest; drawSelection.clear(); pinStore.setState({ objects: { ...pinStore.getState().objects, drawings: {} } }); });
   // On a raised top: a drawing dragged there stays under the pointer (it moves over the top's height, not the floor's).
   await tool(() => { const { board, shapes, pinStore } = window.boardTest; pinStore.setState({ objects: { ...pinStore.getState().objects, drawings: {} } }); shapes.splice(0, shapes.length, { id: 'block', outline: [{ x: 140, y: 380, h: 2 }, { x: 420, y: 380, h: 2 }, { x: 420, y: 560, h: 2 }, { x: 140, y: 560, h: 2 }], inner: [], sides: true }); board.drawShapes(); board.setDrawTool(true); board.wake(true); });
   await wait(400);
@@ -10828,6 +10889,41 @@ feature('draw selection', async ({ page, shot }) => {
     const after = raised?.tabletop?.heights ?? [];
     check('draw selection: a drawing on a wall dragged up the wall goes up it, still on the wall', before.length > 0 && after.length === before.length && after[0] - before[0] > 10 && Math.abs((raised.points[0].x - painted.points[0].x) * painted.tabletop.normal.x + (raised.points[0].y - painted.points[0].y) * painted.tabletop.normal.y) < 1,
       JSON.stringify([before.map(Math.round), after.map(Math.round)]));
+    // Dragged down past the floor: the preview stops where the record will, never sinking below the ground.
+    const lowest = Math.min(...after);
+    const grabbed = await tool(([r]) => window.boardTest.project(r.points[1].x, r.points[1].y, r.tabletop.heights[1]), [raised]);
+    const bottom = (await page.viewportSize()).height - 4;
+    // The drag itself, with the selection's own calls (a short stroke's handles stand within reach of its middle).
+    const sunk = await tool(([id, from, bottom]) => {
+      const { board, drawSelection } = window.boardTest;
+      drawSelection.beginDrag(id, from.x, from.y, null);
+      for (let step = 1; step <= 20; step++) drawSelection.dragTo(from.x, from.y + ((bottom - from.y) * step) / 20);
+      const piece = board.inks.find((one) => one.ink.id === id);
+      const y = piece ? piece.object3d.position.y : null;
+      drawSelection.endDrag();
+      return y;
+    }, [painted.id, grabbed, bottom]);
+    await wait(300);
+    const floored = (await drawings()).find((d) => d.id === painted?.id);
+    check('draw selection: a wall drawing dragged down its wall stops at the floor in the preview, as the written record does', sunk !== null && sunk >= -lowest - 0.01 && Math.min(...floored.tabletop.heights) > -0.001 && Math.min(...floored.tabletop.heights) < 0.5 && Math.abs(sunk + lowest) < 0.5, JSON.stringify([sunk, lowest, grabbed, bottom, floored.tabletop.heights.map((h) => Math.round(h * 10) / 10)]));
+    // Handles on the wall's plane: a corner stretches the drawing along the wall, and its points stay on the wall.
+    await click(await tool(([r]) => window.boardTest.project(r.points[1].x, r.points[1].y, r.tabletop.heights[1] + 0), [floored]));
+    const wallNames = await handleNames();
+    const wallCorner = await handleAt('corner 1,-1');
+    if (wallCorner) {
+      const start = (await drawings()).find((d) => d.id === painted.id);
+      const reach = (d) => Math.max(...d.points.map((p) => p.x * -d.tabletop.normal.y + p.y * d.tabletop.normal.x)) - Math.min(...d.points.map((p) => p.x * -d.tabletop.normal.y + p.y * d.tabletop.normal.x));
+      const along = Math.abs(start.tabletop.normal.x) > 0.5 ? 'y' : 'x';
+      await drag([wallCorner, { x: wallCorner.x + 25, y: wallCorner.y }, { x: wallCorner.x + 50, y: wallCorner.y }]);
+      const wide = (await drawings()).find((d) => d.id === painted.id);
+      check('draw selection: handles on a wall drawing work in the wall\'s plane: it grows along the wall, stays on it, heights keep up with its points',
+        Math.abs(reach(wide) - reach(start)) > 5 && wide.tabletop.heights.length === wide.points.length && Math.abs((wide.points[0].x - start.points[0].x) * start.tabletop.normal.x + (wide.points[0].y - start.points[0].y) * start.tabletop.normal.y) < 1
+        && wide.points.every((p) => Math.abs((p.x - start.points[0].x) * start.tabletop.normal.x + (p.y - start.points[0].y) * start.tabletop.normal.y) < 1),
+        JSON.stringify([along, reach(start), reach(wide), wide.tabletop.heights.map(Math.round)]));
+      await undoKeys();
+      const restored = (await drawings()).find((d) => d.id === painted.id);
+      check('draw selection: a wall drawing\'s handle drag is one undo step', Math.abs(reach(restored) - reach(start)) < 0.01, String(reach(restored)));
+    } else check('draw selection: a wall drawing shows its handles', false, JSON.stringify(wallNames));
     await tool(() => { window.boardTest.drawSelection.clear(); const { pinStore } = window.boardTest; pinStore.setState({ objects: { ...pinStore.getState().objects, drawings: {} } }); });
     // A wall's top: a stamp lies flat on it, at its height.
     const top = await tool((p) => {

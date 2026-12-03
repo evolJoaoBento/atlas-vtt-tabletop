@@ -7,11 +7,11 @@ import '../atlasPort/installHost';
 import React, { useRef } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import type { App } from 'obsidian';
-import { Ellipsis } from 'lucide-react';
+import { Ellipsis, Plus } from 'lucide-react';
 import { ToolButton } from '../atlasPort/app/packages/components/primitives/ToolButton';
 import { TooltipProvider } from '../atlasPort/app/packages/components/primitives/tooltip';
 import { AtlasUIContext } from '../atlasPort/shims/atlasUI';
-import { ViewStoreProvider } from '../atlasPort/shims/viewStore';
+import { useAtlasStore, ViewStoreProvider } from '../atlasPort/shims/viewStore';
 import { t } from '../atlasPort/shims/i18n';
 import { DrawModeTool } from '../atlasPort/app/packages/components/toolbar/DrawModeTools';
 import { selectionBarTools } from '../atlasPort/app/packages/components/toolbar/selectionBarTools';
@@ -29,12 +29,15 @@ interface BarProps {
 /**
  * Atlas's bar under a selection (its `SelectionBar`): the tools every selected drawing has (colour, size, a line's dash
  * and arrowheads, a shape's fill, see-through ink), their order, who sees them, where they lie, their lock and Delete,
- * each Atlas's own (`DrawModeTool`, changing what is selected alone); then More, with the rest of Atlas's menu of them.
+ * each Atlas's own (`DrawModeTool`, changing what is selected alone); then More, with the rest of Atlas's menu of them. Select more
+ * (Atlas's switch) leads the bar.
  */
 function Bar({ selection, openMenu }: BarProps): React.ReactElement | null {
   const access = useDrawStyle();
   const ref = useRef<HTMLDivElement>(null);
   const tools = selectionBarTools(access.selected as never);
+  // Atlas's Select more: a press adds a drawing or takes it out, and a box adds what it touches.
+  const more = useAtlasStore((state) => (state as { selectMore?: boolean }).selectMore === true);
   if (selection.ids.length === 0 || tools.length === 0) return null;
   const at = (): { x: number; y: number } => {
     const rect = ref.current?.getBoundingClientRect();
@@ -43,6 +46,8 @@ function Bar({ selection, openMenu }: BarProps): React.ReactElement | null {
   return (
     <div ref={ref} role="toolbar" aria-label={t('draw.selectionBar')} className="atlas-tool-bar atlas-selection-bar">
       <BarSideProvider value="bottom">
+        <ToolButton icon={Plus} label={t('selection.selectMore')} isActive={more} pressed={more} tooltipSide="bottom" onClick={() => selection.setSelectMore(!more)} />
+        <GroupBreak />
         {tools.map((group, index) => (
           <React.Fragment key={group.join(' ')}>
             {index > 0 && <GroupBreak />}

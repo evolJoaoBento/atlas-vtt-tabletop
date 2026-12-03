@@ -17,14 +17,23 @@ import { isLocked } from '../atlasPort/app/annotations/annotationLock';
 import { levelObjects } from '../atlasPort/app/levels/levelObjects';
 import { hasLevels } from '../atlasPort/app/levels/sceneLevels';
 import { runHistoryTransaction } from '../atlasPort/app/stores/history';
+import { marqueeSelection, picksMore, selectMoreAfter } from '../atlasPort/app/annotations/selectMore';
+import { handlesOf, mapHandles, type HandleRef } from '../atlasPort/app/annotations/annotationHandles';
+import { readDrawing } from '../atlasPort/app/annotations/annotationList';
 import type { MenuEntry } from './atlasMenu';
 import { menuOf } from './atlasMenuRows';
 import { frameOfExtra, readDrawExtra, toFrame, type Point, type Point3, type WallFrame } from './drawSurface';
+import {
+  fromPlane, gripAt, liftWithin, lowestOf, planarOf, reshapedRecords, reshapeBy, reshapingOf, surfaceOf, toPlane,
+  type HandlesView, type Placed, type Reshape, type Reshaping, type Surface,
+} from './drawHandles';
 import type { AtlasDrawState } from './drawTool';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Annotation = Record<string, any> & { id: string };
 type Listener = (state: AtlasDrawState, previous: AtlasDrawState) => void;
+/** A handle that stands on the frame or a line's points: what a drag of it reshapes. */
+export type GripRef = Exclude<HandleRef, { kind: 'body' | 'edge' }>;
 
 /** What the selection asks of the board. */
 export interface DrawSelectionBoard {
@@ -38,6 +47,14 @@ export interface DrawSelectionBoard {
   faceHit(clientX: number, clientY: number, frame: WallFrame): Point3 | null;
   /** Shows drawings moved by these offsets (map pixels, `h` up), ahead of the write; null: as they lie. */
   previewInkShift(offsets: Readonly<Record<string, Point3>> | null): void;
+  /** Shows drawings as these records (by id: reshaped by a handle), ahead of the write; null: as they lie. */
+  previewInkRecords(records: Readonly<Record<string, Record<string, unknown>>> | null): void;
+  /** How high the ground stands at a place of the map (a raised shape under it), map pixels. */
+  groundAt(x: number, y: number): number;
+  /** Screen pixels to a map pixel at `at`. */
+  zoomAt(at: Point3): number;
+  /** Shows the selection's handles (null: none). */
+  showInkHandles(view: HandlesView | null): void;
 }
 
 export interface DrawSelectionDeps {
@@ -55,6 +72,8 @@ type DragPlane = { kind: 'level'; h: number; last: Point } | { kind: 'face'; fra
 
 export class BoardDrawSelection {
   private selected: string[] = [];
+  /** Atlas's Select more: a press adds a drawing to the selection or takes it out, as Shift does, and a box adds what it takes. */
+  private more = false;
   private readonly listeners = new Set<Listener>();
   /** The store view Atlas's actions are handed: Atlas's map, with the board's selection and level. */
   readonly view: StoreApi<AtlasDrawState>;
@@ -72,6 +91,7 @@ export class BoardDrawSelection {
         ...(level !== null && hasLevels(real.levels) ? { viewedLevel: level } : {}),
         activeTool: 'move',
         selectedIds: [...this.selected],
+        selectMore: this.more,
       } as AtlasDrawState;
     };
     const view = (): AtlasDrawState => (shown ??= state());
@@ -118,6 +138,7 @@ export class BoardDrawSelection {
     const kept = this.selected.filter((id) => Object.hasOwn(drawings, id));
     if (kept.length !== this.selected.length) { this.set(kept); return; }
     this.deps.board()?.showInkSelection(this.selected);
+    if (!this.grip) this.showHandles();
     const next = this.view.getState();
     for (const listener of [...this.listeners]) listener(next, previous);
     this.deps.changed();
@@ -126,17 +147,44 @@ export class BoardDrawSelection {
   private set(ids: readonly string[]): void {
     if (!this.stopWatching) this.attach();
     const previous = this.view.getState();
+    const had = this.selected.length;
     this.selected = [...new Set(ids)];
+    // Select more switches itself off when the selection is cleared, as Atlas's does.
+    this.more = selectMoreAfter(this.more, { tool: 'move', had, has: this.selected.length });
     this.forget();
     this.deps.board()?.showInkSelection(this.selected);
+    this.showHandles();
     const next = this.view.getState();
     for (const listener of [...this.listeners]) listener(next, previous);
     this.deps.changed();
   }
 
+  /** Whether Select more is on. */
+  get selectMore(): boolean {
+    return this.more;
+  }
+
+  /** Turns Select more on or off (the bar's switch). */
+  setSelectMore(on: boolean): void {
+    if (on === this.more) return;
+    const previous = this.view.getState();
+    this.more = on;
+    this.forget();
+    const next = this.view.getState();
+    for (const listener of [...this.listeners]) listener(next, previous);
+    this.deps.changed();
+  }
+
+  /** A box took these drawings: they join the selection (a box adds, as Select more does). */
+  addAll(ids: readonly string[]): void {
+    if (ids.length === 0) return;
+    this.set(marqueeSelection(this.selected, ids, true, false));
+  }
+
   /** A click on drawing `id`: it alone is selected, or (`toggle`, Shift) it joins the selection or leaves it. */
   click(id: string, toggle: boolean): void {
-    if (!toggle) { this.set([id]); return; }
+    // Shift or the Select more switch: it joins the selection or leaves it.
+    if (!picksMore({ selectMore: this.more }, { shiftKey: toggle })) { this.set([id]); return; }
     this.set(this.selected.includes(id) ? this.selected.filter((one) => one !== id) : [...this.selected, id]);
   }
 
@@ -276,7 +324,8 @@ export class BoardDrawSelection {
       const record = this.record(annotation.id);
       if (!record) continue;
       const extra = readDrawExtra(record);
-      out[annotation.id] = face && face.up !== 0 && extra && !extra.top && Math.abs(extra.normal.x * face.frame.normal.x + extra.normal.y * face.frame.normal.y) > 0.995 ? face.up : 0;
+      // Up the face, but never below the floor: the whole drawing stops where its lowest point meets it.
+      out[annotation.id] = face && face.up !== 0 && extra && !extra.top && Math.abs(extra.normal.x * face.frame.normal.x + extra.normal.y * face.frame.normal.y) > 0.995 ? liftWithin(lowestOf(extra), face.up) : 0;
     }
     return out;
   }
@@ -293,25 +342,174 @@ export class BoardDrawSelection {
     const store = this.deps.store();
     if (!store) return;
     const places: Record<string, { points: Point[] }> = {};
-    const lifts: Record<string, number[]> = {};
+    const lifts: Record<string, { heights: number[]; holes?: number[][] }> = {};
     for (const [id, up] of Object.entries(this.moves(face))) {
       const record = this.record(id)!;
       places[id] = { points: record.points.map((point: Point) => ({ x: point.x + dx, y: point.y + dy })) };
       const extra = readDrawExtra(record);
-      if (up !== 0 && extra) lifts[id] = extra.heights.map((h) => Math.max(0, h + up));
+      // `moves` has kept `up` above the floor, so the drawing keeps its shape; `max` guards rounding.
+      if (up !== 0 && extra) lifts[id] = { heights: extra.heights.map((h) => Math.max(0, h + up)), ...(extra.holes && { holes: extra.holes.map((ring) => ring.map((h) => Math.max(0, h + up))) }) };
     }
     if (Object.keys(places).length === 0) return;
     store.getState().placeAnnotations?.(places);
     if (Object.keys(lifts).length > 0) {
       store.setState((state: AtlasDrawState) => {
         const drawings = { ...(state.objects?.drawings ?? {}) };
-        for (const [id, heights] of Object.entries(lifts)) {
+        for (const [id, lift] of Object.entries(lifts)) {
           const drawing = drawings[id];
-          if (drawing?.tabletop) drawings[id] = { ...drawing, tabletop: { ...drawing.tabletop, heights } };
+          if (drawing?.tabletop) drawings[id] = { ...drawing, tabletop: { ...drawing.tabletop, ...lift } };
         }
         return { objects: { ...state.objects, drawings } };
       });
     }
+  }
+
+  // ── Handles ────────────────────────────────────────────────────────────────
+
+  /** A handle's drag under way: the handle, the selection's handles when it began, where it was taken, and what it last showed. */
+  private grip: { ref: GripRef; reshaping: Reshaping; grabbed: Point; shown: { records: Record<string, Placed> } | null } | null = null;
+  /** The handle the pointer is over or holds: it is drawn lit. */
+  private hot: HandleRef | null = null;
+  private reshapeCache: { drawings: unknown; selected: readonly string[]; value: Reshaping | null } | null = null;
+
+  /** The selection's handles; null where it has none (nothing selected, drawings on different surfaces, all of it locked). */
+  private reshaping(): Reshaping | null {
+    const board = this.deps.board();
+    const drawings = this.deps.store()?.getState().objects?.drawings;
+    const cache = this.reshapeCache;
+    if (cache && cache.drawings === drawings && cache.selected === this.selected) return cache.value;
+    let value: Reshaping | null = null;
+    if (board && this.selected.length > 0) {
+      const entries = this.selected.flatMap((id) => { const record = this.record(id); return record && !isLocked(record as never) ? [{ id, record }] : []; });
+      value = reshapingOf(entries, surfaceOf(entries, (at) => board.groundAt(at.x, at.y)));
+    }
+    this.reshapeCache = { drawings, selected: this.selected, value };
+    return value;
+  }
+
+  /** Tells the board what handles to show now. */
+  private showHandles(): void {
+    const reshaping = this.reshaping();
+    this.deps.board()?.showInkHandles(reshaping ? { surface: reshaping.surface, handles: reshaping.handles, hot: this.hot } : null);
+  }
+
+  /** Where the pointer lies in `surface`'s plane. */
+  private planePoint(surface: Surface, clientX: number, clientY: number): Point | null {
+    const board = this.deps.board();
+    if (!board) return null;
+    if (surface.kind === 'face') {
+      const at = board.faceHit(clientX, clientY, surface.frame);
+      return at ? toPlane(surface, at) : null;
+    }
+    return board.levelHit(clientX, clientY, surface.h);
+  }
+
+  /** The handle of the selection under the pointer (a corner, a side, the turn disc, a line's point); null over none. */
+  gripUnder(clientX: number, clientY: number): GripRef | null {
+    const reshaping = this.reshaping();
+    const board = this.deps.board();
+    if (!reshaping || !board) return null;
+    const at = this.planePoint(reshaping.surface, clientX, clientY);
+    if (!at) return null;
+    return gripAt(reshaping, at, board.zoomAt(fromPlane(reshaping.surface, reshaping.handles.frame.centre)));
+  }
+
+  /** The pointer moved with no button down: the handle under it is lit; returns it. */
+  hover(clientX: number, clientY: number): GripRef | null {
+    const ref = this.gripUnder(clientX, clientY);
+    if (JSON.stringify(ref) !== JSON.stringify(this.hot)) { this.hot = ref; this.showHandles(); }
+    return ref;
+  }
+
+  /** The pointer left the board: no handle is lit. */
+  unhover(): void {
+    if (this.hot === null || this.grip) return;
+    this.hot = null;
+    this.showHandles();
+  }
+
+  /** A press on handle `ref` begins a drag of it, in one undo step when let go. */
+  beginGrip(ref: GripRef, clientX: number, clientY: number): boolean {
+    const reshaping = this.reshaping();
+    if (!reshaping || !this.deps.store()) return false;
+    const grabbed = this.planePoint(reshaping.surface, clientX, clientY);
+    if (!grabbed) return false;
+    this.grip = { ref, reshaping, grabbed, shown: null };
+    this.hot = ref;
+    this.showHandles();
+    return true;
+  }
+
+  /** The pointer moved in a handle's drag: the drawings and the frame follow it (Shift: in proportion, or in steps of a turn). */
+  dragGrip(clientX: number, clientY: number, shift: boolean): void {
+    const grip = this.grip;
+    const board = this.deps.board();
+    if (!grip || !board) return;
+    const at = this.planePoint(grip.reshaping.surface, clientX, clientY);
+    if (!at) return;
+    const reshape = reshapeBy(grip.reshaping, grip.ref, grip.grabbed, at, shift);
+    if (!reshape) return;
+    // Paint on a face does not go below the floor: past it the drawings stay where they last were shown.
+    const records = reshapedRecords(grip.reshaping, reshape);
+    if (!records) return;
+    grip.shown = { records };
+    board.previewInkRecords(Object.fromEntries(Object.entries(records).map(([id, placed]) => [id, placed.record])));
+    let handles = grip.reshaping.handles;
+    if (reshape.transform) handles = mapHandles(handles, reshape.transform);
+    else {
+      const line = grip.reshaping.handles.line;
+      const record = line ? this.record(line.id) : null;
+      const read = line && record ? readDrawing(line.id, { ...planarOf(record, grip.reshaping.surface), ...reshape.place }) : null;
+      if (read) handles = handlesOf([read]) ?? handles;
+    }
+    board.showInkHandles({ surface: grip.reshaping.surface, handles, hot: grip.ref });
+  }
+
+  /** The handle let go: what it showed is written, in one undo step. */
+  endGrip(): void {
+    const grip = this.grip;
+    if (!grip) return;
+    this.grip = null;
+    const store = this.deps.store();
+    if (store && grip.shown) runHistoryTransaction(store as never, () => this.writePlaced(grip.shown!.records));
+    this.deps.board()?.previewInkRecords(null);
+    this.hot = null;
+    this.showHandles();
+  }
+
+  /** The drag was lost: the drawings stay where they lay. */
+  cancelGrip(): void {
+    if (!this.grip) return;
+    this.grip = null;
+    this.deps.board()?.previewInkRecords(null);
+    this.hot = null;
+    this.showHandles();
+  }
+
+  get gripping(): boolean {
+    return this.grip !== null;
+  }
+
+  /** Writes drawings placed by a handle: Atlas's own write of their geometry, and the board's extra beside it. */
+  private writePlaced(records: Readonly<Record<string, Placed>>): void {
+    const store = this.deps.store();
+    if (!store) return;
+    const places: Record<string, Placed['place']> = {};
+    const extras: Record<string, Record<string, unknown>> = {};
+    for (const [id, placed] of Object.entries(records)) {
+      places[id] = placed.place;
+      if (placed.tabletop) extras[id] = placed.tabletop;
+    }
+    if (Object.keys(places).length === 0) return;
+    store.getState().placeAnnotations?.(places);
+    if (Object.keys(extras).length === 0) return;
+    store.setState((state: AtlasDrawState) => {
+      const drawings = { ...(state.objects?.drawings ?? {}) };
+      for (const [id, tabletop] of Object.entries(extras)) {
+        if (drawings[id]) drawings[id] = { ...drawings[id], tabletop };
+      }
+      return { objects: { ...state.objects, drawings } };
+    });
   }
 
   private record(id: string): (Record<string, any> & { points: Point[] }) | null {
@@ -321,6 +519,7 @@ export class BoardDrawSelection {
 
   dispose(): void {
     this.cancelDrag();
+    this.cancelGrip();
     this.stopWatching?.();
     this.stopWatching = null;
     this.listeners.clear();

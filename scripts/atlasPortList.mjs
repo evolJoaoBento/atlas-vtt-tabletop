@@ -317,6 +317,12 @@ export const NEWER_ENTRIES = [
   'annotations/strokeLook.ts',
   'pixi/annotations/drawToolState.ts',
   'annotations/annotationStack.ts',
+  // The selection's handles on the board (resize, stretch and turn): their geometry, the frame, and the transform each gesture
+  // is (`src/board/drawHandles.ts`); the board draws and presses them itself, not Atlas's Pixi layer.
+  'annotations/annotationHandles.ts',
+  'annotations/annotationFrame.ts',
+  'annotations/annotationTransform.ts',
+  'annotations/linePoints.ts',
   // Atlas's own drawing actions (the store's annotations slice), which the harness's stand-in store runs.
   'stores/annotationsSlice.ts',
   // Atlas 0.21's Wall tool (W) on the 3D board, Walls mode: the tool's chain and stroke, the session that makes a chain one undo

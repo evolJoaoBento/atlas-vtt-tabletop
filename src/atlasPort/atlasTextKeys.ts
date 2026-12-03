@@ -6,6 +6,8 @@ import type { ATLAS_FOG_TEXT_KEYS } from './atlasTextFog';
 export const ATLAS_TEXT_KEYS = [
   // The More button of the board's bar under selected drawings (`src/board/drawSelectionBar.tsx`).
   'selection.more',
+  // Select more, the switch at the head of that bar (adds to the selection, as Shift does).
+  'selection.selectMore',
   'toolbarEdit.assets.label',
   'toolbarEdit.assets.description',
   'toolbarEdit.palette.label',

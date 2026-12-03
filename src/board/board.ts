@@ -38,7 +38,7 @@ import { groupFollow, groupLanding, type GroupMember } from './groupMove';
 import { ACTIVE_COLOR, GroupMarks } from './groupMarks';
 import { GroupBar, hpChange, hpKey, turned } from './groupActions';
 import { TokenLabels, type HoverTarget } from './labels';
-import type { BoardInk, BoardMap, BoardToken } from './mapModel';
+import { readAnnotations, type BoardInk, type BoardMap, type BoardToken } from './mapModel';
 import { ResourceControls, openValueEditor, type ControlSpec, type EditorAnchor, type ScreenRect, type ValueEditor } from './resourceControls';
 import { isDefeated, resourceUpdate, withCurrent, type ResourceValue } from './resources';
 import { IconPiece, InkPiece, PIN_LIFT, PinPiece, PropPiece, TextPiece, TokenPiece, type PoseContext } from './pieces';
@@ -51,7 +51,10 @@ import { markColor, resampled, thinnedTo, type Project, type WallMarks } from '.
 import { refineTriangles, rockShapes } from './wallRock';
 import { arrowOf, kindPieces } from './wallKindMarks';
 import type { RingMarks } from './wallRings';
-import type { Point3, WallFrame } from './drawSurface';
+import { fromFrame, type Point3, type WallFrame } from './drawSurface';
+import { fromPlane, liftWithin, lowestOf, worthGrip, type HandlesView } from './drawHandles';
+import { frameOutline, handleSpots as inkHandleSpots, HANDLE_LOOK, turnSpot, type HandleRef as InkHandleRef } from '../atlasPort/app/annotations/annotationHandles';
+import { areaBounds, areaTouches } from '../atlasPort/app/annotations/selectArea';
 import { PaintDepth } from './paintDepth';
 import { disposePinCell, pinCellMesh } from './pinCellMesh';
 import { numberCells, type CellNumbers } from './cellNumbers';
@@ -223,6 +226,15 @@ function errorColor(element: HTMLElement): string {
 const ERROR_RED = '#fb464c';
 /** No walls (the same array each time: the fog's rooms cache on it). */
 const NO_WALLS: readonly BoardWall[] = [];
+
+/** Whether two handles of a selection are the same one. */
+function sameHandle(a: InkHandleRef | null, b: InkHandleRef | null): boolean {
+  if (a === null || b === null) return a === b;
+  if (a.kind !== b.kind) return false;
+  if (a.kind === 'point' && b.kind === 'point') return a.index === b.index;
+  if ((a.kind === 'corner' || a.kind === 'side') && (b.kind === 'corner' || b.kind === 'side')) return a.x === b.x && a.y === b.y;
+  return true;
+}
 
 function accent(element: HTMLElement): string {
   const view = element.ownerDocument.defaultView;
@@ -699,6 +711,14 @@ type Press =
   | {
     /** A drawing pressed with the Move tool: a click selects it (Shift: adds it or takes it out), a drag moves the selection. */
     kind: 'ink'; id: string; h: number; x: number; y: number; moved: boolean; toggle: boolean;
+  }
+  | {
+    /** A handle of the selected drawings pressed (a corner, a side, the turn disc, a line's point): a drag reshapes them. */
+    kind: 'inkGrip'; x: number; y: number; moved: boolean;
+  }
+  | {
+    /** The empty ground pressed with Shift (or Select more on): a drag draws a box that adds the drawings it touches. */
+    kind: 'inkBox'; x: number; y: number; moved: boolean;
   }
   | {
     kind: 'token'; id: string; x: number; y: number; moved: boolean; grab: { dx: number; dy: number };
@@ -2068,7 +2088,7 @@ export class Board {
   annotationsChanged(): void {
     const map = this.map;
     if (!map) return;
-    this.layAnnotations(map);
+    this.layAnnotations(this.reshapedMap(map));
     this.placeInkSelection();
     this.landScreenInk();
     this.wake(true);
@@ -4693,6 +4713,11 @@ export class Board {
       }
     }
     if (event.button === 0) {
+      // A handle of the selected drawings (resize, stretch, turn), as Atlas's select tool has them: it takes the press first.
+      if (this.inkSelection.length > 0 && this.selectsInk() && this.host.drawSelection) {
+        const grip = this.host.drawSelection.gripUnder(x, y);
+        if (grip && this.host.drawSelection.beginGrip(grip, x, y)) { this.press = { kind: 'inkGrip', x, y, moved: false }; return; }
+      }
       const id = this.tokenAt(x, y);
       const entry = id ? this.tokens.get(id) : null;
       const at = this.surfacePoint(x, y);
@@ -4743,6 +4768,11 @@ export class Board {
     // The pin tool's click on the ground (a token, a pin, a door or a light keep their own press, as in Atlas).
     const placePin = event.button === 0 && this.pinToolOn && this.host.pinTool !== undefined && !pin && !door && !this.lightAt(x, y);
     const wallMenu = event.button === 2 && this.wallToolOn && this.editing && !this.sessionView && this.host.wallTool?.menuTakes(x, y) === true;
+    // The empty ground with Shift (or Select more on), where there are drawings to take: a drag draws a box that adds them.
+    if (event.button === 0 && !pin && !door && !placePin && this.selectsInk() && (event.shiftKey || this.host.drawSelection?.selectMore === true) && this.inks.length + this.icons.length > 0) {
+      this.press = { kind: 'inkBox', x, y, moved: false };
+      return;
+    }
     this.press = { kind: 'camera', button: event.button, x, y, lastX: x, lastY: y, moved: false, token, prop, pin, door, light, ink, grab, ...(placePin && { placePin: true as const }), ...(wallMenu && { wallMenu: true as const }) };
   }
 
@@ -5310,6 +5340,19 @@ export class Board {
     if (press?.kind === 'wall') return;
     if (this.pinToolOn && (!press || (press.kind === 'camera' && !press.moved))) this.host.pinTool?.pointer(this.standPoint(event.clientX, event.clientY), event.shiftKey);
     if (press?.kind === 'pin') { this.dragPin(press, event.clientX, event.clientY); return; }
+    if (!press && this.inkSelection.length > 0 && this.selectsInk()) this.hoverInkHandle(event.clientX, event.clientY);
+    if (press?.kind === 'inkGrip') {
+      if (!press.moved && Math.hypot(event.clientX - press.x, event.clientY - press.y) < DRAG_PX) return;
+      press.moved = true;
+      this.host.drawSelection?.dragGrip(event.clientX, event.clientY, event.shiftKey);
+      return;
+    }
+    if (press?.kind === 'inkBox') {
+      if (!press.moved && Math.hypot(event.clientX - press.x, event.clientY - press.y) < DRAG_PX) return;
+      press.moved = true;
+      this.showInkBox({ left: Math.min(press.x, event.clientX), top: Math.min(press.y, event.clientY), right: Math.max(press.x, event.clientX), bottom: Math.max(press.y, event.clientY) });
+      return;
+    }
     if (press?.kind === 'ink') {
       const selection = this.host.drawSelection;
       if (!selection) return;
@@ -5488,6 +5531,17 @@ export class Board {
     if (press?.kind === 'wall') { this.host.wallTool?.up(); return; }
     if (press?.kind === 'draw') { this.host.drawTool?.up(event.clientX, event.clientY, { x: event.clientX, y: event.clientY }, { shift: event.shiftKey, alt: event.altKey }); return; }
     if (press?.kind === 'pin') { this.dropPin(press, event.clientX, event.clientY); return; }
+    if (press?.kind === 'inkGrip') { if (press.moved) this.host.drawSelection?.endGrip(); else this.host.drawSelection?.cancelGrip(); return; }
+    if (press?.kind === 'inkBox') {
+      this.showInkBox(null);
+      if (press.moved) {
+        this.host.drawSelection?.addAll(this.inksTouching({ minX: Math.min(press.x, event.clientX), minY: Math.min(press.y, event.clientY), maxX: Math.max(press.x, event.clientX), maxY: Math.max(press.y, event.clientY) }));
+      } else {
+        // A tap on the empty ground lets everything go, as it does without Shift.
+        this.clearGroup(); this.select(null); this.host.drawSelection?.clear();
+      }
+      return;
+    }
     if (press?.kind === 'ink') {
       if (press.moved) this.host.drawSelection?.endDrag();
       else {
@@ -6633,6 +6687,7 @@ export class Board {
 
   /** Keeps the selection's boxes round its drawings and its bar under them, as the camera and the drawings move. */
   private placeInkSelection(): void {
+    this.drawInkHandles();
     const ids = this.inkSelection;
     if (ids.length === 0 && this.inkSelectionMarks.length === 0) { this.inkSelectionBar?.place(null, this.container.getBoundingClientRect()); return; }
     const boxes = ids.map((id) => {
@@ -6791,11 +6846,206 @@ export class Board {
     this.inkFade = { frame: win.requestAnimationFrame(step), done };
   }
 
+  // ── The selected drawings' handles and box (`DrawSelectionBoard`) ──────────
+
+  /** The selection's handles as the selection last showed them, and how they were drawn. */
+  private inkHandles: HandlesView | null = null;
+  private inkHandlesSvg: SVGSVGElement | null = null;
+  private inkHandlesDrawn = '';
+  /** The box of a rubber-band drag. */
+  private inkBoxEl: HTMLElement | null = null;
+  /** Drawings shown as these records ahead of their write (a handle's drag), by id. */
+  private inkReshaped: ReadonlyMap<string, Record<string, unknown>> | null = null;
+  /** The cursor is one of a handle's. */
+  private inkCursor = false;
+
+  /** Shows the selection's handles (null: none). */
+  showInkHandles(view: HandlesView | null): void {
+    this.inkHandles = view;
+    this.wake();
+  }
+
+  /** The map with the drawings shown reshaped (`previewInkRecords`) read as their records say. */
+  private reshapedMap(map: BoardMap): BoardMap {
+    const records = this.inkReshaped;
+    if (!records || records.size === 0) return map;
+    const read = readAnnotations(Object.fromEntries(records), {});
+    const inks = new Map(read.inks.map((ink) => [ink.id, ink]));
+    const icons = new Map(read.icons.map((icon) => [icon.id, icon]));
+    return {
+      ...map,
+      inks: map.inks.map((ink) => {
+        const other = inks.get(ink.id);
+        if (!other) return ink;
+        const { wall: _wall, ...rest } = ink;
+        return { ...rest, points: other.points, holes: other.holes, ...(other.wall && { wall: other.wall }) };
+      }),
+      icons: map.icons.map((icon) => {
+        const other = icons.get(icon.id);
+        if (!other) return icon;
+        const { wall: _wall, ...rest } = icon;
+        return { ...rest, x: other.x, y: other.y, size: other.size, rotation: other.rotation, ...(other.wall && { wall: other.wall }) };
+      }),
+    };
+  }
+
+  /** Shows drawings as these records (reshaped by a handle) ahead of their write; null: as the map has them. */
+  previewInkRecords(records: Readonly<Record<string, Record<string, unknown>>> | null): void {
+    const had = this.inkReshaped !== null;
+    this.inkReshaped = records ? new Map(Object.entries(records)) : null;
+    const map = this.map;
+    if (!map || (!had && !records)) return;
+    this.layAnnotations(this.reshapedMap(map));
+    this.placeInkSelection();
+    this.wake(true);
+  }
+
+  /** The cursor over a handle: a corner or side's resize arrow, the turn disc's hand, a point's cross. */
+  private hoverInkHandle(clientX: number, clientY: number): void {
+    const grip = this.host.drawSelection?.hover(clientX, clientY) ?? null;
+    if (grip) {
+      const place = grip as { kind: string; x?: number; y?: number };
+      this.canvas.style.cursor = place.kind === 'turn' ? 'grab' : place.kind === 'point' ? 'move'
+        : place.kind === 'corner' ? ((place.x ?? 0) * (place.y ?? 0) > 0 ? 'nwse-resize' : 'nesw-resize') : (place.x ?? 0) !== 0 ? 'ew-resize' : 'ns-resize';
+      this.inkCursor = true;
+    } else if (this.inkCursor) {
+      this.canvas.style.cursor = this.laserOn ? 'none' : '';
+      this.inkCursor = false;
+    }
+  }
+
+  /** Draws the frame and handles of the selection over the board, in screen pixels: kept in size at every distance. */
+  private drawInkHandles(): void {
+    const view = this.inkHandles;
+    const doc = this.canvas.ownerDocument;
+    if (!view || this.inkSelection.length === 0) {
+      if (this.inkHandlesSvg && this.inkHandlesSvg.style.display !== 'none') this.inkHandlesSvg.style.display = 'none';
+      this.inkHandlesDrawn = '';
+      return;
+    }
+    const NS = 'http://www.w3.org/2000/svg';
+    if (!this.inkHandlesSvg) {
+      this.inkHandlesSvg = doc.createElementNS(NS, 'svg');
+      this.inkHandlesSvg.classList.add('atlas-tabletop-ink-handles');
+      Object.assign(this.inkHandlesSvg.style, { position: 'fixed', pointerEvents: 'none', overflow: 'hidden', zIndex: '5' });
+      doc.body.appendChild(this.inkHandlesSvg);
+    }
+    const svg = this.inkHandlesSvg;
+    const rect = this.canvas.getBoundingClientRect();
+    const { handles, surface } = view;
+    const zoom = this.zoomAt(fromPlane(surface, handles.frame.centre));
+    const at = (point: { x: number; y: number }): { x: number; y: number } | null => this.toClient(fromPlane(surface, point));
+    const outline = frameOutline(handles, zoom).map(at);
+    const turn = handles.turn ? at(turnSpot(handles, zoom)) : null;
+    const f = (n: number): string => n.toFixed(1);
+    let html = '';
+    if (outline.every((point) => point !== null)) {
+      const color = accent(this.container);
+      const ground = this.container.ownerDocument.defaultView?.getComputedStyle(this.container).getPropertyValue('--background-primary').trim() || '#ffffff';
+      const ring = (outline as { x: number; y: number }[]).map((point) => `${f(point.x)},${f(point.y)}`).join(' ');
+      html += `<polygon points="${ring}" fill="none" stroke="#000" stroke-opacity="0.4" stroke-width="3.5"/><polygon data-handle="frame" points="${ring}" fill="none" stroke="${color}" stroke-width="1.5"/>`;
+      if (turn) {
+        const top = { x: (outline[0]!.x + outline[1]!.x) / 2, y: (outline[0]!.y + outline[1]!.y) / 2 };
+        const lit = view.hot?.kind === 'turn';
+        html += `<line x1="${f(top.x)}" y1="${f(top.y)}" x2="${f(turn.x)}" y2="${f(turn.y)}" stroke="${color}" stroke-width="1.5"/>`
+          + `<circle data-handle="turn" cx="${f(turn.x)}" cy="${f(turn.y)}" r="${lit ? 11 : 9}" fill="${ground}" stroke="${color}" stroke-width="1.5"/>`
+          + `<path d="M${f(turn.x - 4)},${f(turn.y + 1)} a4.2,4.2 0 1 1 1.5,3.2" fill="none" stroke="${color}" stroke-width="1.5"/>`;
+      }
+      for (const spot of inkHandleSpots(handles, zoom)) {
+        if (spot.ref.kind === 'turn' || !worthGrip(handles, spot.ref, zoom)) continue;
+        const place = at(spot.at);
+        if (!place) continue;
+        const lit = sameHandle(spot.ref, view.hot);
+        const size = HANDLE_LOOK.grip * (lit ? 1.3 : 1);
+        const ref = spot.ref as { kind: string; index?: number; x?: number; y?: number };
+        const name = ref.kind === 'point' ? `point ${ref.index}` : `${ref.kind} ${ref.x},${ref.y}`;
+        html += spot.ref.kind === 'point'
+          ? `<circle data-handle="${name}" cx="${f(place.x)}" cy="${f(place.y)}" r="${f(size)}" fill="${ground}" stroke="${color}" stroke-width="1.5"/>`
+          : `<rect data-handle="${name}" x="${f(place.x - size)}" y="${f(place.y - size)}" width="${f(size * 2)}" height="${f(size * 2)}" fill="${ground}" stroke="${color}" stroke-width="1.5"/>`;
+      }
+    }
+    const key = `${rect.left},${rect.top},${rect.width},${rect.height}|${html}`;
+    if (key === this.inkHandlesDrawn && svg.style.display !== 'none') return;
+    this.inkHandlesDrawn = key;
+    Object.assign(svg.style, { display: 'block', left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${rect.height}px` });
+    svg.setAttribute('viewBox', `${rect.left} ${rect.top} ${Math.max(1, rect.width)} ${Math.max(1, rect.height)}`);
+    svg.innerHTML = html;
+  }
+
+  /** The box of a rubber-band drag, in client pixels; null puts it away. */
+  private showInkBox(box: { left: number; top: number; right: number; bottom: number } | null): void {
+    if (!box) { if (this.inkBoxEl) this.inkBoxEl.style.display = 'none'; return; }
+    const doc = this.canvas.ownerDocument;
+    if (!this.inkBoxEl) {
+      this.inkBoxEl = doc.createElement('div');
+      this.inkBoxEl.className = 'atlas-tabletop-ink-box';
+      Object.assign(this.inkBoxEl.style, { position: 'fixed', pointerEvents: 'none', zIndex: '5', boxSizing: 'border-box', borderRadius: '3px' });
+      doc.body.appendChild(this.inkBoxEl);
+    }
+    const color = accent(this.container);
+    Object.assign(this.inkBoxEl.style, {
+      display: 'block', left: `${box.left}px`, top: `${box.top}px`, width: `${box.right - box.left}px`, height: `${box.bottom - box.top}px`,
+      border: `1px solid ${color}`, background: `${color}14`,
+    });
+  }
+
+  /** The outline of drawing `id` on the screen, client pixels: its points, or a stamp's footprint; none where it is behind the camera. */
+  private inkScreenOutline(id: string): { x: number; y: number }[] {
+    const project = (at: Point3): { x: number; y: number } | null => this.toClient(at);
+    const out: { x: number; y: number }[] = [];
+    const ink = this.inks.find((piece) => piece.ink.id === id)?.ink;
+    if (ink) {
+      ink.points.forEach((point, index) => {
+        const h = ink.wall ? ink.wall.heights[index] ?? 0 : this.groundAt(point.x, point.y);
+        const place = project({ x: point.x, y: point.y, h });
+        if (place) out.push(place);
+      });
+      return out;
+    }
+    const icon = this.icons.find((piece) => piece.icon.id === id)?.icon;
+    if (!icon) return out;
+    const half = icon.size / 2;
+    const turn = (icon.rotation * Math.PI) / 180;
+    const cos = Math.cos(turn);
+    const sin = Math.sin(turn);
+    for (const [u, v] of [[-half, -half], [half, -half], [half, half], [-half, half]] as const) {
+      const x = u * cos - v * sin;
+      const y = u * sin + v * cos;
+      const wall = icon.wall;
+      const spot: Point3 = wall && !wall.top
+        // On a face: along it, and up it.
+        ? { x: icon.x + wall.normal.y * x, y: icon.y - wall.normal.x * x, h: (wall.heights[0] ?? 0) - y }
+        : { x: icon.x + x, y: icon.y + y, h: wall?.top ? wall.heights[0] ?? 0 : this.groundAt(icon.x, icon.y) };
+      const place = project(spot);
+      if (place) out.push(place);
+    }
+    return out;
+  }
+
+  /** The drawings a box on the screen touches (Atlas's `areaTouches`: any part of a line in it takes it). */
+  private inksTouching(box: { minX: number; minY: number; maxX: number; maxY: number }): string[] {
+    const ids: string[] = [];
+    const bounds = areaBounds(box);
+    const taken = new Set<string>();
+    const consider = (id: string, object: THREE.Object3D): void => {
+      if (taken.has(id) || !object.visible) return;
+      const outline = this.inkScreenOutline(id);
+      if (outline.length > 0 && areaTouches(box, bounds, [outline])) { taken.add(id); ids.push(id); }
+    };
+    for (const piece of this.inks) consider(piece.ink.id, piece.object3d);
+    for (const piece of this.icons) consider(piece.icon.id, piece.object3d);
+    return ids;
+  }
+
   /** Shows drawings moved by these offsets (map pixels; `h` up) ahead of their write; null: where they lie. */
   previewInkShift(offsets: Readonly<Record<string, Point3>> | null): void {
     for (const [object, at] of this.inkPreview) object.position.copy(at);
     this.inkPreview.clear();
-    for (const [id, by] of Object.entries(offsets ?? {})) {
+    for (const [id, by0] of Object.entries(offsets ?? {})) {
+      // Paint on a face goes up and down it, never below the floor: the whole drawing stops where its lowest point meets it,
+      // as the record written on release does.
+      const wall = this.inks.find((piece) => piece.ink.id === id)?.ink.wall ?? this.icons.find((piece) => piece.icon.id === id)?.icon.wall;
+      const by = wall && !wall.top && by0.h !== 0 ? { ...by0, h: liftWithin(lowestOf(wall), by0.h) } : by0;
       for (const object of this.inkObjects(id)) {
         // Paint hung on a door's leaf is placed by its matrix: it shows where it goes once written.
         if (!object.matrixAutoUpdate) continue;
@@ -6973,6 +7223,8 @@ export class Board {
     if (press?.kind === 'draw') { this.host.drawTool?.lose(); return; }
     if (press?.kind === 'wall') { this.host.wallTool?.lose(); return; }
     if (press?.kind === 'ink') { if (press.moved) this.host.drawSelection?.cancelDrag(); return; }
+    if (press?.kind === 'inkGrip') { this.host.drawSelection?.cancelGrip(); return; }
+    if (press?.kind === 'inkBox') { this.showInkBox(null); return; }
     if (press?.kind === 'measureHandle') { this.endMeasureHandle(press, false); return; }
     if (press?.kind === 'tool') {
       this.tools.cancel();

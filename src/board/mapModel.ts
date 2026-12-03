@@ -360,7 +360,7 @@ const ICON_SIZE = 70;
  * records too): in the order Atlas draws them; an old eraser stroke, a drawing of a type it does not know, an empty text
  * passed over; stamps apart from the other drawings.
  */
-function readAnnotations(drawings: unknown, texts: unknown): { icons: BoardIcon[]; inks: BoardInk[]; texts: BoardText[] } {
+export function readAnnotations(drawings: unknown, texts: unknown): { icons: BoardIcon[]; inks: BoardInk[]; texts: BoardText[] } {
   const out = { icons: [] as BoardIcon[], inks: [] as BoardInk[], texts: [] as BoardText[] };
   const records = { drawings: isObj(drawings) ? drawings : undefined, texts: isObj(texts) ? texts : undefined } as AnnotationRecords;
   for (const [rank, annotation] of annotationList(records).entries()) {
