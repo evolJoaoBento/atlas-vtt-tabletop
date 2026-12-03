@@ -60,7 +60,7 @@ import { disposePinCell, pinCellMesh } from './pinCellMesh';
 import { numberCells, type CellNumbers } from './cellNumbers';
 import { stripGeometry } from './surface';
 import { addCutaway, newCutaway } from './cutaway';
-import { cellShown, UNLIT, type BoardSight, type SightCells } from './atlasSight';
+import { cellShown, UNLIT, type BelowSights, type BoardSight, type SightCells } from './atlasSight';
 
 /** What a viewer has in sight: by squares (rays, or a map that would not cut into rooms) or by rooms (cinematic); and a point's answer. */
 /** Where the map is seen, by Atlas's raster. */
@@ -888,6 +888,8 @@ export class Board {
   private readonly openingCuts = new Map<string, OpeningCut>();
   /** The layers below the level shown that none of its openings shows: not drawn while it has openings (Atlas's `showsBelow`, `sees`, two levels). */
   private closedLayers: ReadonlySet<string> = new Set();
+  /** What a Connect player's board is told Atlas shows its player of the levels below (`setBelow`); null: nothing is held back (the board has no such answer). */
+  private connectBelow: BelowSights | null = null;
   /** What the levels below were last held back from players by (`applyBelowSight`): Atlas's answer, the openings and the layers. */
   private belowFrom: { below: unknown; read: OpeningsRead | null; layers: string } | null = null;
   /**
@@ -1593,6 +1595,19 @@ export class Board {
     }
     this.shadowsDirty = true;
     this.applyOpenings();
+    this.wake(true);
+  }
+
+  /**
+   * A Connect player's board is told what Atlas shows its player of the levels below the one shown, through its openings (the cells of each
+   * level's ground and the tokens perceived there, `BoardExtras.below`): those levels are held back to it, as the GM's player window holds
+   * them back to the answer it reads (`applyBelowSight`). Null: no answer, and the levels are as the board draws them.
+   */
+  setBelow(below: BelowSights | null): void {
+    if (this.audience !== 'player' || below === this.connectBelow) return;
+    this.connectBelow = below;
+    this.belowFrom = null;
+    this.applyBelowSight();
     this.wake(true);
   }
 
@@ -6258,7 +6273,7 @@ export class Board {
   private applyBelowSight(): void {
     const read = this.openingsRead;
     const sight = this.atlasSight;
-    const below = sight.kind === 'ready' ? sight.below : undefined;
+    const below = this.audience === 'player' ? this.connectBelow ?? undefined : sight.kind === 'ready' ? sight.below : undefined;
     const layers = [...this.layerViews.keys(), ...this.parked.keys()].join('|');
     const from = this.belowFrom;
     if (from && from.below === below && from.read === read && from.layers === layers) return;
@@ -8313,7 +8328,7 @@ export class Board {
     const sighted = !revealed && ((gm && this.povSight !== null) || (ownBoard && this.sight !== null));
     // The GM's board in the players' look (the window, the session view) shows a level below only through an opening and only what Atlas's
     // below perception shows players (`applyBelowSight`); a scene with no lighting has no such answer and keeps what it showed.
-    const held = !gm && !revealed && this.audience === 'gm' && this.atlasSight.kind !== 'unlit';
+    const held = !gm && !revealed && (this.audience === 'gm' ? this.atlasSight.kind !== 'unlit' : this.connectBelow !== null);
     for (const [key, view] of this.layerViews) {
       const level = key.startsWith(LEVEL_KEY) && view.elevation < 0;
       const gated = held && level;

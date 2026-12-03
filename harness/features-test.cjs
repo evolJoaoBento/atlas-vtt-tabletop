@@ -13909,6 +13909,118 @@ playerFeature('player openings', async ({ page }) => {
   check('player openings: sent again without them, the floor is whole again', !gone.cut && gone.levels === 0, JSON.stringify(gone));
 });
 
+// ── A Connect player's board: the levels below Connect sends (`below`) show through the openings, only on the cells sent ──
+playerFeature('connect below', async ({ page }) => {
+  await prepare(page);
+  const tool = (call, arg) => page.evaluate(call, arg);
+  // The cells of a 1400 x 1000 map in squares of 70 (20 x 15) the reader showed: column 4 (x 280 to 350) of rows 4 and 5 (y 280 to 420), packed as the wire does.
+  const COLS = 20, ROWS = 15;
+  const shownBits = new Uint8Array(COLS * ROWS);
+  for (const row of [4, 5]) shownBits[row * COLS + 4] = 1;
+  const pack = (bits) => {
+    const bytes = [];
+    const put = (value) => { let rest = value; while (rest >= 0x80) { bytes.push((rest % 0x80) | 0x80); rest = Math.floor(rest / 0x80); } bytes.push(rest); };
+    let flag = 0, run = 0;
+    for (const bit of bits) { if (bit === flag) { run++; continue; } put(run); flag = bit; run = 1; }
+    put(run);
+    return Buffer.from(bytes).toString('base64');
+  };
+  const runs = pack(shownBits);
+  await tool(() => {
+    const t = window.playerTest;
+    const c = document.createElement('canvas'); c.width = 1400; c.height = 1000;
+    const g = c.getContext('2d'); g.fillStyle = '#d02020'; g.fillRect(0, 0, 1400, 1000);
+    t.files.set('L'.repeat(43), c.toDataURL('image/png'));
+  });
+  const send = (below, openings = true, darkness = true) => tool(([below, openings, darkness]) => {
+    const t = window.playerTest;
+    t.handle.setScene({ ...t.scene, fog: { ...t.scene.fog, ...(darkness ? { 'atlas-lighting-darkness': { type: 'lasso', erase: false, order: 9, points: [{ x: 0, y: 0 }, { x: 1400, y: 0 }, { x: 1400, y: 1000 }, { x: 0, y: 1000 }] } } : {}) } });
+    t.handle.setExtras({ ...t.extras, ...(openings ? { openings: [{ polygon: [{ x: 280, y: 280 }, { x: 420, y: 280 }, { x: 420, y: 420 }, { x: 280, y: 420 }], open: true }] } : {}), ...(below ? { below } : {}) });
+  }, [below, openings, darkness]);
+  const record = (extra = {}) => ({
+    id: 'level-1', level: 'low', elevation: -2, stands: { x: 0, y: 0, turn: 0 }, image: 'L'.repeat(43), grid: { size: 70, offsetX: 0, offsetY: 0 },
+    walls: [{ id: 'lw', type: 'solid', p1: { x: 300, y: 300 }, p2: { x: 340, y: 300 }, height: null, material: null }], lights: [], props: [], fogHeight: 1, wallThickness: 0.12, ...extra,
+  });
+  const below = (parts = {}) => ({
+    shown: 'upper',
+    levels: [{ id: 'low', cells: { cellSize: 70, cols: COLS, rows: ROWS, runs }, layer: record(), ...parts.low }, { id: 'upper' }],
+    tokens: [{ id: 'bt', level: 'low', x: 315, y: 315, size: 1, rotation: 0, image: 'A'.repeat(43), ring: '#ffffff' }],
+    ...parts.rest,
+  });
+  const colour = (x, y, h = 0) => tool(([x, y, h]) => {
+    const { board, project } = window.playerTest;
+    board.showFor('player');
+    board.renderer.render(board.scene, board.view);
+    const at = project(x, y, h);
+    const canvas = board.renderer.domElement;
+    const rect = canvas.getBoundingClientRect();
+    const gl = board.renderer.getContext();
+    const px = new Uint8Array(4);
+    gl.readPixels(Math.round((at.x - rect.left) * canvas.width / rect.width), Math.round(canvas.height - (at.y - rect.top) * canvas.height / rect.height), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    return [px[0], px[1], px[2]];
+  }, [x, y, h]);
+  // The level below is a strong red; the shown map is a tan, and darkness black.
+  const red = (c) => c[0] > 120 && c[1] < 90 && c[2] < 90;
+  const look = () => tool(() => {
+    const { board } = window.playerTest;
+    board.camera.goal.yaw = 0; board.camera.goal.pitch = 1.5; board.camera.goal.target.x = 700; board.camera.goal.target.z = 500; board.camera.goal.distance = 1900; board.camera.snap(); board.wake(true);
+  });
+  const state = () => tool(() => {
+    const { board } = window.playerTest;
+    const view = board.layerViews.get('atlas-level:low');
+    board.showFor('player');
+    return {
+      keys: [...board.layerViews.keys()], levels: board.map.levels.map((level) => level.id), held: board.connectBelow !== null,
+      tokens: view ? [...view.tokens.keys()] : null, token: view?.tokens.get('bt')?.piece.object3d.visible ?? null, walls: view?.walls.object3d.visible ?? null, visible: view?.object3d.visible ?? null,
+      dark: board.darkness.dark,
+    };
+  });
+  await look();
+  // Where a point of the opening (on the shown floor, height 0) lands on the level below, `-2` squares down: the ray goes on away from the camera.
+  const FLOOR = -140;
+  const onFloor = (x, y) => colour(x, y, FLOOR);
+
+  // Nothing sent of the levels below: the opening cuts the floor and nothing is drawn under it, as before.
+  await send(null);
+  await wait(1100);
+  await look();
+  const none = await state();
+  check('connect below: with nothing sent of the levels below nothing is held and no level is drawn', !none.held && none.keys.length === 0 && none.levels.length === 2, JSON.stringify(none));
+  check('connect below: and the hole shows nothing red', !red(await onFloor(315, 395)));
+
+  // What Connect sends: the level shown through the cells sent, in the darkness the shown level has there.
+  await send(below());
+  await wait(1300);
+  await look();
+  const on = await state();
+  check('connect below: the level below is a layer under its level\'s key, and the stack has the real levels', on.keys.includes('atlas-level:low') && on.levels.join() === 'low,upper' && on.held, JSON.stringify(on));
+  check('connect below: the token Connect sent is drawn, and the level\'s walls are not', on.tokens?.join() === 'bt' && on.token === true && on.walls === false, JSON.stringify(on));
+  check('connect below: the cells sent show the level below through the opening, and the darkness over them is lifted', red(await onFloor(300, 395)) && red(await onFloor(315, 395)), JSON.stringify([await onFloor(300, 395), await onFloor(315, 395)]));
+  check('connect below: the rest of the opening shows nothing of it', !red(await onFloor(385, 395)) && !red(await onFloor(405, 405)), JSON.stringify([await onFloor(385, 395), await onFloor(405, 405)]));
+  check('connect below: and the shown level is as dark as it was elsewhere', !red(await colour(800, 700)) && (await colour(800, 700)).every((v) => v < 40), JSON.stringify(await colour(800, 700)));
+
+  // A token Connect did not send is not there.
+  await send(below({ rest: { tokens: [] } }));
+  await wait(1100);
+  const bareTokens = await state();
+  check('connect below: with no token sent there is none in the level', bareTokens.tokens?.length === 0 && red(await onFloor(315, 395)), JSON.stringify(bareTokens));
+
+  // A level sent with no cells, or whose cells do not read, is not drawn at all.
+  await send(below({ low: { cells: undefined } }));
+  await wait(1100);
+  const bare = await state();
+  check('connect below: a level with no cells sent shows no floor and no token', !bare.keys.includes('atlas-level:low') && !red(await onFloor(315, 395)), JSON.stringify(bare));
+  await send(below({ low: { cells: { cellSize: 70, cols: COLS, rows: ROWS, runs: 'AAAA' } } }));
+  await wait(1100);
+  const broken = await state();
+  check('connect below: cells that do not make the grid show nothing', !broken.keys.includes('atlas-level:low') && !red(await onFloor(315, 395)), JSON.stringify(broken));
+  // Sent again with nothing, everything is put away.
+  await send(null);
+  await wait(1100);
+  const gone = await state();
+  check('connect below: sent again without it, no level is drawn, nothing is held, and the darkness is whole again', gone.keys.length === 0 && !gone.held && !red(await onFloor(315, 395)), JSON.stringify(gone));
+});
+
 // ── The Wall tool's Rooms mode, polish: the rock's shade, the ring under a still pointer ────────────────────────────────
 feature('wall tool rooms polish', async ({ page }) => {
   const tool = (call, arg) => page.evaluate(call, arg);

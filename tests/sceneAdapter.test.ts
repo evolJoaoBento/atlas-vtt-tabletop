@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { boardFromScene, DARKNESS_FOG_ID, type PlayerSceneLike } from '../src/board/sceneAdapter';
-import type { BoardExtras } from '../src/connectContract';
+import { boardFromScene, DARKNESS_FOG_ID, liftOf, type PlayerSceneLike } from '../src/board/sceneAdapter';
+import { packCells, type BoardBelow, type BoardExtras } from '../src/connectContract';
 import { barParts } from '../src/board/labels';
 
 const scene = (overrides: Partial<PlayerSceneLike> = {}): PlayerSceneLike => ({
@@ -191,4 +191,47 @@ test("the openings Connect sends become two levels and the shown one's level sur
   assert.deepEqual([none.levels, none.level, none.levelSurfaces], [[], null, undefined]);
   // A floor only (no opening) is no cut.
   assert.deepEqual(boardFromScene(scene(), { ...extras, openings: [{ ...openings[1]!, open: false }] }).map.levels, []);
+});
+
+test('the levels below Connect sends become the stack, layers under their level keys, what players are shown of each, and a lift of the darkness over its cells', () => {
+  const grid = Uint8Array.from({ length: 20 * 13 }, (_, i) => (i % 20 >= 4 && i % 20 < 6 && Math.floor(i / 20) >= 4 && Math.floor(i / 20) < 6 ? 1 : 0));
+  const runs = packCells(grid);
+  const layer = { id: 'level-1', level: 'low', elevation: -2, stands: { x: 0, y: 0, turn: 0 }, image: 'LOW', grid: { size: 70, offsetX: 0, offsetY: 0 }, walls: [], lights: [], props: [], fogHeight: null, wallThickness: null };
+  const below: BoardBelow = {
+    shown: 'up',
+    levels: [
+      { id: 'low', cells: { cellSize: 70, cols: 20, rows: 13, runs }, layer, openings: [{ polygon: [{ x: 280, y: 280 }, { x: 420, y: 280 }, { x: 420, y: 420 }], open: true }] },
+      { id: 'up', sees: ['low'] },
+    ],
+    tokens: [{ id: 'b1', level: 'low', x: 300, y: 300, size: 1, rotation: 0, image: 'ART', ring: '#ffffff' }, { id: 'lost', level: 'nowhere', x: 1, y: 1, size: 1, rotation: 0, image: null, ring: null }],
+  };
+  const shown = boardFromScene(scene(), { ...extras, openings: [{ polygon: [{ x: 280, y: 280 }, { x: 420, y: 280 }, { x: 420, y: 420 }, { x: 280, y: 420 }], open: true }], below });
+  assert.deepEqual(shown.map.levels.map((level) => [level.id, level.sees ?? null]), [['low', null], ['up', ['low']]]);
+  assert.equal(shown.map.level, 'up');
+  assert.deepEqual(Object.values(shown.map.levelSurfaces ?? {}).map((one) => (one as { level: string }).level).sort(), ['low', 'up']);
+  assert.deepEqual(shown.layers.map((one) => [one.path, one.elevation]), [['atlas-level:low', -2]]);
+  assert.deepEqual(shown.layers[0]!.map.tokens.map((token) => [token.id, token.imagePath, token.name, token.hidden]), [['b1', 'ART', null, false]]);
+  assert.deepEqual([...shown.below!.levels.keys()], ['low']);
+  assert.deepEqual([...shown.below!.tokens], ['b1']);
+  assert.equal(shown.below!.levels.get('low')!.shown.filter((v) => v === 1).length, 4);
+  // The darkness is lifted over the cells (one rectangle for the two rows of two cells), after the darkness itself.
+  const lift = shown.map.darkness.filter((op) => op.isErasing);
+  assert.equal(lift.length, 1);
+  assert.deepEqual(lift[0], { id: `${DARKNESS_FOG_ID}-lift-0`, timestamp: lift[0]!.timestamp, isErasing: true, offsetX: 0, offsetY: 0, type: 'rectangle', x: 280, y: 280, width: 140, height: 140 });
+  assert.ok(lift[0]!.timestamp > Math.max(...shown.map.darkness.filter((op) => !op.isErasing).map((op) => op.timestamp)));
+  // Nothing sent, nothing held; a level whose cells do not read, or a stack that does not end in the level shown, is nothing.
+  assert.equal(boardFromScene(scene(), extras).below, null);
+  const broken = { ...below, levels: [{ ...below.levels[0]!, cells: { cellSize: 70, cols: 20, rows: 13, runs: 'AAAA' } }, below.levels[1]!] };
+  assert.equal(boardFromScene(scene(), { ...extras, below: broken }).below, null);
+  assert.equal(boardFromScene(scene(), { ...extras, below: { ...below, shown: 'low' } }).below, null);
+  assert.equal(boardFromScene(scene(), { ...extras, below: { ...below, shown: 'up' }, sceneId: 'other' }).below, null);
+  // The levels below sent as layers (no `below`) stay layers of their own keys.
+  assert.deepEqual(boardFromScene(scene(), { ...extras, layers: [layer] }).layers.map((one) => one.path), ['level-1']);
+});
+
+test('a lift of the darkness is a few rectangles for a few cells, and none where the cells are too scattered to lift', () => {
+  const cells = (shown: (col: number, row: number) => boolean) => ({ cellSize: 10, cols: 100, rows: 100, shown: Uint8Array.from({ length: 10000 }, (_, i) => (shown(i % 100, Math.floor(i / 100)) ? 1 : 0)) });
+  assert.equal(liftOf(new Map([['a', cells((c, r) => c >= 10 && c < 40 && r >= 5 && r < 30)]]), 1).length, 1);
+  assert.equal(liftOf(new Map([['a', cells((c, r) => c >= 10 && c < 40 && r >= 5 && r < 30 && !(c === 20 && r === 10))]]), 1).length, 4);
+  assert.equal(liftOf(new Map([['a', cells((c, r) => (c + r) % 2 === 0)]]), 1).length, 0);
 });

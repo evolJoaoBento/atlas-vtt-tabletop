@@ -5,7 +5,7 @@
  * player board needs (conditions' names and colours, the bars' colours) come with the scene, so they are made from it.
  * The darkness Connect lays over the fog for a lit scene goes to its own layer: the board draws it as black ground.
  */
-import type { BoardExtras, BoardGround, BoardPainted, BoardLayerRecord, BoardMaterialRecord, BoardPropRecord, BoardShapeRecord } from '../connectContract';
+import { unpackCells, type BoardBelow, type BoardExtras, type BoardGround, type BoardPainted, type BoardLayerRecord, type BoardMaterialRecord, type BoardPropRecord, type BoardShapeRecord } from '../connectContract';
 import type { ShapePoint, TerrainShape } from './terrainShapes';
 import { readGround, type GroundSettings } from './ground';
 import type { ElevationLayerData } from './elevationLayer';
@@ -19,6 +19,8 @@ import { ownSpeed } from './tokenHeight';
 import { NO_FLIP, type BoardLight, type BoardWall, type DoorFlip } from './walls';
 import { readDrawExtra, type DrawExtra } from './drawSurface';
 import { waterFromWire, type WaterSource } from './liquids';
+import { LEVEL_KEY, type BoardLevel } from './levels';
+import type { BelowSights } from './atlasSight';
 
 /** Connect's id of the darkness it adds to the fog (`darknessFog.ts`). */
 export const DARKNESS_FOG_ID = 'atlas-lighting-darkness';
@@ -129,55 +131,146 @@ export function paintedFromWire(ground: BoardGround | undefined): BoardPainted |
 
 /** The scenes stacked with the one shown, as a player's board draws them (files are asset ids; nothing stands on them but their walls, lights and props). */
 export function layersFromExtras(extras: BoardExtras | null): ElevationLayerData[] {
-  return (extras?.layers ?? []).map((layer: BoardLayerRecord) => {
-    const byWall = new Map(layer.walls.map((wall) => [wall.id, wall]));
-    const byLight = new Map(layer.lights.map((light) => [light.id, light]));
-    const walls: BoardWall[] = layer.walls.map((wall) => ({
-      id: wall.id, type: wall.type, p1: { ...wall.p1 }, p2: { ...wall.p2 }, direction: wall.direction ?? null, closed: wall.door ? !wall.door.open : true, locked: false,
-      blocks: wall.blocks ?? null, limited: wall.limited === true, chain: wall.door?.chainId ?? null,
-    }));
-    const lights: BoardLight[] = layer.lights.map((light) => ({
-      id: light.id, x: light.x, y: light.y, bright: light.bright, dim: light.dim, color: light.color, intensity: light.intensity,
-      animation: light.animation === 'torch' || light.animation === 'candle' || light.animation === 'pulse' || light.animation === 'magic' || light.animation === 'smoulder' ? light.animation : 'none',
-      angle: light.angle, rotation: light.rotation, hidden: false, darkness: light.darkness, activeBelowAmbient: light.activeBelowAmbient, tokenId: null,
-      ...areaFromWire(light.area),
-    }));
-    const map: BoardMap = {
-      path: layer.id,
-      background: layer.image,
-      levels: [],
-      level: null,
-      grid: { enabled: true, visible: false, snap: false, type: 'square', size: layer.grid.size, offsetX: layer.grid.offsetX, offsetY: layer.grid.offsetY, ...(layer.grid.mapStretch ? { mapStretch: { ...layer.grid.mapStretch } } : {}), opacity: 0, lineWidth: 1, color: null, lineType: 'solid', numbers: null, numberOpacity: 0 },
-      tokenSettings: { showNameplates: true, showInstanceBadges: true, hiddenResources: [] },
-      tokens: [], pins: [], icons: [], texts: [], initiative: readInitiative(null), inks: [], fog: [], walls, lights,
-      lighting: { enabled: false, ambient: 1, ambientColor: null },
-      rawGrid: null,
-      measures: [], measuresElsewhere: [], liquids: [],
+  return (extras?.layers ?? []).map((layer: BoardLayerRecord) => layerData(layer, layer.id, []));
+}
+
+/** A layer record as the board draws a layer: under `path`, with the tokens it is shown (the levels below: only those Atlas perceives). */
+function layerData(layer: BoardLayerRecord, path: string, tokens: BoardToken[]): ElevationLayerData {
+  const byWall = new Map(layer.walls.map((wall) => [wall.id, wall]));
+  const byLight = new Map(layer.lights.map((light) => [light.id, light]));
+  const walls: BoardWall[] = layer.walls.map((wall) => ({
+    id: wall.id, type: wall.type, p1: { ...wall.p1 }, p2: { ...wall.p2 }, direction: wall.direction ?? null, closed: wall.door ? !wall.door.open : true, locked: false,
+    blocks: wall.blocks ?? null, limited: wall.limited === true, chain: wall.door?.chainId ?? null,
+  }));
+  const lights: BoardLight[] = layer.lights.map((light) => ({
+    id: light.id, x: light.x, y: light.y, bright: light.bright, dim: light.dim, color: light.color, intensity: light.intensity,
+    animation: light.animation === 'torch' || light.animation === 'candle' || light.animation === 'pulse' || light.animation === 'magic' || light.animation === 'smoulder' ? light.animation : 'none',
+    angle: light.angle, rotation: light.rotation, hidden: false, darkness: light.darkness, activeBelowAmbient: light.activeBelowAmbient, tokenId: null,
+    ...areaFromWire(light.area),
+  }));
+  const map: BoardMap = {
+    path,
+    background: layer.image,
+    levels: [],
+    level: null,
+    grid: { enabled: true, visible: false, snap: false, type: 'square', size: layer.grid.size, offsetX: layer.grid.offsetX, offsetY: layer.grid.offsetY, ...(layer.grid.mapStretch ? { mapStretch: { ...layer.grid.mapStretch } } : {}), opacity: 0, lineWidth: 1, color: null, lineType: 'solid', numbers: null, numberOpacity: 0 },
+    tokenSettings: { showNameplates: true, showInstanceBadges: true, hiddenResources: [] },
+    tokens, pins: [], icons: [], texts: [], initiative: readInitiative(null), inks: [], fog: [], walls, lights,
+    lighting: { enabled: false, ambient: 1, ambientColor: null },
+    rawGrid: null,
+    measures: [], measuresElsewhere: [], liquids: [],
+  };
+  return {
+    path,
+    elevation: layer.elevation,
+    map,
+    wallHeight: (id) => byWall.get(id)?.height ?? null,
+    windowOf: (id) => byWall.get(id)?.window ?? null,
+    wallWidth: (id) => byWall.get(id)?.width ?? null,
+    wallMaterial: (id) => byWall.get(id)?.material ?? null,
+    doorProp: (id) => byWall.get(id)?.door?.prop ?? null,
+    doorFlip: (id) => {
+      const door = byWall.get(id)?.door;
+      return door ? { hinge: door.hinge === true, side: door.side === true } : NO_FLIP;
+    },
+    lightHeight: (id) => byLight.get(id)?.height ?? 1,
+    fogHeight: layer.fogHeight ?? 1,
+    wallThickness: layer.wallThickness ?? 0.12,
+    props: layer.props.map((prop) => ({ id: prop.id, glb: prop.asset, x: prop.x, y: prop.y, rotation: prop.turn, scale: prop.scale, ...(prop.solid ? { solid: true } : {}), ...(prop.lift ? { lift: prop.lift } : {}) })),
+    stands: { ...layer.stands },
+    water: waterFromWire(layer.water),
+    shapes: shapesFromWire(layer.shapes),
+    placement: () => null,
+    style: () => 'disc' as const,
+  } satisfies ElevationLayerData;
+}
+
+/** The cells the reader showed of a level below, as the board holds them. */
+type BelowCells = { cellSize: number; cols: number; rows: number; shown: Uint8Array };
+
+/** What the wire's levels below ask of the board: the levels of the stack, the floors to draw, what players are shown of each and the shown level's openings. */
+interface BelowRead {
+  levels: BoardLevel[];
+  level: string;
+  /** Every level's surfaces: the shown level's (`BoardExtras.openings`) and the levels' own. */
+  surfaces: Record<string, unknown>;
+  layers: ElevationLayerData[];
+  sights: BelowSights;
+}
+
+/** A token of a level below as the layer draws it: where it stands and its picture and ring, no name, bars or conditions. */
+function belowToken(token: NonNullable<BoardBelow['tokens']>[number]): BoardToken {
+  return {
+    id: token.id, x: token.x, y: token.y, size: token.size, rotation: token.rotation, imagePath: token.image,
+    kind: 'character', name: null, hidden: false,
+    showRing: token.ring !== null, ringColor: token.ring ?? '#ffffff', showNameplate: false,
+    conditions: [], conditionValues: {}, resources: {}, overriddenMax: [], instanceNumber: null, statblockPath: null,
+    side: null, sees: false, offMap: false, levelId: token.level, offLevel: false,
+    elevation: 0, speed: null,
+  } satisfies BoardToken;
+}
+
+/**
+ * What Connect sends of the levels below (`BoardExtras.below`) as the board reads it, or null for none (or what does not hold together: a level
+ * whose cells do not read has no ground shown). The levels are the stack's own (their `sees` and `openArt`), each floor a layer drawn
+ * under its level's key (`atlas-level:` and the id), so the board holds the levels back and cuts them as it does the GM's player window.
+ */
+export function belowFromWire(extras: BoardExtras | null): BelowRead | null {
+  const below = extras?.below;
+  if (!extras || !below || !Array.isArray(below.levels) || below.levels.length < 2 || below.levels[below.levels.length - 1]!.id !== below.shown) return null;
+  const shown = new Map<string, BelowCells>();
+  for (const level of below.levels) {
+    const grid = level.cells ? unpackCells(level.cells) : null;
+    if (level.cells && grid) shown.set(level.id, { cellSize: level.cells.cellSize, cols: level.cells.cols, rows: level.cells.rows, shown: grid });
+  }
+  if (shown.size === 0) return null;
+  const levels: BoardLevel[] = below.levels.map((level, index) => ({
+    id: level.id, name: null, background: null, bottom: index * 10,
+    ...(level.sees ? { sees: [...level.sees] } : {}), ...(level.openArt === false ? { openArt: false as const } : {}),
+  }));
+  const surfaces: Record<string, unknown> = {};
+  const add = (level: string, list: ReadonlyArray<{ open: boolean; polygon: ReadonlyArray<{ x: number; y: number }> }> | undefined): void => {
+    (list ?? []).forEach((opening, i) => { surfaces[`${level}-${i}`] = { id: `${level}-${i}`, kind: 'level-surface', level, open: opening.open, polygon: opening.polygon.map((p) => ({ ...p })) }; });
+  };
+  add(below.shown, extras.openings);
+  for (const level of below.levels) add(level.id, level.openings);
+  const tokens = below.tokens.filter((token) => shown.has(token.level));
+  const layers = below.levels.flatMap((level) => (level.layer && shown.has(level.id)
+    ? [layerData(level.layer, LEVEL_KEY + level.id, tokens.filter((token) => token.level === level.id).map(belowToken))] : []));
+  const sights: BelowSights = { levels: shown, tokens: new Set(tokens.map((token) => token.id)) };
+  return { levels, level: below.shown, surfaces, layers, sights };
+}
+
+/** The most erasing rectangles a lift of the darkness is made of; past it the darkness stays (it shows players less, never more). */
+const LIFT_RECTS = 400;
+
+/**
+ * Operations that take the darkness away over the cells a level below is shown in: the shown level's own darkness (what it sees there) does not
+ * cover a level Atlas draws with its own sight. Each run of cells a row long, joined with the same run in the rows below it, is one rectangle.
+ */
+export function liftOf(shown: ReadonlyMap<string, BelowCells>, from: number): FogOperation[] {
+  const rects: Array<{ x: number; y: number; width: number; height: number }> = [];
+  for (const cells of shown.values()) {
+    let open = new Map<string, { c0: number; c1: number; r0: number }>();
+    const close = (run: { c0: number; c1: number; r0: number }, endRow: number): void => {
+      rects.push({ x: run.c0 * cells.cellSize, y: run.r0 * cells.cellSize, width: (run.c1 - run.c0) * cells.cellSize, height: (endRow - run.r0) * cells.cellSize });
     };
-    return {
-      path: layer.id,
-      elevation: layer.elevation,
-      map,
-      wallHeight: (id) => byWall.get(id)?.height ?? null,
-      windowOf: (id) => byWall.get(id)?.window ?? null,
-      wallWidth: (id) => byWall.get(id)?.width ?? null,
-      wallMaterial: (id) => byWall.get(id)?.material ?? null,
-      doorProp: (id) => byWall.get(id)?.door?.prop ?? null,
-      doorFlip: (id) => {
-        const door = byWall.get(id)?.door;
-        return door ? { hinge: door.hinge === true, side: door.side === true } : NO_FLIP;
-      },
-      lightHeight: (id) => byLight.get(id)?.height ?? 1,
-      fogHeight: layer.fogHeight ?? 1,
-      wallThickness: layer.wallThickness ?? 0.12,
-      props: layer.props.map((prop) => ({ id: prop.id, glb: prop.asset, x: prop.x, y: prop.y, rotation: prop.turn, scale: prop.scale, ...(prop.solid ? { solid: true } : {}), ...(prop.lift ? { lift: prop.lift } : {}) })),
-      stands: { ...layer.stands },
-      water: waterFromWire(layer.water),
-      shapes: shapesFromWire(layer.shapes),
-      placement: () => null,
-      style: () => 'disc' as const,
-    } satisfies ElevationLayerData;
-  });
+    for (let row = 0; row <= cells.rows; row++) {
+      const next = new Map<string, { c0: number; c1: number; r0: number }>();
+      for (let col = 0; row < cells.rows && col < cells.cols;) {
+        if (cells.shown[row * cells.cols + col] !== 1) { col++; continue; }
+        let end = col;
+        while (end < cells.cols && cells.shown[row * cells.cols + end] === 1) end++;
+        const key = `${col}:${end}`;
+        next.set(key, open.get(key) ?? { c0: col, c1: end, r0: row });
+        col = end;
+      }
+      for (const [key, run] of open) if (!next.has(key)) close(run, row);
+      open = next;
+      if (rects.length > LIFT_RECTS) return [];
+    }
+  }
+  return rects.map((rect, index) => ({ id: `${DARKNESS_FOG_ID}-lift-${index}`, timestamp: from + index, isErasing: true, offsetX: 0, offsetY: 0, type: 'rectangle' as const, ...rect }));
 }
 
 export interface SceneBoard {
@@ -186,8 +279,10 @@ export interface SceneBoard {
   /** The minis standing on the tokens, by token id: their GLB's asset id. */
   minis: Record<string, { glb: string; scale: number; turn: number; base?: 'round' | 'square' }>;
   look: PlayerLook;
-  /** The scenes stacked with this one. */
+  /** The scenes stacked with this one, and the levels below it that players are shown through an opening. */
   layers: ElevationLayerData[];
+  /** What players are shown of the levels below (the cells of each, and its tokens), where Connect sent some; null for none. */
+  below: BelowSights | null;
 }
 
 /** The resource that marks a token Connect says is downed (its bars say nothing of it). */
@@ -197,7 +292,9 @@ const DOWNED_KEY = '__downed';
  * The two levels the board needs to cut a floor where the level shown is open to the one below it (`levelOpenings.ts`), and the
  * surfaces Connect sent for it; nothing where there are none. The level below has no picture and no layer: nothing is drawn through a hole.
  */
-function openingsOf(extras: BoardExtras | null): Pick<BoardMap, 'levels' | 'level'> & { levelSurfaces?: Record<string, unknown> } {
+function openingsOf(extras: BoardExtras | null, below: BelowRead | null): Pick<BoardMap, 'levels' | 'level'> & { levelSurfaces?: Record<string, unknown> } {
+  // Levels below shown through them: the stack's own levels, with the openings of each.
+  if (below) return { levels: below.levels, level: below.level, levelSurfaces: below.surfaces };
   if (!extras?.openings?.some((opening) => opening.open)) return { levels: [], level: null };
   return {
     levels: [{ id: 'below', name: null, background: null, bottom: 0 }, { id: 'shown', name: null, background: null, bottom: 10 }],
@@ -209,6 +306,7 @@ function openingsOf(extras: BoardExtras | null): Pick<BoardMap, 'levels' | 'leve
 export function boardFromScene(scene: PlayerSceneLike, given: BoardExtras | null): SceneBoard {
   // Another scene's board (a player just moved) is not this one's.
   const extras = given && given.sceneId === scene.sceneId ? given : null;
+  const below = belowFromWire(extras);
   const definitions = new Map<string, ResourceDefinition>();
   const conditions = new Map<string, ConditionDefinition>();
   const define = (key: string, name: string, color: string, defeating = false): void => {
@@ -272,6 +370,8 @@ export function boardFromScene(scene: PlayerSceneLike, given: BoardExtras | null
       : { ...base, type: 'rectangle', x: op.x, y: op.y, width: op.width, height: op.height };
     (id === DARKNESS_FOG_ID ? darkness : fog).push(read);
   }
+  // Where a level below is shown through an opening the darkness over the shown level is lifted (the level below has its own).
+  if (below) darkness.push(...liftOf(below.sights.levels as ReadonlyMap<string, BelowCells>, 1 + Math.max(0, ...darkness.map((op) => op.timestamp))));
   // Atlas 0.16 stacks drawings by its order (`stack`), then by the time drawn; Connect's view lays texts under drawings.
   const drawings = Object.entries(scene.drawings).sort(([, a], [, b]) => (a.stack ?? 0) - (b.stack ?? 0) || a.order - b.order);
   const textCount = Object.keys(scene.texts).length;
@@ -341,7 +441,7 @@ export function boardFromScene(scene: PlayerSceneLike, given: BoardExtras | null
       world: { width: scene.map.width, height: scene.map.height, ...(scene.map.matrix ? { matrix: scene.map.matrix } : {}) },
       // Openings in the floor of the level shown (Connect sends them, never what lies under): the board has the shown level and one below it,
       // so its floor is cut where it is open and nothing is drawn below (the players' picture has no level under a hole).
-      ...openingsOf(extras),
+      ...openingsOf(extras, below),
       grid: gridOf(scene),
       tokenSettings: { showNameplates: true, showInstanceBadges: true, hiddenResources: [] },
       tokens, pins, icons, texts, initiative, inks, fog, darkness, walls, lights,
@@ -355,7 +455,8 @@ export function boardFromScene(scene: PlayerSceneLike, given: BoardExtras | null
     rules: { conditions, definitions: [...definitions.values()], gridDefaults: null, initiative: DEFAULT_INITIATIVE_RULES, movement: NO_MOVEMENT_RULES },
     minis,
     look,
-    layers: layersFromExtras(extras),
+    layers: [...layersFromExtras(extras), ...(below?.layers ?? [])],
+    below: below ? below.sights : null,
   };
 }
 
