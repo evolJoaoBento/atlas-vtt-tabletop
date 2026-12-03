@@ -53,6 +53,30 @@ export interface WallShape {
   edge: number;
   /** Cuts a texture tile of a displaced wall's faces is given (0: none). */
   cuts: number;
+  /** The height of the raised shapes' surface at a place of the map (none: the floor is flat); walls stand on it. `groundKey` changes with it. */
+  ground?: ((x: number, y: number) => number) | null;
+  groundKey?: string;
+}
+
+/** The most places along a wall its ground is read at. */
+const GROUND_SAMPLES = 24;
+
+/**
+ * Where a wall stands on raised shapes: the lowest and the highest ground under it (its ends, its middle and every quarter square between).
+ * A wall along a raised shape's edge stands on its top, and reaches down to the floor beside it, so it never hovers; with no shapes, both are 0.
+ */
+export function wallRise(p1: { x: number; y: number }, p2: { x: number; y: number }, tile: number, ground: ((x: number, y: number) => number) | null | undefined): { low: number; high: number } {
+  if (!ground) return { low: 0, high: 0 };
+  const steps = Math.max(2, Math.min(GROUND_SAMPLES, Math.ceil(Math.hypot(p2.x - p1.x, p2.y - p1.y) / (tile / 4))));
+  let low = Infinity;
+  let high = 0;
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const value = ground(p1.x + (p2.x - p1.x) * t, p1.y + (p2.y - p1.y) * t);
+    low = Math.min(low, value);
+    high = Math.max(high, value);
+  }
+  return { low: Number.isFinite(low) ? low : 0, high };
 }
 
 /** A door's leaf is a little thinner than its wall, so it never flickers in the wall. */
@@ -349,7 +373,7 @@ export class WallSet {
    * opened or shut swings to its new place.
    */
   update(walls: readonly BoardWall[], shape: WallShape): void {
-    const signature = JSON.stringify([shape.height, shape.tile, shape.edge, shape.cuts, shape.thickness, shape.fogKey, walls.map((wall) => [wall.id, wall.type, wall.p1, wall.p2, wall.direction, wall.blocks, wall.limited, wall.chain, this.paintOf(wall), this.lookup.displaces?.(this.paintOf(wall)) ?? false, this.lookup.tileOf?.(this.paintOf(wall)) ?? 1, this.lookup.heightOf(wall.id), this.lookup.widthOf?.(wall.id) ?? null, isWindow(wall) ? this.lookup.windowOf?.(wall.id) ?? null : null, isDoor(wall) ? this.lookup.propOf(wall.id) : null, isDoor(wall) ? this.lookup.flipOf?.(wall.id) ?? NO_FLIP : null])]);
+    const signature = JSON.stringify([shape.groundKey ?? '', shape.height, shape.tile, shape.edge, shape.cuts, shape.thickness, shape.fogKey, walls.map((wall) => [wall.id, wall.type, wall.p1, wall.p2, wall.direction, wall.blocks, wall.limited, wall.chain, this.paintOf(wall), this.lookup.displaces?.(this.paintOf(wall)) ?? false, this.lookup.tileOf?.(this.paintOf(wall)) ?? 1, this.lookup.heightOf(wall.id), this.lookup.widthOf?.(wall.id) ?? null, isWindow(wall) ? this.lookup.windowOf?.(wall.id) ?? null : null, isDoor(wall) ? this.lookup.propOf(wall.id) : null, isDoor(wall) ? this.lookup.flipOf?.(wall.id) ?? NO_FLIP : null])]);
     if (signature !== this.signature) {
       const openness = new Map([...this.doors].map(([id, door]) => [id, door.openness]));
       this.clear();
@@ -394,8 +418,9 @@ export class WallSet {
       // A wall set to no height stands nowhere.
       if (height <= 0) continue;
       const frame = segmentFrame(wall.p1, wall.p2);
+      const stand = wallRise(wall.p1, wall.p2, shape.tile, shape.ground);
       if (wall.type === 'door' || wall.type === 'secret-door') {
-        this.addDoor(wall, shape, height, thickOf(wall.id), openness.get(wall.id) ?? (wall.closed ? 0 : 1), generation);
+        this.addDoor(wall, shape, height + stand.high - stand.low, thickOf(wall.id), openness.get(wall.id) ?? (wall.closed ? 0 : 1), generation, stand.low);
         this.doors.get(wall.id)!.pivot.userData.fogged = shape.fogged(frame.cx, frame.cy);
         continue;
       }
@@ -426,14 +451,14 @@ export class WallSet {
         const span = windowSpan(height / shape.tile, this.lookup.windowOf?.(wall.id) ?? null);
         const sill = span.bottom * shape.tile;
         const lintel = span.top * shape.tile;
-        if (sill > 0) pushBox(group.data, cx, cz, frame.heading, frame.length + before + after, boxThick, 0, sill, shape.tile, group.detail, rounding);
-        if (lintel < height) pushBox(group.data, cx, cz, frame.heading, frame.length + before + after, boxThick, lintel, height - lintel + join.level * rise, shape.tile, group.detail, rounding);
+        if (sill > 0) pushBox(group.data, cx, cz, frame.heading, frame.length + before + after, boxThick, stand.low, sill + stand.high - stand.low, shape.tile, group.detail, rounding);
+        if (lintel < height) pushBox(group.data, cx, cz, frame.heading, frame.length + before + after, boxThick, stand.high + lintel, height - lintel + join.level * rise, shape.tile, group.detail, rounding);
       } else {
-        pushBox(group.data, cx, cz, frame.heading, frame.length + before + after, boxThick, 0, height + join.level * rise, shape.tile, group.detail, rounding);
+        pushBox(group.data, cx, cz, frame.heading, frame.length + before + after, boxThick, stand.low, height + stand.high - stand.low + join.level * rise, shape.tile, group.detail, rounding);
       }
       group.ids.push(wall.id);
       group.ends.push(group.data.positions.length / 9);
-      if (wall.direction) this.addArrow(wall, frame, height, thick);
+      if (wall.direction) this.addArrow(wall, frame, height + stand.high, thick);
     }
     for (const group of groups.values()) {
       const mesh = new THREE.Mesh(geometryOf(group.data), group.material);
@@ -446,13 +471,13 @@ export class WallSet {
     }
   }
 
-  private addDoor(wall: BoardWall, shape: WallShape, height: number, thick: number, openness: number, generation: number): void {
+  private addDoor(wall: BoardWall, shape: WallShape, height: number, thick: number, openness: number, generation: number, base = 0): void {
     const frame = segmentFrame(wall.p1, wall.p2);
     const pivot = new THREE.Group();
     // The hinge is at the segment's first end, or the second where the door was turned or mirrored.
     const flip = this.lookup.flipOf?.(wall.id) ?? NO_FLIP;
     const hinge = flip.hinge ? wall.p2 : wall.p1;
-    pivot.position.set(hinge.x, 0, hinge.y);
+    pivot.position.set(hinge.x, base, hinge.y);
     pivot.userData.doorId = wall.id;
     // A secret door wears the walls' look unless it was painted itself.
     const paint = this.paintOf(wall);

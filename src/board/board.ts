@@ -137,7 +137,7 @@ import type { PlayOptions, SoundEngine, SoundId } from '../sound/soundEngine';
 import { isVideoPath, loadImageTexture, loadMapTexture, MAX_MAP_TEXTURE, mapImageSize, mapTextureFromPicture, plateTexture, screenScale } from './textures';
 import { capObjectTextures, capTexture } from './textureCap';
 import { widgetTakes } from './widgetKeys';
-import { WallSet } from './wallPieces';
+import { WallSet, wallRise } from './wallPieces';
 import { LightRig } from './lightRig';
 import { DarknessLayer } from './darkness';
 import { ZoneLight } from './zoneLight';
@@ -936,6 +936,8 @@ export class Board {
   private drawToolOn = false;
   /** Atlas's Wall tool is in hand: a press on the board draws walls on the floor. */
   private wallToolOn = false;
+  /** What the shapes' surface was when the walls were last stood on it. */
+  private wallsGroundKey = '';
   /** The walls' marks the Wall tool has the board draw over the 3D view, the SVG they are drawn in, and the camera they were drawn for. */
   private wallMarks: WallMarks | null = null;
   private wallMarksSvg: SVGSVGElement | null = null;
@@ -2171,6 +2173,9 @@ export class Board {
     const kept = this.host.shapes?.() ?? [];
     const image = (this.surface?.imageMaterial as THREE.MeshStandardMaterial | undefined)?.map ?? null;
     this.drawnShapes = this.shapeEditor ? this.shapeEditor.merged(kept) : kept;
+    // The walls stand on the shapes' surface: they are built again where the shapes changed.
+    const standing = this.inkGround().key;
+    if (standing !== this.wallsGroundKey) { this.wallsGroundKey = standing; this.wallsDirty = true; }
     // The tokens' stands are found again (they stand on the shapes).
     this.propsVersion += 1;
     this.shapesView.update(this.drawnShapes, {
@@ -3747,6 +3752,7 @@ export class Board {
     const map = this.map;
     if (!map) return;
     const fog = this.fog.areas;
+    const ground = this.inkGround();
     this.walls.update(map.walls, {
       height: Math.max(MIN_WALL_SQUARES, this.host.fogHeight()) * map.grid.size,
       tile: map.grid.size,
@@ -3755,6 +3761,8 @@ export class Board {
       fogKey: map.fog.map((operation) => operation.id).join(','),
       edge: EDGE_SHARE[this.quality.edges],
       cuts: this.quality.displaceCuts,
+      ground: ground.height,
+      groundKey: ground.key,
     });
     // Doors built again: the paint on them is hung on their new hinges.
     this.hangDoorPaint();
@@ -3907,7 +3915,7 @@ export class Board {
       group.remove(extra);
     }
     this.handles.spots = parts.map((part, index) => {
-      const at = part === 'width' ? this.widthSpot(wall, frame) : new THREE.Vector3(frame.cx, this.partSquares(id, part) * tile, frame.cy);
+      const at = part === 'width' ? this.widthSpot(wall, frame) : new THREE.Vector3(frame.cx, wallRise(wall.p1, wall.p2, tile, this.inkGround().height).high + this.partSquares(id, part) * tile, frame.cy);
       const dot = group.children[index] as THREE.Mesh;
       dot.position.copy(at);
       const lit = part === hot || (this.press?.kind === 'height' && this.press.target === part);

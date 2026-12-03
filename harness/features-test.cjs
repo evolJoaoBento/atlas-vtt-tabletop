@@ -12400,6 +12400,43 @@ feature('wall tool touch', async ({ page, shot }) => {
   check('wall tool touch: and the whole chain is one undo step', (await walls()) === 2, String(await walls()));
 });
 
+feature('wall tool shapes', async ({ page }) => {
+  const tool = (call, arg) => page.evaluate(call, arg);
+  const span = () => tool(() => {
+    let low = Infinity, high = -Infinity;
+    window.boardTest.board.walls.object3d.traverse((node) => { if (node.isMesh && node.userData.walls) { const p = node.geometry.getAttribute('position'); for (let i = 0; i < p.count; i++) { low = Math.min(low, p.getY(i)); high = Math.max(high, p.getY(i)); } } });
+    return Number.isFinite(low) ? { low: Math.round(low), high: Math.round(high) } : null;
+  });
+  const put = async (p1, p2) => {
+    await tool(([p1, p2]) => {
+      const { pinStore, board } = window.boardTest;
+      pinStore.setState({ objects: { ...pinStore.getState().objects, walls: {} } }); board.map.walls = []; board.wallsChanged();
+      pinStore.getState().editWalls([], [{ type: 'solid', p1, p2, chainId: 'c', closed: true }]);
+    }, [p1, p2]);
+    await wait(700);
+  };
+  const cell = await tool(() => {
+    const { board, modes, shapes } = window.boardTest;
+    modes.on = true; modes.mode = 'edit';
+    shapes.length = 0;
+    shapes.push({ id: 'plateau', outline: [{ x: 300, y: 300, h: 2 }, { x: 700, y: 300, h: 2 }, { x: 700, y: 700, h: 2 }, { x: 300, y: 700, h: 2 }], inner: [], sides: true });
+    board.refresh(); board.refreshToolbar(); board.wake(true);
+    return board.map.grid.size;
+  });
+  await wait(800);
+  const height = await tool(() => window.boardTest.board.map.grid.size * Math.max(1, window.boardTest.board.host.fogHeight()));
+  await put({ x: 1000, y: 900 }, { x: 1200, y: 900 });
+  const off = await span();
+  check('wall tool shapes: a wall away from the shapes stands on the floor, as before', !!off && off.low === 0 && Math.abs(off.high - height) < 3, JSON.stringify([off, height]));
+  await put({ x: 400, y: 500 }, { x: 600, y: 500 });
+  const on = await span();
+  check('wall tool shapes: a wall on a raised shape stands on its surface (from the top, its height above it)', !!on && Math.abs(on.low - 2 * cell) < 3 && Math.abs(on.high - (2 * cell + height)) < 3, JSON.stringify([on, cell, height]));
+  await put({ x: 100, y: 500 }, { x: 500, y: 500 });
+  const across = await span();
+  check('wall tool shapes: a wall from the floor onto a shape stands from the floor to the top\'s height plus its own, never hovering', !!across && across.low === 0 && Math.abs(across.high - (2 * cell + height)) < 3, JSON.stringify([across, cell, height]));
+  await tool(() => { const { board, shapes, pinStore } = window.boardTest; shapes.length = 0; pinStore.setState({ objects: { ...pinStore.getState().objects, walls: {} } }); board.map.walls = []; board.wallsChanged(); board.refresh(); });
+});
+
 feature('wall tool lights cost', async ({ page }) => {
   const tool = (call, arg) => page.evaluate(call, arg);
   await tool(() => {
