@@ -13,7 +13,8 @@
  *
  * A drawing on a face never goes below the floor: a gesture that would take any of it there is not followed past that.
  */
-import { handleAt, handlesOf, isGrip, type HandleRef, type HandleSet } from '../atlasPort/app/annotations/annotationHandles';
+import { handleAt, handlesOf, HANDLE_LOOK, isGrip, type HandleRef, type HandleSet } from '../atlasPort/app/annotations/annotationHandles';
+import { frameCorners, frameOfAnnotation, type Frame } from '../atlasPort/app/annotations/annotationFrame';
 import { readDrawing } from '../atlasPort/app/annotations/annotationList';
 import { isLocked } from '../atlasPort/app/annotations/annotationLock';
 import { scaleByHandle, turnAbout, turnBetween, placedBy, type Transform } from '../atlasPort/app/annotations/annotationTransform';
@@ -238,4 +239,24 @@ export interface HandlesView {
   surface: Surface;
   handles: HandleSet;
   hot: HandleRef | null;
+}
+
+/** What the board shows of the drawing under the pointer: its own frame on the plane it lies on (Atlas's quiet outline). */
+export interface InkHover {
+  surface: Surface;
+  frame: Frame;
+  /** How far the ink stands out from the frame, map pixels (half a line's width; none for a stamp). */
+  ink: number;
+}
+
+/** The outline Atlas shows for `entry` alone on `surface` (`outlineOf` in its `selectionPicture`): its frame and how far its ink stands off it. Null where it cannot be read. */
+export function hoverOf(entry: Entry, surface: Surface): InkHover | null {
+  const read = readDrawing(entry.id, planarOf(entry.record, surface));
+  if (!read) return null;
+  return { surface, frame: frameOfAnnotation(read as Annotation), ink: read.shape !== 'stamp' ? read.width / 2 : 0 };
+}
+
+/** The corners of a hover's outline in its plane at `zoom` (screen pixels per map pixel), as Atlas's `outlineOf` stands them off the ink. */
+export function hoverCorners(hover: InkHover, zoom: number): Point[] {
+  return frameCorners(hover.frame, hover.ink + HANDLE_LOOK.gap / zoom);
 }

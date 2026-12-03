@@ -73,6 +73,8 @@ export class BoardDrawSelectionBar {
     parent.appendChild(this.el);
     // A press on the bar is its own, not the board's.
     this.el.addEventListener('pointerdown', (event) => event.stopPropagation());
+    // The pointer on the bar is over no drawing: the outline of the one it just left goes.
+    this.el.addEventListener('pointerenter', () => selection.hoverInk(null));
     this.root = createRoot(this.el);
     this.root.render(
       <AtlasUIContext.Provider value={{ app, view: null as never, pixiApp: null, renderer: null }}>

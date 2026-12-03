@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ellipsePoints } from '../src/atlasPort/app/annotations/shapeOutlines';
 import { drawingOnWall, readDrawExtra, toFrame, wallFrame } from '../src/board/drawSurface';
-import { fromPlane, gripAt, liftWithin, lowestOf, placedOn, planarOf, reshapedRecords, reshapeBy, reshapingOf, surfaceOf, toPlane, type Entry } from '../src/board/drawHandles';
+import { fromPlane, gripAt, hoverCorners, hoverOf, liftWithin, lowestOf, placedOn, planarOf, reshapedRecords, reshapeBy, reshapingOf, surfaceOf, toPlane, type Entry } from '../src/board/drawHandles';
 
 const close = (a: number, b: number, slack = 1e-6): boolean => Math.abs(a - b) <= slack;
 const flat = (): number => 0;
@@ -172,3 +172,17 @@ function ellipseOfCentre(cx: number, cy: number, rx: number, ry: number): { x: n
   for (let i = 0; i < 16; i++) out.push({ x: cx + rx * Math.cos((i / 16) * Math.PI * 2), y: cy + ry * Math.sin((i / 16) * Math.PI * 2) });
   return out;
 }
+
+test("Atlas's quiet outline of a drawing: its own frame on its surface, the ink's half width and a gap standing off it", () => {
+  const ground: Entry = { id: 'g', record: { type: 'pen', color: '#ffffff', width: 6, opacity: 1, points: [{ x: 10, y: 10 }, { x: 50, y: 10 }, { x: 50, y: 30 }] } };
+  const hover = hoverOf(ground, { kind: 'ground', h: 0 })!;
+  assert.equal(hover.ink, 3);
+  const corners = hoverCorners(hover, 2);
+  const xs = corners.map((c) => c.x), ys = corners.map((c) => c.y);
+  // 3 (half the width) + 5 (the gap) / 2 (zoom) = 5.5 off a frame 10..50 by 10..30.
+  assert.ok(close(Math.min(...xs), 10 - 5.5) && close(Math.max(...xs), 50 + 5.5) && close(Math.min(...ys), 10 - 5.5) && close(Math.max(...ys), 30 + 5.5));
+  const { entry, frame } = wallRect();
+  const wall = hoverOf(entry, { kind: 'face', frame })!;
+  const along = hoverCorners(wall, 1).map((c) => c.x);
+  assert.ok(Math.min(...along) < 0 && Math.max(...along) > 60, "a wall's drawing is outlined in the wall's plane");
+});

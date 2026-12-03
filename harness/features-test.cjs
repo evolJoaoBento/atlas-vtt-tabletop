@@ -10999,6 +10999,73 @@ feature('draw selection', async ({ page, shot }) => {
   await tool(() => { const { board, pinStore } = window.boardTest; board.setDrawTool(false); window.boardTest.drawSelection.clear(); pinStore.setState({ objects: { ...pinStore.getState().objects, drawings: {}, texts: {} } }); pinStore.getState().setDrawTool({ mode: 'pen', size: 'm', seeThrough: false }); });
 });
 
+// ── The Move tool's edits of drawings, the rest: the quiet outline, a line's points, Constrain, Alt-copy ───────────────
+feature('draw selection edit', async ({ page, shot }) => {
+  const tool = (call, arg) => page.evaluate(call, arg);
+  const at = (x, y, h = 0) => tool(([x, y, h]) => window.boardTest.project(x, y, h), [x, y, h]);
+  const drawings = () => tool(() => Object.values(window.boardTest.pinStore.getState().objects.drawings));
+  const drag = async (points) => {
+    await page.mouse.move(points[0].x, points[0].y);
+    await page.mouse.down();
+    for (const point of points.slice(1)) { await page.mouse.move(point.x, point.y, { steps: 6 }); }
+    await page.mouse.up();
+    await wait(300);
+  };
+  const click = async (p, options = {}) => { await page.mouse.click(p.x, p.y, options); await wait(250); };
+  const handleAt = (name) => tool((n) => { const el = document.querySelector('.atlas-tabletop-ink-handles [data-handle="' + n + '"]'); if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }, name);
+  const outlines = () => tool(() => document.querySelectorAll('.atlas-tabletop-ink-handles [data-hover]').length);
+  const undoKeys = async () => { await tool(() => document.querySelector('.atlas-tabletop-draw-selection button')?.focus()); await page.keyboard.press('Control+z'); await wait(200); };
+  await tool(() => { const { board, modes, pinStore, drawSelection, shapes } = window.boardTest; drawSelection.clear(); shapes.splice(0, shapes.length); board.drawShapes(); modes.on = true; modes.mode = 'edit'; pinStore.setState({ objects: { ...pinStore.getState().objects, drawings: {}, texts: {} }, toolSwitches: {} }); pinStore.getState().setDrawTool({ mode: 'pen', size: 'm', seeThrough: false }); board.camera.goal.yaw = 0; board.camera.goal.pitch = 0.9; board.camera.goal.target.x = 560; board.camera.goal.target.z = 760; board.camera.goal.distance = 1100; board.camera.snap(); board.wake(true); board.setDrawTool(true); });
+  await wait(1000);
+  // ── Part 1: Atlas's quiet outline of the drawing under the pointer ──
+  await drag([await at(400, 700), await at(450, 700), await at(500, 700)]);
+  await tool(() => window.boardTest.board.setDrawTool(false));
+  const [line1] = await drawings();
+  const empty = await at(700, 640);
+  await page.mouse.move(empty.x, empty.y);
+  await wait(250);
+  const none = await outlines();
+  const overLine = await at(450, 700);
+  await page.mouse.move(overLine.x - 30, overLine.y, { steps: 3 });
+  await page.mouse.move(overLine.x, overLine.y, { steps: 3 });
+  await wait(300);
+  const over = await tool(() => ({ n: document.querySelectorAll('.atlas-tabletop-ink-handles [data-hover]').length, handles: document.querySelectorAll('.atlas-tabletop-ink-handles [data-handle]').length, id: window.boardTest.drawSelection.hoveredId }));
+  check('draw selection edit: the drawing under the pointer gets Atlas\'s quiet outline, with no handles and nothing selected', none === 0 && over.n === 1 && over.handles === 0 && over.id === line1.id, JSON.stringify([none, over]));
+  await shot('draw-hover-outline');
+  await page.mouse.move(empty.x, empty.y, { steps: 4 });
+  await wait(300);
+  check('draw selection edit: the outline goes when the pointer leaves the drawing', (await outlines()) === 0, String(await outlines()));
+  // Resting costs nothing: no look for a drawing and no redraw while the pointer is still, over a drawing or over none.
+  const resting = async () => tool(async () => { const { board } = window.boardTest; const before = board.inkHoverLooks; await new Promise((resolve) => setTimeout(resolve, 700)); return board.inkHoverLooks - before; });
+  const idleEmpty = await resting();
+  await page.mouse.move(overLine.x, overLine.y, { steps: 3 });
+  await wait(300);
+  const idleOver = await resting();
+  check('draw selection edit: a still pointer makes the hover look for nothing, over a drawing or not', idleEmpty === 0 && idleOver === 0, JSON.stringify([idleEmpty, idleOver]));
+  await page.mouse.move(empty.x, empty.y, { steps: 4 });
+  await wait(300);
+  // A selected drawing has its frame, not the quiet outline; a pointer over it adds none.
+  await click(overLine);
+  await page.mouse.move(overLine.x + 2, overLine.y + 1);
+  await wait(300);
+  const selectedOver = await tool(() => ({ n: document.querySelectorAll('.atlas-tabletop-ink-handles [data-hover]').length, frame: document.querySelectorAll('.atlas-tabletop-ink-handles [data-handle="frame"]').length }));
+  check('draw selection edit: a selected drawing shows its frame, not the quiet outline', selectedOver.n === 0 && selectedOver.frame === 1, JSON.stringify(selectedOver));
+  // Another drawing under the pointer gets the outline while the first stays selected.
+  await tool(() => { window.boardTest.drawSelection.clear(); window.boardTest.board.setDrawTool(true); });
+  await drag([await at(400, 630), await at(450, 630), await at(500, 630)]);
+  await tool(() => window.boardTest.board.setDrawTool(false));
+  await click(await at(450, 700));
+  const other = await at(450, 630);
+  await page.mouse.move(other.x - 20, other.y, { steps: 3 });
+  await page.mouse.move(other.x, other.y, { steps: 3 });
+  await wait(300);
+  const both = await tool(() => ({ n: document.querySelectorAll('.atlas-tabletop-ink-handles [data-hover]').length, frame: document.querySelectorAll('.atlas-tabletop-ink-handles [data-handle="frame"]').length }));
+  check('draw selection edit: with one drawing selected, another under the pointer shows its outline beside the frame', both.n === 1 && both.frame === 1, JSON.stringify(both));
+  await page.mouse.move(empty.x, empty.y, { steps: 4 });
+  await tool(() => { const { drawSelection, pinStore } = window.boardTest; drawSelection.clear(); pinStore.setState({ objects: { ...pinStore.getState().objects, drawings: {} } }); });
+  await wait(200);
+});
+
 // ── Atlas's Wall tool (W, Shift+W here), Walls mode: chains and strokes on the floor, wall ends, Atlas's wall menu ───────────
 feature('wall tool', async ({ page, shot }) => {
   const tool = (call, arg) => page.evaluate(call, arg);

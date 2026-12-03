@@ -52,7 +52,7 @@ import { refineTriangles, rockShapes } from './wallRock';
 import { arrowOf, kindPieces } from './wallKindMarks';
 import type { RingMarks } from './wallRings';
 import { fromFrame, type Point3, type WallFrame } from './drawSurface';
-import { fromPlane, liftWithin, lowestOf, worthGrip, type HandlesView } from './drawHandles';
+import { fromPlane, hoverCorners, liftWithin, lowestOf, worthGrip, type HandlesView, type InkHover } from './drawHandles';
 import { frameOutline, handleSpots as inkHandleSpots, HANDLE_LOOK, turnSpot, type HandleRef as InkHandleRef } from '../atlasPort/app/annotations/annotationHandles';
 import { areaBounds, areaTouches } from '../atlasPort/app/annotations/selectArea';
 import { PaintDepth } from './paintDepth';
@@ -4299,6 +4299,7 @@ export class Board {
     // normal release `press` is already cleared.
     on('lostpointercapture', () => { if (this.press) this.cancel(); });
     on('pointerleave', () => {
+      this.clearInkHover();
       this.host.wallTool?.pointerLeft();
       this.setMeasureHover(null);
       this.brushAt = null;
@@ -4817,6 +4818,7 @@ export class Board {
         return;
       }
     }
+    this.clearInkHover();
     if (event.button === 0) {
       // A handle of the selected drawings (resize, stretch, turn), as Atlas's select tool has them: it takes the press first.
       if (this.inkSelection.length > 0 && this.selectsInk() && this.host.drawSelection) {
@@ -5459,6 +5461,7 @@ export class Board {
     if (this.pinToolOn && (!press || (press.kind === 'camera' && !press.moved))) this.host.pinTool?.pointer(this.standPoint(event.clientX, event.clientY), event.shiftKey);
     if (press?.kind === 'pin') { this.dragPin(press, event.clientX, event.clientY); return; }
     if (!press && this.inkSelection.length > 0 && this.selectsInk()) this.hoverInkHandle(event.clientX, event.clientY);
+    if (!press) this.queueInkHover(event.clientX, event.clientY);
     if (press?.kind === 'inkGrip') {
       if (!press.moved && Math.hypot(event.clientX - press.x, event.clientY - press.y) < DRAG_PX) return;
       press.moved = true;
@@ -7061,6 +7064,52 @@ export class Board {
     this.wake(true);
   }
 
+  /** The outline of the drawing under the pointer, as the selection last showed it. */
+  private inkHover: InkHover | null = null;
+  /** Where the pointer rested at the last move not yet looked at, and the frame that will look. */
+  private inkHoverAt: { x: number; y: number } | null = null;
+  private inkHoverFrame = 0;
+  /** How many times a hover looked for a drawing under the pointer (what a cost check reads: none while the pointer rests). */
+  inkHoverLooks = 0;
+
+  /** Shows Atlas's quiet outline of the drawing the pointer is over (null: none). */
+  showInkHover(hover: InkHover | null): void {
+    this.inkHover = hover;
+    this.wake();
+  }
+
+  /** Puts the outline away, and any look still waiting. */
+  private clearInkHover(): void {
+    this.inkHoverAt = null;
+    if (this.inkHoverFrame) { this.canvas.ownerDocument.defaultView?.cancelAnimationFrame(this.inkHoverFrame); this.inkHoverFrame = 0; }
+    if (this.inkHover !== null) this.host.drawSelection?.hoverInk(null);
+  }
+
+  /** The pointer moved with no button down: once a frame at most, the drawing under it (one a press would take) gets Atlas's outline. */
+  private queueInkHover(clientX: number, clientY: number): void {
+    const selection = this.host.drawSelection;
+    if (!selection || !this.selectsInk() || this.inks.length + this.icons.length === 0) {
+      if (this.inkHover !== null) this.clearInkHover();
+      return;
+    }
+    this.inkHoverAt = { x: clientX, y: clientY };
+    if (this.inkHoverFrame) return;
+    const win = this.canvas.ownerDocument.defaultView;
+    if (!win) return;
+    this.inkHoverFrame = win.requestAnimationFrame(() => {
+      this.inkHoverFrame = 0;
+      const at = this.inkHoverAt;
+      this.inkHoverAt = null;
+      if (!at || this.press || !this.selectsInk()) return;
+      this.inkHoverLooks += 1;
+      // What a press takes first, in the press's order: a handle, a token, a prop, a pin; then the drawing.
+      const covered = selection.gripUnder(at.x, at.y) !== null || this.tokenAt(at.x, at.y) !== null || this.pinAt(at.x, at.y) !== null
+        || (this.editing && this.host.boardMode?.() === 'edit' && !this.painting && !this.waterTool && !this.placing && this.propAt(at.x, at.y) !== null);
+      const hit = covered ? null : this.inkAt(at.x, at.y);
+      if ((hit?.id ?? null) !== selection.hoveredId) selection.hoverInk(hit?.id ?? null);
+    });
+  }
+
   /** The cursor over a handle: a corner or side's resize arrow, the turn disc's hand, a point's cross. */
   private hoverInkHandle(clientX: number, clientY: number): void {
     const grip = this.host.drawSelection?.hover(clientX, clientY) ?? null;
@@ -7077,11 +7126,12 @@ export class Board {
 
   /** Draws the frame and handles of the selection over the board, in screen pixels: kept in size at every distance. */
   private drawInkHandles(): void {
-    const view = this.inkHandles;
+    const view = this.inkSelection.length > 0 ? this.inkHandles : null;
+    const hover = this.inkHover;
     const doc = this.canvas.ownerDocument;
-    // Not while another tool is in hand: the handles are the Move tool's.
-    if (!view || this.inkSelection.length === 0 || !this.selectsInk()) {
-      if (this.inkHandlesSvg && this.inkHandlesSvg.style.display !== 'none') this.inkHandlesSvg.style.display = 'none';
+    // Not while another tool is in hand: the handles and the outline are the Move tool's.
+    if ((!view && !hover) || !this.selectsInk()) {
+      if (this.inkHandlesSvg && this.inkHandlesSvg.style.display !== 'none') { this.inkHandlesSvg.style.display = 'none'; this.inkHandlesSvg.replaceChildren(); }
       this.inkHandlesDrawn = '';
       return;
     }
@@ -7094,12 +7144,32 @@ export class Board {
     }
     const svg = this.inkHandlesSvg;
     const rect = this.canvas.getBoundingClientRect();
+    const f = (n: number): string => n.toFixed(1);
+    let html = '';
+    // Atlas's quiet outline of what the pointer is over: a thin line in the accent over a dark keyline.
+    if (hover) {
+      const corners = hoverCorners(hover, this.zoomAt(fromPlane(hover.surface, hover.frame.centre))).map((point) => this.toClient(fromPlane(hover.surface, point)));
+      if (corners.every((point) => point !== null)) {
+        const ring = (corners as { x: number; y: number }[]).map((point) => `${f(point.x)},${f(point.y)}`).join(' ');
+        html += `<polygon data-hover="outline" points="${ring}" fill="none" stroke="#000" stroke-opacity="0.35" stroke-width="3"/><polygon points="${ring}" fill="none" stroke="${accent(this.container)}" stroke-opacity="0.7" stroke-width="1"/>`;
+      }
+    }
+    if (view) html += this.inkHandlesHtml(view, f);
+    const key = `${rect.left},${rect.top},${rect.width},${rect.height}|${html}`;
+    if (key === this.inkHandlesDrawn && svg.style.display !== 'none') return;
+    this.inkHandlesDrawn = key;
+    Object.assign(svg.style, { display: 'block', left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${rect.height}px` });
+    svg.setAttribute('viewBox', `${rect.left} ${rect.top} ${Math.max(1, rect.width)} ${Math.max(1, rect.height)}`);
+    svg.innerHTML = html;
+  }
+
+  /** The frame, handles and turn disc of the selection as SVG over the board. */
+  private inkHandlesHtml(view: HandlesView, f: (n: number) => string): string {
     const { handles, surface } = view;
     const zoom = this.zoomAt(fromPlane(surface, handles.frame.centre));
     const at = (point: { x: number; y: number }): { x: number; y: number } | null => this.toClient(fromPlane(surface, point));
     const outline = frameOutline(handles, zoom).map(at);
     const turn = handles.turn ? at(turnSpot(handles, zoom)) : null;
-    const f = (n: number): string => n.toFixed(1);
     let html = '';
     if (outline.every((point) => point !== null)) {
       const color = accent(this.container);
@@ -7126,12 +7196,7 @@ export class Board {
           : `<rect data-handle="${name}" x="${f(place.x - size)}" y="${f(place.y - size)}" width="${f(size * 2)}" height="${f(size * 2)}" fill="${ground}" stroke="${color}" stroke-width="1.5"/>`;
       }
     }
-    const key = `${rect.left},${rect.top},${rect.width},${rect.height}|${html}`;
-    if (key === this.inkHandlesDrawn && svg.style.display !== 'none') return;
-    this.inkHandlesDrawn = key;
-    Object.assign(svg.style, { display: 'block', left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${rect.height}px` });
-    svg.setAttribute('viewBox', `${rect.left} ${rect.top} ${Math.max(1, rect.width)} ${Math.max(1, rect.height)}`);
-    svg.innerHTML = html;
+    return html;
   }
 
   /** The box of a rubber-band drag, in client pixels; null puts it away. */

@@ -24,8 +24,8 @@ import type { MenuEntry } from './atlasMenu';
 import { menuOf } from './atlasMenuRows';
 import { alongOf, frameOfExtra, readDrawExtra, toFrame, type Point, type Point3, type WallFrame } from './drawSurface';
 import {
-  fromPlane, gripAt, liftWithin, lowestOf, planarOf, reshapedRecords, reshapeBy, reshapingOf, surfaceOf, toPlane,
-  type HandlesView, type Placed, type Reshape, type Reshaping, type Surface,
+  fromPlane, gripAt, hoverOf, liftWithin, lowestOf, planarOf, reshapedRecords, reshapeBy, reshapingOf, surfaceOf, toPlane,
+  type HandlesView, type InkHover, type Placed, type Reshape, type Reshaping, type Surface,
 } from './drawHandles';
 import type { AtlasDrawState } from './drawTool';
 
@@ -55,6 +55,8 @@ export interface DrawSelectionBoard {
   zoomAt(at: Point3): number;
   /** Shows the selection's handles (null: none). */
   showInkHandles(view: HandlesView | null): void;
+  /** Shows Atlas's quiet outline of the drawing the pointer is over (null: none). */
+  showInkHover(hover: InkHover | null): void;
 }
 
 export interface DrawSelectionDeps {
@@ -139,6 +141,7 @@ export class BoardDrawSelection {
     if (kept.length !== this.selected.length) { this.set(kept); return; }
     this.deps.board()?.showInkSelection(this.selected);
     if (!this.grip) this.showHandles();
+    this.showHover();
     const next = this.view.getState();
     for (const listener of [...this.listeners]) listener(next, previous);
     this.deps.changed();
@@ -154,6 +157,7 @@ export class BoardDrawSelection {
     this.forget();
     this.deps.board()?.showInkSelection(this.selected);
     this.showHandles();
+    this.showHover();
     const next = this.view.getState();
     for (const listener of [...this.listeners]) listener(next, previous);
     this.deps.changed();
@@ -392,6 +396,40 @@ export class BoardDrawSelection {
     }
     this.reshapeCache = { drawings, selected: this.selected, value };
     return value;
+  }
+
+  // ── The quiet outline of what the pointer is over ──────────────────────────
+
+  /** The drawing the pointer is over and a press would take (not one already selected, which has its own frame). */
+  private hovered: string | null = null;
+  private shownHover: InkHover | null = null;
+
+  /** The pointer is over drawing `id` (null: over none): Atlas's quiet outline of it, except for what is selected. */
+  hoverInk(id: string | null): void {
+    this.hovered = id;
+    this.showHover();
+  }
+
+  /** The drawing whose outline shows now, if any. */
+  get hoveredId(): string | null {
+    return this.hovered;
+  }
+
+  private showHover(): void {
+    const board = this.deps.board();
+    if (!board) return;
+    let hover: InkHover | null = null;
+    const id = this.hovered;
+    const record = id && !this.selected.includes(id) ? this.record(id) : null;
+    if (id && record) {
+      const entry = { id, record };
+      const surface = surfaceOf([entry], (at) => board.groundAt(at.x, at.y));
+      hover = surface ? hoverOf(entry, surface) : null;
+    }
+    // The same drawing at the same place shows no new outline: nothing is told to the board.
+    if (hover === null && this.shownHover === null) return;
+    this.shownHover = hover;
+    board.showInkHover(hover);
   }
 
   /** Tells the board what handles to show now. */
