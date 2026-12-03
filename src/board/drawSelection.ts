@@ -17,6 +17,7 @@ import { isLocked } from '../atlasPort/app/annotations/annotationLock';
 import { levelObjects } from '../atlasPort/app/levels/levelObjects';
 import { hasLevels } from '../atlasPort/app/levels/sceneLevels';
 import { runHistoryTransaction } from '../atlasPort/app/stores/history';
+import { collectMapObjects, translateMapObjects } from '../atlasPort/app/clipboard/mapObjectContent';
 import { marqueeSelection, picksMore, selectMoreAfter } from '../atlasPort/app/annotations/selectMore';
 import { handleAt, handlesOf, mapHandles, type HandleRef } from '../atlasPort/app/annotations/annotationHandles';
 import { readDrawing } from '../atlasPort/app/annotations/annotationList';
@@ -78,6 +79,21 @@ export interface DrawSelectionDeps {
 /** How a drag moves the selection: over the level plane at `h`, or along a face (up it too). */
 type DragPlane = { kind: 'level'; h: number; last: Point } | { kind: 'face'; frame: WallFrame; last: Point };
 
+/**
+ * The board's extra of `record` once its points are `points` and it is lifted by `up` (`moves` has kept it above the floor, so the
+ * drawing keeps its shape; `max` guards rounding): the places along a face follow the points, and an extra Atlas's eraser left stale is
+ * written whole again. Null for a drawing without one.
+ */
+function movedExtra(record: Record<string, any>, points: readonly Point[], up: number): Record<string, unknown> | null {
+  const extra = readDrawExtra(record);
+  if (!extra) return null;
+  return {
+    heights: up !== 0 ? extra.heights.map((h) => Math.max(0, h + up)) : extra.heights,
+    ...(extra.holes && { holes: up !== 0 ? extra.holes.map((ring) => ring.map((h) => Math.max(0, h + up))) : extra.holes }),
+    ...(!extra.top && { along: points.map((point) => alongOf(point, extra.normal)) }),
+  };
+}
+
 export class BoardDrawSelection {
   private selected: string[] = [];
   /** Atlas's Select more: a press adds a drawing to the selection or takes it out, as Shift does, and a box adds what it takes. */
@@ -86,7 +102,7 @@ export class BoardDrawSelection {
   /** The store view Atlas's actions are handed: Atlas's map, with the board's selection and level. */
   readonly view: StoreApi<AtlasDrawState>;
   /** A drag under way: how far it has gone (over the map, and up the face it is along), shown and written when let go. */
-  private drag: { plane: DragPlane; moved: boolean; dx: number; dy: number; up: number } | null = null;
+  private drag: { plane: DragPlane; moved: boolean; dx: number; dy: number; up: number; copy: boolean } | null = null;
   private stopWatching: (() => void) | null = null;
 
   constructor(private readonly deps: DrawSelectionDeps) {
@@ -263,15 +279,16 @@ export class BoardDrawSelection {
       if (at) plane = { kind: 'level', h, last: at };
     }
     if (!plane || !this.deps.store()) return false;
-    this.drag = { plane, moved: false, dx: 0, dy: 0, up: 0 };
+    this.drag = { plane, moved: false, dx: 0, dy: 0, up: 0, copy: false };
     return true;
   }
 
-  /** The pointer moved in a drag: the selection follows it. */
-  dragTo(clientX: number, clientY: number): void {
+  /** The pointer moved in a drag: the selection follows it (with Alt held at the last step, the release leaves copies there, as Atlas's). */
+  dragTo(clientX: number, clientY: number, alt = false): void {
     const drag = this.drag;
     const board = this.deps.board();
     if (!drag || !board) return;
+    drag.copy = alt;
     const plane = drag.plane;
     let dx = 0, dy = 0, along = 0, up = 0;
     if (plane.kind === 'face') {
@@ -309,11 +326,16 @@ export class BoardDrawSelection {
     if (!drag) return;
     this.drag = null;
     const store = this.deps.store();
+    const copied: string[] = [];
     if (store && (drag.dx !== 0 || drag.dy !== 0 || drag.up !== 0)) {
       const face = drag.plane.kind === 'face' ? { frame: drag.plane.frame, up: drag.up } : null;
-      runHistoryTransaction(store as never, () => this.shift(drag.dx, drag.dy, face));
+      // Alt: the drawings stay where they were and their copies lie where they were let go, in one undo step.
+      if (drag.copy) runHistoryTransaction(store as never, () => { copied.push(...this.copyMoved(drag.dx, drag.dy, face)); });
+      else runHistoryTransaction(store as never, () => this.shift(drag.dx, drag.dy, face));
     }
     this.deps.board()?.previewInkShift(null);
+    // The copies are what is selected now, as after Atlas's own duplicate.
+    if (copied.length > 0) this.set(copied);
   }
 
   /** The drag was lost: the selection stays where it lay. */
@@ -357,15 +379,8 @@ export class BoardDrawSelection {
       const record = this.record(id)!;
       const points = record.points.map((point: Point) => ({ x: point.x + dx, y: point.y + dy }));
       places[id] = { points };
-      const extra = readDrawExtra(record);
-      if (!extra) continue;
-      // The extra beside the points: `moves` has kept `up` above the floor, so the drawing keeps its shape (`max` guards
-      // rounding); the places along the face follow the move; and an extra Atlas's eraser left stale is written whole again.
-      extras[id] = {
-        heights: up !== 0 ? extra.heights.map((h) => Math.max(0, h + up)) : extra.heights,
-        ...(extra.holes && { holes: up !== 0 ? extra.holes.map((ring) => ring.map((h) => Math.max(0, h + up))) : extra.holes }),
-        ...(!extra.top && { along: points.map((point: Point) => alongOf(point, extra.normal)) }),
-      };
+      const extra = movedExtra(record, points, up);
+      if (extra) extras[id] = extra;
     }
     if (Object.keys(places).length === 0) return;
     store.getState().placeAnnotations?.(places);
@@ -379,6 +394,35 @@ export class BoardDrawSelection {
         return { objects: { ...state.objects, drawings } };
       });
     }
+  }
+
+  /**
+   * Leaves copies of the selected drawings moved as a drag moved them (Atlas's `copyAnnotationsMoved`: its own collect, translate and
+   * insert, one undo step), with the board's extra moved the way `shift` moves it; returns the copies' ids. The originals stay.
+   */
+  private copyMoved(dx: number, dy: number, face: { frame: WallFrame; up: number } | null): string[] {
+    const store = this.deps.store();
+    const insert = store?.getState().insertMapObjects as ((content: unknown) => string[]) | undefined;
+    if (!store || !insert) return [];
+    const ups = this.moves(face);
+    const ids = Object.keys(ups).filter((id) => this.record(id));
+    if (ids.length === 0) return [];
+    const content = translateMapObjects(collectMapObjects({ tokens: {}, pins: {}, texts: {}, ...(levelObjects(this.view.getState() as never) as object) } as never, ids), { x: dx, y: dy }) as { drawings: Record<string, any>[] };
+    content.drawings.forEach((drawing, index) => {
+      const extra = drawing.tabletop ? movedExtra(drawing, drawing.points, ups[ids[index]!] ?? 0) : null;
+      if (extra) drawing.tabletop = { ...drawing.tabletop, ...extra };
+    });
+    const made = insert(content);
+    // Atlas puts them on the level its view shows; the board's level is the one they were drawn on.
+    const level = this.deps.level();
+    if (level !== null && hasLevels(store.getState().levels) && made.length > 0) {
+      store.setState((state: AtlasDrawState) => {
+        const drawings = { ...(state.objects?.drawings ?? {}) };
+        for (const id of made) if (drawings[id] && drawings[id].level !== level) drawings[id] = { ...drawings[id], level };
+        return { objects: { ...state.objects, drawings } };
+      });
+    }
+    return made.filter((id) => store.getState().objects?.drawings?.[id]);
   }
 
   // ── Handles ────────────────────────────────────────────────────────────────

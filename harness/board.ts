@@ -893,6 +893,14 @@ async function main(): Promise<void> {
       showPins(pins);
     },
     duplicateMapObjects: () => {},
+    // Atlas's insert of copies (what duplicate, paste and an Alt-drag end in): fresh ids, the copies selected, their ids returned.
+    insertMapObjects: (content: { drawings: Record<string, unknown>[] }) => {
+      const ids: string[] = [];
+      const drawings = { ...(get().objects as { drawings: Record<string, unknown> }).drawings };
+      for (const drawing of content.drawings) { const id = `copy-${Object.keys(drawings).length + 1}`; drawings[id] = { ...drawing, id }; ids.push(id); }
+      set({ objects: { ...(get().objects as object), drawings }, selectedIds: ids });
+      return ids;
+    },
     setViewedLevel: () => {},
     setToolSwitch: (id: string, on: boolean) => set({ toolSwitches: { ...(get().toolSwitches as object), [id]: on } }),
     // Atlas's lighting tool's choices, and its wall actions over its own writes (the same ones its store runs).

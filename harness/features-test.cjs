@@ -11208,6 +11208,78 @@ feature('draw selection edit', async ({ page, shot }) => {
   check('draw selection edit: with Constrain on the turn disc turns in whole steps; with it off the same drag turns freely', Math.abs(steppedDelta / step - Math.round(steppedDelta / step)) < 0.05 && Math.abs(freeDelta / step - Math.round(freeDelta / step)) > 0.05, JSON.stringify([steppedDelta, freeDelta]));
   await tool(() => { const { drawSelection, pinStore } = window.boardTest; drawSelection.clear(); pinStore.setState({ objects: { ...pinStore.getState().objects, drawings: {} }, toolSwitches: {} }); });
   await wait(200);
+  // ── Part 4: Alt-drag leaves copies ──
+  await tool(() => { window.boardTest.board.setDrawTool(true); });
+  await drag([await at(400, 700), await at(450, 700), await at(500, 700)]);
+  await tool(() => window.boardTest.board.setDrawTool(false));
+  const [orig] = await drawings();
+  const grabC = await at(450, 700);
+  await click(grabC);
+  const altDrag = async (from, to) => {
+    await page.keyboard.down('Alt');
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2, { steps: 5 });
+    await page.mouse.move(to.x, to.y, { steps: 5 });
+    await page.mouse.up();
+    await page.keyboard.up('Alt');
+    await wait(300);
+  };
+  await altDrag(grabC, await at(450, 780));
+  const copied = await drawings();
+  const copy = copied.find((d) => d.id !== orig.id);
+  const kept = copied.find((d) => d.id === orig.id);
+  const sel = await tool(() => [...window.boardTest.drawSelection.ids]);
+  check('draw selection edit: an Alt-drag leaves a copy where it was let go, the original where it was, and the copy is selected', copied.length === 2 && !!copy && Math.abs(kept.points[0].y - orig.points[0].y) < 0.01 && Math.abs(copy.points[0].y - orig.points[0].y - 80) < 8 && Math.abs(copy.points[0].x - orig.points[0].x) < 4 && sel.length === 1 && sel[0] === copy?.id, JSON.stringify([copied.map((d) => d.points[0]), sel]));
+  await undoKeys();
+  check('draw selection edit: the Alt-drag is one undo step', (await drawings()).length === 1, String((await drawings()).length));
+  // Without Alt the same drag moves it.
+  const grabD = await at(450, 700);
+  await click(grabD);
+  await drag([grabD, await at(450, 740), await at(450, 780)]);
+  const movedPlain = await drawings();
+  check('draw selection edit: the same drag without Alt moves the drawing and leaves no copy', movedPlain.length === 1 && Math.abs(movedPlain[0].points[0].y - orig.points[0].y - 80) < 8, JSON.stringify(movedPlain.map((d) => d.points[0])));
+  await undoKeys();
+  // A drawing on a wall keeps its extra in the copy: moved along and up the wall, heights and places along following.
+  await tool(() => { const { drawSelection, pinStore } = window.boardTest; drawSelection.clear(); pinStore.setState({ objects: { ...pinStore.getState().objects, drawings: {} } }); });
+  const wallSpot2 = await tool(() => {
+    const { board, project } = window.boardTest;
+    const height = board.map.grid.size * 2;
+    for (const [x, y] of [[630, 840], [560, 840], [490, 840], [665, 900], [455, 900]]) for (const side of [-8, 8]) for (const h of [height * 0.3, height * 0.5]) {
+      const v = y === 840 ? [x, y + side] : [x + side, y];
+      const p = project(v[0], v[1], h);
+      const hit = board.drawHit(p.x, p.y);
+      if (hit && !hit.floor && !hit.door) return { p, hit };
+    }
+    return null;
+  });
+  check('draw selection edit: a wall is found for the copy', !!wallSpot2, JSON.stringify(wallSpot2));
+  if (wallSpot2) {
+    await tool(() => window.boardTest.board.setDrawTool(true));
+    await drag([wallSpot2.p, { x: wallSpot2.p.x + 20, y: wallSpot2.p.y }, { x: wallSpot2.p.x + 40, y: wallSpot2.p.y }]);
+    await tool(() => window.boardTest.board.setDrawTool(false));
+    // The stroke ran over the wall's face and its top: it comes as two drawings; the face's is the one copied.
+    await tool(() => { const { pinStore, board } = window.boardTest; const state = pinStore.getState(); const drawings = Object.fromEntries(Object.entries(state.objects.drawings).filter(([, d]) => !d.tabletop?.top)); pinStore.setState({ objects: { ...state.objects, drawings } }); board.annotationsChanged(); });
+    await wait(200);
+    const [onWall] = await drawings();
+    const from = { x: wallSpot2.p.x + 20, y: wallSpot2.p.y };
+    await click(from);
+    await altDrag(from, { x: from.x, y: from.y - 30 });
+    const all = await drawings();
+    const wcopy = all.find((d) => d.id !== onWall.id);
+    const n = onWall.tabletop.normal;
+    const alongOf = (q) => q.x * n.y - q.y * n.x;
+    check('draw selection edit: an Alt-drag of a drawing on a wall copies it up the wall: still on the wall, heights up, places along kept, the original unchanged',
+      all.length === 2 && !!wcopy && !!wcopy.tabletop && wcopy.tabletop.heights.length === wcopy.points.length && wcopy.tabletop.heights[0] - onWall.tabletop.heights[0] > 8
+      && wcopy.tabletop.along?.length === wcopy.points.length && wcopy.points.every((q, i) => Math.abs(alongOf(q) - wcopy.tabletop.along[i]) < 0.5)
+      && wcopy.points.every((q) => Math.abs((q.x - onWall.points[0].x) * n.x + (q.y - onWall.points[0].y) * n.y) < 1)
+      && JSON.stringify(all.find((d) => d.id === onWall.id).tabletop.heights) === JSON.stringify(onWall.tabletop.heights),
+      JSON.stringify([onWall.tabletop, wcopy?.tabletop]));
+    await undoKeys();
+    check('draw selection edit: the Alt-drag of a wall drawing is one undo step', (await drawings()).length === 1, String((await drawings()).length));
+  }
+  await tool(() => { const { drawSelection, pinStore } = window.boardTest; drawSelection.clear(); pinStore.setState({ objects: { ...pinStore.getState().objects, drawings: {} } }); });
+  await wait(200);
 });
 
 // ── Atlas's Wall tool (W, Shift+W here), Walls mode: chains and strokes on the floor, wall ends, Atlas's wall menu ───────────

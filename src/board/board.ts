@@ -5492,7 +5492,7 @@ export class Board {
           return;
         }
       }
-      selection.dragTo(event.clientX, event.clientY);
+      selection.dragTo(event.clientX, event.clientY, event.altKey);
       return;
     }
     if (press?.kind === 'gizmo') {
