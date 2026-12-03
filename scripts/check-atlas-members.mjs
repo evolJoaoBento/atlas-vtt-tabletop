@@ -112,6 +112,12 @@ const MEMBERS = [
   ['localPlayerView', 'settingsCompat.ts (0.22 preference name)'],
   ['gmFogOpacity', 'settingsCompat.ts (0.22 preference name)'],
   ['experimental', 'settingsCompat.ts (0.22 preference name)'],
+  // The levels below a view draws through its openings (packages/atlas-host's reader: what players are shown of them).
+  ['levelsBelow', 'atlas-host (the view's LevelsBelow, 0.22)'],
+  ['currentStack', 'atlas-host (LevelsBelow: where the stack shows each level)'],
+  ['belowSight', 'atlas-host (BelowLevel: the sight and light of a level below)'],
+  ['fogCoverage', 'atlas-host (BelowLevel: its committed fog)'],
+  ['belowTokenPerception', 'atlas-host (the view: how players perceive the tokens below)'],
 ];
 // Members Tabletop reads defensively and that a given Atlas may not have; reported, not failed.
 // Atlas 0.22's settings service has get(name) and set(name, change) in place of the getters and setters up to 0.21 (settingsCompat.ts
