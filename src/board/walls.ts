@@ -78,6 +78,9 @@ export interface SceneLighting {
   /** 0 is pitch black, 1 is daylight. */
   ambient: number;
   ambientColor: string | null;
+  /** The colour a remembered place is tinted by, and the one ground never seen takes (Atlas's `exploredColor`, `unexploredColor`); unset: white and black. */
+  exploredColor?: string | null;
+  unexploredColor?: string | null;
 }
 
 type Raw = Record<string, unknown>;
@@ -211,7 +214,10 @@ export function readLights(lights: unknown, tokens: unknown): BoardLight[] {
 /** The scene's own light (`state.lighting`), as Atlas defaults it: off, at 0.1. */
 export function readSceneLighting(raw: unknown): SceneLighting {
   const lighting = isObj(raw) ? raw : {};
-  return { enabled: lighting.enabled === true, ambient: Math.min(1, Math.max(0, num(lighting.ambient, 0.1))), ambientColor: str(lighting.ambientColor) };
+  return {
+    enabled: lighting.enabled === true, ambient: Math.min(1, Math.max(0, num(lighting.ambient, 0.1))), ambientColor: str(lighting.ambientColor),
+    ...(str(lighting.exploredColor) && { exploredColor: str(lighting.exploredColor) }), ...(str(lighting.unexploredColor) && { unexploredColor: str(lighting.unexploredColor) }),
+  };
 }
 
 // ── Drawing ─────────────────────────────────────────────────────────────────

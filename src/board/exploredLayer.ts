@@ -3,9 +3,10 @@
  * as Atlas has them:
  *
  * - `remembered`, the players' picture (their window, the GM's session view): where the party has explored and no token sees now, the
- *   map shows dim and without its colours (Atlas's composite draws it as the map's grey at a few hundredths of its light, which a sheet
- *   over the lit floor can only stand for: a dark neutral laid over it). Where a token sees now it shows as lit; where nothing was
- *   explored the board's veil (`sightVeil.ts`) already hides it.
+ *   map shows as Atlas's composite draws it: the grey of the map's own colour (its luma, the light left out) at 7% of its brightness, times
+ *   the scene's explored colour. That is worked in every lit material's shader (`zoneHook.ts`'s memory chunk, reading the two textures this
+ *   layer holds), so walls, props, raised shapes' tops and liquids standing in remembered places take it too, not a sheet over them. Where
+ *   a token sees now it shows as lit; where nothing was explored the board's veil (`sightVeil.ts`) already hides it.
  * - `tint`, the GM's overlay while the Wall tool is in its Explored memory mode (Atlas's `ExploredOverlay`): the memory's own coverage
  *   in the theme's accent, faint, so the GM sees what they are editing. Atlas's GM view shows no memory otherwise.
  *
@@ -15,19 +16,19 @@
  */
 import * as THREE from 'three';
 import { cutWith, type OpeningCut } from './openingCut';
+import { attachMemoryRenderer, detachMemoryRenderer, setMemoryLit, type MemoryUniforms } from './zoneHook';
 import type { ExploredSnapshot } from './exploredMemory';
 import type { SightCells } from './atlasSight';
 
 /** Just over the map and its grid (the zones' light lies at 0.55), under what stands on it. */
 const LIFT = 0.58;
-/** How much of the floor's own look a remembered place keeps. */
-const REMEMBERED_ALPHA = 0.78;
-/** The neutral a remembered place is mixed towards (linear): darker than the unlit floor, and without a hue. */
-const REMEMBERED_GREY = 0.012;
 /** Atlas's GM overlay is faint (`OVERLAY_ALPHA`): the map and its light stay readable through it. */
 const TINT_ALPHA = 0.22;
 
 export type ExploredLook = 'off' | 'remembered' | 'tint';
+
+/** Atlas's default explored colour: the remembered grey is tinted by it (white: not at all). */
+const DEFAULT_EXPLORED_COLOR = '#ffffff';
 
 const VERTEX = `
 varying vec2 vUv;
@@ -38,24 +39,12 @@ void main() {
 
 const FRAGMENT = `
 uniform sampler2D uMemory;
-uniform sampler2D uLive;
-uniform vec2 uLiveScale;
-uniform float uMode;
 uniform vec3 uTint;
 varying vec2 vUv;
 void main() {
-  float explored = texture2D(uMemory, vUv).r;
-  if (uMode < 0.5) {
-    // Remembered: explored, and not seen now.
-    float live = texture2D(uLive, vUv * uLiveScale).r;
-    float a = explored * (1.0 - live) * ${REMEMBERED_ALPHA.toFixed(3)};
-    if (a < 0.003) discard;
-    gl_FragColor = vec4(vec3(${REMEMBERED_GREY.toFixed(4)}), a);
-  } else {
-    float a = explored * ${TINT_ALPHA.toFixed(3)};
-    if (a < 0.003) discard;
-    gl_FragColor = vec4(uTint, a);
-  }
+  float a = texture2D(uMemory, vUv).r * ${TINT_ALPHA.toFixed(3)};
+  if (a < 0.003) discard;
+  gl_FragColor = vec4(uTint, a);
 }`;
 
 const dataTexture = (data: Uint8Array, width: number, height: number): THREE.DataTexture => {
@@ -80,6 +69,16 @@ export class ExploredLayer {
   private fromLive: SightCells | null | undefined = undefined;
   private size = '';
   private liveSize = '';
+  /** The renderers that draw this board's scene (the player window's is one too): the memory chunk is added to what they draw while there is coverage. */
+  private readonly renderers = new Set<THREE.WebGLRenderer>();
+  /** What the memory chunk of every lit material reads (`zoneHook.ts`), shared by reference. */
+  readonly uniforms: MemoryUniforms = {
+    uMemTex: { value: null },
+    uMemLive: { value: null },
+    uMemMap: { value: new THREE.Vector4(1, 1, 1, 1) },
+    uMemOn: { value: 0 },
+    uMemTint: { value: new THREE.Color(DEFAULT_EXPLORED_COLOR) },
+  };
 
   constructor() {
     this.object3d.name = 'explored-memory';
@@ -88,6 +87,18 @@ export class ExploredLayer {
     this.object3d.renderOrder = 1;
     this.object3d.castShadow = false;
     this.object3d.receiveShadow = false;
+  }
+
+  /** A renderer that draws this board's scene. */
+  attach(renderer: THREE.WebGLRenderer): void {
+    this.renderers.add(renderer);
+    attachMemoryRenderer(renderer, this.uniforms);
+    setMemoryLit(renderer, this.memory !== null);
+  }
+
+  detach(renderer: THREE.WebGLRenderer): void {
+    this.renderers.delete(renderer);
+    detachMemoryRenderer(renderer);
   }
 
   /** Whether there is a sheet to show (some coverage). */
@@ -107,7 +118,7 @@ export class ExploredLayer {
     if (!this.material) {
       this.material = new THREE.ShaderMaterial({
         vertexShader: VERTEX, fragmentShader: FRAGMENT, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false,
-        uniforms: { uMemory: { value: null }, uLive: { value: null }, uLiveScale: { value: new THREE.Vector2(1, 1) }, uMode: { value: 0 }, uTint: { value: new THREE.Color(0xffffff) } },
+        uniforms: { uMemory: { value: null }, uTint: { value: new THREE.Color(0xffffff) } },
       });
       this.object3d.material = this.material;
       if (this.cut) cutWith(this.material, this.cut);
@@ -129,7 +140,12 @@ export class ExploredLayer {
         this.memory = dataTexture(snapshot.coverage, snapshot.columns, snapshot.rows);
       }
       this.material.uniforms.uMemory!.value = this.memory;
+      this.uniforms.uMemTex.value = this.memory;
+      if (!this.live) this.uniforms.uMemLive.value = this.memory;
+      for (const renderer of this.renderers) setMemoryLit(renderer, true);
     }
+    this.uniforms.uMemMap.value.x = map.width;
+    this.uniforms.uMemMap.value.y = map.height;
     if (live !== this.fromLive || size !== this.liveSize) {
       this.liveSize = size;
       this.fromLive = live;
@@ -141,8 +157,10 @@ export class ExploredLayer {
         // The cells are blocks; smoothing their edges keeps the remembered look from stepping.
         this.live.minFilter = this.live.magFilter = THREE.LinearFilter;
       }
-      this.material.uniforms.uLive!.value = this.live ?? this.memory;
-      if (live) (this.material.uniforms.uLiveScale!.value as THREE.Vector2).set(map.width / (live.cols * live.cellSize), map.height / (live.rows * live.cellSize));
+      this.uniforms.uMemLive.value = this.live ?? this.memory;
+      // Where there is no live picture the coverage stands in for it: the memory chunk is off then (`show`).
+      this.uniforms.uMemMap.value.z = live ? map.width / (live.cols * live.cellSize) : 1;
+      this.uniforms.uMemMap.value.w = live ? map.height / (live.rows * live.cellSize) : 1;
     }
   }
 
@@ -150,13 +168,15 @@ export class ExploredLayer {
    * How the sheet shows in this picture. `remembered` needs what is seen now; without it (not known), nothing is drawn. `tint` takes the
    * theme's accent (a CSS colour).
    */
-  show(look: ExploredLook, tint?: string): void {
+  show(look: ExploredLook, tint?: string, explored?: string | null): void {
     const material = this.material;
-    const shown = !!material && this.memory !== null && look !== 'off' && (look === 'tint' || this.live !== null);
-    this.object3d.visible = shown;
-    if (!shown || !material) return;
-    material.uniforms.uMode!.value = look === 'tint' ? 1 : 0;
-    if (look === 'tint' && tint) material.uniforms.uTint!.value.set(tint);
+    // The players' look is in the materials' shaders (a uniform, no sheet): on only where what is seen now is known.
+    const remembered = !!material && this.memory !== null && look === 'remembered' && this.live !== null;
+    this.uniforms.uMemOn.value = remembered ? 1 : 0;
+    if (remembered) this.uniforms.uMemTint.value.set(explored ?? DEFAULT_EXPLORED_COLOR);
+    const sheet = !!material && this.memory !== null && look === 'tint';
+    this.object3d.visible = sheet;
+    if (sheet && tint) material!.uniforms.uTint!.value.set(tint);
   }
 
   /** The sheet is open where the level's floor has openings (`cut`): the memory of a floor is not drawn over a hole. Kept for a sheet made later. */
@@ -167,6 +187,10 @@ export class ExploredLayer {
 
   private clear(): void {
     this.object3d.visible = false;
+    this.uniforms.uMemOn.value = 0;
+    this.uniforms.uMemTex.value = null;
+    this.uniforms.uMemLive.value = null;
+    for (const renderer of this.renderers) setMemoryLit(renderer, false);
     this.fromSnapshot = null;
     this.fromLive = undefined;
     this.size = '';
@@ -182,6 +206,7 @@ export class ExploredLayer {
   }
 
   dispose(): void {
+    for (const renderer of [...this.renderers]) this.detach(renderer);
     this.clear();
     this.object3d.removeFromParent();
   }

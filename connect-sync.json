@@ -1,6 +1,6 @@
 {
   "connect": {
-    "commit": "bc165bc853c75e5402e97c7a9600063be7b41915"
+    "commit": "b123354064574b55c1d98ab69bce3a7d8fd517fc"
   },
   "files": {
     "packages/atlas-shared/README.md": "4fde8a0601b6ef91d03051dbbda39e0faecf5ada86f9c7ccbad71308c6b70c5e",
@@ -98,9 +98,9 @@
     "packages/atlas-host/src/hostLeaf.ts": "2aee06b918ec52d289f257b5d96f7df344c1f3d45b448dbd3350de447f19de8d",
     "packages/atlas-host/src/index.ts": "365b0b8aea4e6644f8f36e830d4a2ef37ea960ab7ac965cd0e8830be21e400e3",
     "packages/atlas-host/src/lighting/darknessRaster.ts": "36a9bc33cc40129c64d0ff54ea751a58393adea323daf5bddfb7337ef4b875ad",
-    "packages/atlas-host/src/lighting/exploredMemory.ts": "1a8d41eedb15b63f2c35c6dc3c9ad8d9384f7ad399b8b73264b124c4cb32b656",
+    "packages/atlas-host/src/lighting/exploredMemory.ts": "a5b99a00d2640ba34eb53bb9b931d362d4ef97aeface0cfc96c21f1760487e39",
     "packages/atlas-host/src/lighting/mapSize.ts": "1c447958e0e8e323d487ec0e2345598d8026d8864ff78237ca2a820199db4b66",
-    "packages/atlas-host/src/lighting/playerVisibility.ts": "e3117ac26134430b74b51099b18e2674ad206e8c626a41f132268da09c4aac92",
+    "packages/atlas-host/src/lighting/playerVisibility.ts": "3370d998a269c28c7f3384be2e82bcffb9f6606d05dc323886e691e2cb9918a2",
     "packages/atlas-host/src/lighting/types.ts": "aae11da6bc036fc98bf45e47f37c332627a250a266fb120e09b28c9767411e66",
     "packages/atlas-host/src/lighting/visionRules.ts": "b6f5ac99d924a6387ce50dfd150ad027ae802342f710399575c0d44e3daed490",
     "packages/atlas-host/src/pairing.ts": "fd2ea7bd297a48cf90b8b96926944ae33f6a766f7d80112ecd5c5cf201b04876",
@@ -110,6 +110,6 @@
     "packages/atlas-host/src/sheets/templateSheets.ts": "f097aaa600f5b946d89c80d4c51d0ee1d351f57a997826f1092bb181e2e00968",
     "packages/atlas-host/src/spellMeasure.ts": "38e26a2689d5712ac4232389499730a6faff6efb4fcc940cdd3490c3437bb687",
     "packages/atlas-host/src/wake.ts": "28986ec0911ac5e18b9cab496d71f8ad56f2f22c2a05edc2e4b70b8c77798cb2",
-    "src/connectWire.ts": "6c631c60691d4b7cb6924165c484ed67e606cc274dc76f8389f978e984c824a1"
+    "src/connectWire.ts": "51fcbaf4587b2ba2b5a69d9257270adcbc6f62d933630d65b87308cf487a7f7c"
   }
 }

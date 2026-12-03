@@ -141,7 +141,7 @@ import { WallSet } from './wallPieces';
 import { LightRig } from './lightRig';
 import { DarknessLayer } from './darkness';
 import { ZoneLight } from './zoneLight';
-import { zoneHookOn } from './zoneHook';
+import { memoryHookOn, zoneHookOn } from './zoneHook';
 import { BoardMarks } from './marks';
 import { AreaVolumes, areaVolumeOf, markShape, type AreaVolume } from './areaVolume';
 import { ringsOf, type WallsLook } from './areaCuts';
@@ -1413,6 +1413,7 @@ export class Board {
     // Opaque as ever outside augmented reality: a see-through canvas would let the pane show through what blends.
     this.renderer.setClearColor(0x000000, 1);
     this.zoneLight.attach(this.renderer);
+    this.explored.attach(this.renderer);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     setLook(this.renderer, this.quality.painted);
     this.renderer.shadowMap.enabled = true;
@@ -1606,7 +1607,7 @@ export class Board {
    */
   private showExplored(viewer: 'gm' | 'player', revealed: boolean): void {
     const gm = viewer === 'gm';
-    this.explored.show(!gm && !revealed && this.sight !== null ? 'remembered' : gm && this.exploredTool ? 'tint' : 'off', accent(this.container));
+    this.explored.show(!gm && !revealed && this.sight !== null ? 'remembered' : gm && this.exploredTool ? 'tint' : 'off', accent(this.container), this.map?.lighting.exploredColor);
   }
 
   /** The GM's overlay of the memory: the Wall tool is in its Explored memory mode, on the GM's own picture. */
@@ -1648,7 +1649,7 @@ export class Board {
     const wallHeights = map.walls.map((wall) => this.host.wallHeight(wall.id) ?? 0);
     const veilHeight = Math.max(MIN_WALL_SQUARES, this.host.fogHeight(), ...wallHeights) * map.grid.size * 1.02;
     // What sight just recorded in the memory lifts the veil ahead of Atlas's own save of it (`liftedCells`), so the key follows the memory while it holds some.
-    const key = JSON.stringify([this.sightRevision, this.pov, veilHeight, this.size, this.exploredSnap?.fresh ? this.exploredSnap.version : 0, pieces.map((piece) => [piece.key, round(piece.at.x), round(piece.at.y)])]);
+    const key = JSON.stringify([this.sightRevision, this.pov, veilHeight, this.size, this.exploredSnap?.fresh ? this.exploredSnap.version : 0, map.lighting.unexploredColor ?? null, pieces.map((piece) => [piece.key, round(piece.at.x), round(piece.at.y)])]);
     if (key === this.sightKey) return false;
     this.sightKey = key;
     // The size of the map is part of the key: the memory's sheet is laid to it.
@@ -1673,6 +1674,7 @@ export class Board {
       const { cellSize, cols, rows } = mask.cells;
       target.update(shownOf(mask.cells), { cols, rows, size: cellSize, startX: 0, startY: 0 }, this.size, veilHeight);
     };
+    this.veilSight.setColor(map.lighting.unexploredColor);
     veil(this.veilSight, sightMask, (cells) => (players.kind === 'ready' ? this.liftedCells(cells, players.live) : null) ?? cells.shown);
     veil(this.veilPov, povMask);
     const differs = (a: Set<string> | null, b: Set<string> | null): boolean => (a === null) !== (b === null) || (a !== null && b !== null && (a.size !== b.size || [...a].some((item) => !b.has(item))));
@@ -4026,6 +4028,11 @@ export class Board {
   /** The zones' light as it is held (for the harness): the zones in effect, the pictures on the card, whether lit materials carry the chunk. */
   zoneInfo(): { zones: number; pictures: number; hooked: boolean } {
     return { zones: this.zoneLight.sheets, pictures: this.zoneLight.pictures, hooked: zoneHookOn() };
+  }
+
+  /** Whether lit materials carry the explored memory's look now (for the harness): only while there is coverage. */
+  memoryHooked(): boolean {
+    return memoryHookOn();
   }
 
   /** The door under a point of the screen. */
@@ -7707,6 +7714,7 @@ export class Board {
     renderer.setSize(Math.max(1, container.clientWidth), Math.max(1, container.clientHeight), false);
     this.player = { container, canvas, renderer, view, resize, frozen: null, shadowsDirty: true, blind: false, tilt: null };
     this.zoneLight.attach(renderer);
+    this.explored.attach(renderer);
     doc.addEventListener('visibilitychange', this.playersVisibility);
     this.reissueLoops();
     this.toolbar.refresh();
@@ -7736,6 +7744,7 @@ export class Board {
       this.wake(true);
     }
     this.zoneLight.detach(player.renderer);
+    this.explored.detach(player.renderer);
     player.renderer.dispose();
     player.renderer.forceContextLoss();
     player.canvas.remove();

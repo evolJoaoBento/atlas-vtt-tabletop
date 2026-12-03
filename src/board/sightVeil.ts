@@ -29,6 +29,11 @@ export class SightVeil {
     this.object3d.receiveShadow = false;
   }
 
+  /** The colour of the blocks: the scene's unexplored colour (Atlas fills what no token has seen with it); unset, the near-black they were. */
+  setColor(css: string | null | undefined): void {
+    (this.object3d.material as THREE.MeshBasicMaterial).color.set(css ?? COLOR);
+  }
+
   /** Takes every block away. */
   clear(): void {
     this.key = '';

@@ -8,6 +8,11 @@
  * the property stays what it was set to, and what three reads is that with the zone chunk after it. While no board has a zone the hook
  * changes nothing at all: no chunk, the key as it was, so no shader, texture or sample is paid for. When the first zone comes (or the last
  * goes) every material made so far is compiled again once (`needsUpdate`), the ones made after come with the right shader.
+ *
+ * The same hook carries the second chunk, Atlas's explored memory as the players see it (`exploredLayer.ts` owns its textures): where the
+ * party has explored and no token sees now, the pixel is the map's grey at a few hundredths of its light (Atlas's composite: the luma of
+ * the albedo times `MEMORY_SHOWN`, times the scene's explored colour), taken from `diffuseColor`, the material's own colour before light. Its
+ * own flag (`memoryLit`) comes with the first coverage and goes with the last; the zone chunk and this one are added independently.
  */
 import * as THREE from 'three';
 
@@ -23,11 +28,27 @@ export interface ZoneUniforms {
 type Before = (shader: THREE.WebGLProgramParametersWithUniforms, renderer: THREE.WebGLRenderer) => void;
 type Key = () => string;
 
+/** What the explored memory chunk reads, shared by reference with every shader it is added to (`exploredLayer.ts` owns it). */
+export interface MemoryUniforms {
+  /** The coverage (one byte per texel, over the whole map) and what tokens see now (cells of the players' raster, over the map's corner). */
+  uMemTex: { value: THREE.Texture | null };
+  uMemLive: { value: THREE.Texture | null };
+  /** The map's size in map pixels, and what scales a map point to the live picture's (its cells may reach past the map). */
+  uMemMap: { value: THREE.Vector4 };
+  /** 1 where this picture shows the memory (the players'), else 0: no recompile to switch it. */
+  uMemOn: { value: number };
+  /** The scene's explored colour, linear (white unless the scene says). */
+  uMemTint: { value: THREE.Color };
+}
+
 /** The boards' renderers that show zone light, and the uniforms each reads. */
 const shown = new Map<THREE.WebGLRenderer, ZoneUniforms>();
 /** The renderers whose board has a zone now: while there is one, every lit material carries the chunk. */
 const lit = new Set<THREE.WebGLRenderer>();
 const known = new Set<WeakRef<THREE.Material>>();
+/** The boards' renderers that can show the explored memory, the uniforms each reads, and those whose board holds some now. */
+const memoryShown = new Map<THREE.WebGLRenderer, MemoryUniforms>();
+const memoryLit = new Set<THREE.WebGLRenderer>();
 const refs = new WeakMap<THREE.Material, WeakRef<THREE.Material>>();
 const own = new WeakMap<THREE.Material, { before?: Before; key?: Key }>();
 let installed = false;
@@ -38,12 +59,22 @@ const baseKey = proto.customProgramCacheKey;
 
 /** Whether the zone chunk is on the materials now. */
 export const zoneHookOn = (): boolean => lit.size > 0;
+/** Whether the explored memory chunk is on the materials now. */
+export const memoryHookOn = (): boolean => memoryLit.size > 0;
+const anyOn = (): boolean => lit.size > 0 || memoryLit.size > 0;
 
 /** How many materials the hook has seen compile (the harness: none while no zone has ever been lit). */
 export function zoneHookSeen(): number {
   let n = 0;
   for (const ref of known) { if (ref.deref()) n++; else known.delete(ref); }
   return n;
+}
+
+/** A material the memory's look reaches: every lit one (whose `diffuseColor` is the albedo) and those that opt in (`memoryLit`: the grid). */
+function memoryEligible(material: THREE.Material): boolean {
+  const m = material as THREE.Material & { isMeshStandardMaterial?: boolean; isMeshLambertMaterial?: boolean; isMeshPhongMaterial?: boolean; isMeshToonMaterial?: boolean; isMeshBasicMaterial?: boolean };
+  if (material.userData.memorySkip) return false;
+  return !!(m.isMeshStandardMaterial || m.isMeshLambertMaterial || m.isMeshPhongMaterial || m.isMeshToonMaterial || (m.isMeshBasicMaterial && material.userData.memoryLit));
 }
 
 function eligible(material: THREE.Material): boolean {
@@ -73,15 +104,56 @@ ${wall ? '      zoneMul = min(zoneMul, texture2D(uZoneWall, zoneUv).rgb);\n' : '
       gl_FragColor.rgb = gl_FragColor.rgb * linearToOutputTexel(vec4(zoneMul, 1.0)).rgb + linearToOutputTexel(vec4(zoneAdd, 1.0)).rgb;
     } }`;
 
+const MEMORY_HEAD = `uniform sampler2D uMemTex;
+uniform sampler2D uMemLive;
+uniform vec4 uMemMap;
+uniform float uMemOn;
+uniform vec3 uMemTint;
+`;
+/** Atlas's `MEMORY_SHOWN`: how much of the map's grey a remembered place keeps (`compositeUpscaleShader.ts`). */
+const MEMORY_SHOWN = '0.07';
+const memorySet = `
+  if (uMemOn > 0.5) {
+    vec2 memUv = vZoneAt / uMemMap.xy;
+    if (memUv.x >= 0.0 && memUv.y >= 0.0 && memUv.x <= 1.0 && memUv.y <= 1.0) {
+      float memExplored = texture2D(uMemTex, memUv).r;
+      float memSeen = texture2D(uMemLive, memUv * uMemMap.zw).r;
+      float memShare = memExplored * (1.0 - memSeen);
+      if (memShare > 0.003) {
+        float memGrey = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, linearToOutputTexel(vec4(vec3(memGrey * ${MEMORY_SHOWN}) * uMemTint, 1.0)).rgb, memShare);
+      }
+    }
+  }`;
+
 function addChunk(material: THREE.Material, shader: THREE.WebGLProgramParametersWithUniforms, renderer: THREE.WebGLRenderer): void {
-  const uniforms = shown.get(renderer);
-  if (!uniforms || !eligible(material)) return;
-  // Chained hooks (a copy that kept the hooked read) add it once.
-  if (shader.fragmentShader.includes('uZoneFrame')) return;
+  const zone = lit.size > 0 && eligible(material) ? shown.get(renderer) : undefined;
+  const memory = memoryLit.size > 0 && memoryEligible(material) ? memoryShown.get(renderer) : undefined;
+  // Chained hooks (a copy that kept the hooked read) add each once.
+  const addZone = !!zone && !shader.fragmentShader.includes('uZoneFrame');
+  const addMemory = !!memory && !shader.fragmentShader.includes('uMemTex');
+  if (!addZone && !addMemory) return;
   if (!shader.vertexShader.includes('#include <project_vertex>') || !shader.fragmentShader.includes('#include <dithering_fragment>')) return;
-  Object.assign(shader.uniforms, uniforms);
-  shader.vertexShader = (VERTEX_HEAD + shader.vertexShader).replace('#include <project_vertex>', `#include <project_vertex>${VERTEX_SET}`);
-  shader.fragmentShader = (FRAGMENT_HEAD + shader.fragmentShader).replace('#include <dithering_fragment>', `#include <dithering_fragment>${fragmentSet(!!material.userData.zoneWall)}`);
+  let fragment = shader.fragmentShader;
+  let head = '';
+  let set = '';
+  if (addZone) {
+    Object.assign(shader.uniforms, zone);
+    head += FRAGMENT_HEAD.replace('varying vec2 vZoneAt;\n', '');
+    set += fragmentSet(!!material.userData.zoneWall);
+  }
+  if (addMemory) {
+    Object.assign(shader.uniforms, memory);
+    head += MEMORY_HEAD;
+    set += memorySet;
+  }
+  // Both chunks read where the pixel lies on the map: one varying, made once.
+  if (!shader.vertexShader.includes('varying vec2 vZoneAt')) {
+    shader.vertexShader = (VERTEX_HEAD + shader.vertexShader).replace('#include <project_vertex>', `#include <project_vertex>${VERTEX_SET}`);
+  }
+  if (!fragment.includes('varying vec2 vZoneAt') && !head.includes('varying vec2 vZoneAt')) head += 'varying vec2 vZoneAt;\n';
+  fragment = (head + fragment).replace('#include <dithering_fragment>', `#include <dithering_fragment>${set}`);
+  shader.fragmentShader = fragment;
 }
 
 function install(): void {
@@ -91,11 +163,11 @@ function install(): void {
     configurable: true,
     get(this: THREE.Material): Before {
       const mine = own.get(this)?.before ?? baseBefore;
-      if (!zoneHookOn()) return mine;
+      if (!anyOn()) return mine;
       const material = this;
       const wrapped: Before = function (shader, renderer) {
         mine.call(material, shader, renderer);
-        if (zoneHookOn()) addChunk(material, shader, renderer);
+        if (anyOn()) addChunk(material, shader, renderer);
       };
       // What a hook set on the material (a flag the code reads back) and what three keys the program by when the material gave no key of its own.
       Object.assign(wrapped, mine);
@@ -117,7 +189,7 @@ function install(): void {
         let ref = refs.get(material);
         if (!ref) { ref = new WeakRef(material); refs.set(material, ref); known.add(ref); }
         const key = mine.call(material);
-        return zoneHookOn() && eligible(material) ? `${key}|zone${material.userData.zoneWall ? '-wall' : ''}` : key;
+        return `${key}${zoneHookOn() && eligible(material) ? `|zone${material.userData.zoneWall ? '-wall' : ''}` : ''}${memoryHookOn() && memoryEligible(material) ? '|mem' : ''}`;
       };
     },
     set(this: THREE.Material, fn: Key) {
@@ -133,6 +205,29 @@ function recompile(): void {
   for (const ref of known) {
     const material = ref.deref();
     if (material) material.needsUpdate = true; else known.delete(ref);
+  }
+}
+
+/** A board's renderer can show the explored memory read from `uniforms`. */
+export function attachMemoryRenderer(renderer: THREE.WebGLRenderer, uniforms: MemoryUniforms): void {
+  install();
+  memoryShown.set(renderer, uniforms);
+}
+
+export function detachMemoryRenderer(renderer: THREE.WebGLRenderer): void {
+  memoryShown.delete(renderer);
+  if (memoryLit.delete(renderer) && memoryLit.size === 0) recompile();
+}
+
+/** The board of this renderer holds explored memory (or holds none now): the chunk goes onto every material that takes it (or off), once. */
+export function setMemoryLit(renderer: THREE.WebGLRenderer, on: boolean): void {
+  if (on === memoryLit.has(renderer)) return;
+  if (on) {
+    memoryLit.add(renderer);
+    if (memoryLit.size === 1) recompile();
+  } else {
+    memoryLit.delete(renderer);
+    if (memoryLit.size === 0) recompile();
   }
 }
 

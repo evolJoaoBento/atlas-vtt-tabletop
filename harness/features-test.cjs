@@ -11584,7 +11584,8 @@ feature('explored memory', async ({ page, shot }) => {
     const snap = explored.snapshot;
     let max = 0; if (snap) for (const v of snap.coverage) if (v > max) max = v;
     board.showFor('player');
-    const player = { visible: board.explored.object3d.visible, mode: board.explored.material?.uniforms.uMode.value };
+    // The players' look is in the materials' shaders (uMemOn), no sheet: it shows as on, the sheet stays for the GM's tint alone.
+    const player = { visible: board.explored.uniforms.uMemOn.value === 1 && !board.explored.object3d.visible, mode: 0 };
     board.showFor(board.sessionView ? 'player' : 'gm');
     board.showFor('gm');
     const gm = board.explored.object3d.visible;
@@ -11776,7 +11777,7 @@ feature('wall tool explored memory', async ({ page, shot }) => {
   check('wall tool explored: the board draws the memory at once, ahead of Atlas\'s save of it', (await cov(370, 610)) === 255 && (await cov(100, 100)) === 0 && savedAt === null, JSON.stringify([await cov(370, 610), savedAt]));
   await tool(() => window.boardTest.board.wake(true));
   await wait(500);
-  const tinted = await tool(() => { const { board } = window.boardTest; return { visible: board.explored.object3d.visible, mode: board.explored.material.uniforms.uMode.value }; });
+  const tinted = await tool(() => { const { board } = window.boardTest; return { visible: board.explored.object3d.visible, mode: board.explored.uniforms.uMemOn.value === 0 ? 1 : 0 }; });
   check('wall tool explored: the GM sees the memory as Atlas\'s overlay does, a faint tint, while the mode is in hand', tinted.visible && tinted.mode === 1, JSON.stringify(tinted));
   await wait(500);
   const inside = await luma([370, 610]), outside = await luma([700, 610]);
@@ -11937,7 +11938,7 @@ feature('explored memory cost', async ({ page }) => {
   // Lit, players' picture, nothing explored: the baseline. The sheet is not made.
   const base = await frames(20);
   const made0 = await tool(() => window.boardTest.board.explored.made);
-  check('explored memory cost: with nothing explored no sheet is made', made0 === false, JSON.stringify(made0));
+  check('explored memory cost: with nothing explored no sheet is made, and no lit material carries the memory look', made0 === false && (await tool(() => window.boardTest.board.memoryHooked())) === false, JSON.stringify(made0));
 
   // Unlit scene: still nothing.
   await tool(() => { const { board, pinStore } = window.boardTest; pinStore.setState({ lighting: { enabled: false, ambient: 0.9 } }); board.setAtlasSight({ kind: 'unlit' }, null); });
@@ -11959,6 +11960,7 @@ feature('explored memory cost', async ({ page }) => {
   await page.waitForFunction(() => window.boardTest.explored.snapshot !== null, null, { timeout: 5000 }).catch(() => undefined);
   await wait(800);
   const withMemory = await frames(20);
+  check('explored memory cost: with memory held the lit materials carry its look (once: no recompile per frame)', (await tool(() => window.boardTest.board.memoryHooked())) === true);
   // The GM's own picture, the tool put away: first without memory, then with it: not drawn at all.
   await tool(() => { const { board, gmViewSwitch, pinStore } = window.boardTest; gmViewSwitch.on = true; board.gmViewChanged(); board.setAtlasSight({ kind: 'unlit' }, null); pinStore.setState({ exploredMask: null }); });
   await wait(500);
@@ -11979,7 +11981,7 @@ feature('explored memory cost', async ({ page }) => {
   const round = (v) => Math.round(v * 10) / 10;
   const report = { base, withMemory, gmBase, gmOff, gmRooms, gmOn };
   check('explored memory cost: memory held, the GM\'s picture with the tool away draws nothing of it (the same draw calls and triangles as without memory)', gmOff.calls === gmBase.calls && gmOff.triangles === gmBase.triangles, JSON.stringify(report));
-  check('explored memory cost: memory held, the players\' picture adds one sheet: one draw call and two triangles a frame', withMemory.calls - base.calls === 1 && withMemory.triangles - base.triangles === 2, JSON.stringify(report));
+  check("explored memory cost: memory held, the players' picture adds no draw call and no triangle (the remembered look is worked in the lit materials' own shaders)", withMemory.calls === base.calls && withMemory.triangles === base.triangles, JSON.stringify(report));
   check('explored memory cost: the GM\'s tint with the tool in hand adds one sheet too, and no more', lit && gmOn.calls - gmRooms.calls <= 1 && gmOn.calls - gmBase.calls >= 1 && gmOn.triangles - gmRooms.triangles <= 2, JSON.stringify({ lit, gmBase, gmRooms, gmOn }));
   check('explored memory cost: frames make no textures or sheets anew (the sheet and its textures are kept between frames)', withMemory.textures === 0 && gmOn.textures === 0, JSON.stringify([withMemory.textures, gmOn.textures]));
   console.log(`  explored memory cost, mean frame ms in this software-GL page (calls, triangles per frame): no memory ${round(base.ms)} (${round(base.calls)}, ${Math.round(base.triangles)}), players' picture with memory ${round(withMemory.ms)} (${round(withMemory.calls)}, ${Math.round(withMemory.triangles)}), GM tool away, no memory ${round(gmBase.ms)} / with memory ${round(gmOff.ms)} (${round(gmOff.calls)}, ${Math.round(gmOff.triangles)}), GM tool on in Rooms ${round(gmRooms.ms)} (${round(gmRooms.calls)}, ${Math.round(gmRooms.triangles)}), in Explored memory ${round(gmOn.ms)} (${round(gmOn.calls)}, ${Math.round(gmOn.triangles)})`);
