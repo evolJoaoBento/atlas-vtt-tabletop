@@ -10,7 +10,7 @@
 import { inflatePolyline, subtractShapes } from '../lighting/polygonClip';
 import type { DrawingStroke } from '../../shims/atlasTypes';
 import type { Point } from '../../shims/atlasTypes';
-import type { Box } from '../../shims/atlasTypes';
+import type { Box } from '../vision/polygonBounds';
 import { annotationBounds, boxOutline, inTurnedBox, stampBox } from './annotationBounds';
 import { MAX_HOLES, MAX_STROKE_POINTS, type DrawEnds, type DrawingAnnotation, type DrawingInput } from './annotationTypes';
 import { isCleanFill, madeClean } from './cleanFills';

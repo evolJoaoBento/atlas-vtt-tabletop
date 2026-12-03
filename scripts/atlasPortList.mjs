@@ -274,6 +274,7 @@ export const NEWER_ENTRIES = [
   'tools/shapeStroke.ts',
   'types/toolSwitches.ts',
   'lighting/exploredEdits.ts',
+  'vision/exploredShapes.ts',
   'lighting/polygonClip.ts',
   // Copy, cut and paste (Atlas's map clipboard): what is copied, where a paste lands, and the clipboard itself.
   'clipboard/mapClipboard.ts',

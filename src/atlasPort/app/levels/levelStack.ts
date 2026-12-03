@@ -9,7 +9,7 @@
 
 import type { LevelSurface, SceneLevel } from '../../shims/atlasTypes';
 import type { Point } from '../../shims/atlasTypes';
-import type { ArtCells } from '../../shims/atlasTypes';
+import type { ArtCells } from './artRaster';
 import { paintPolygon, polygonBox, type TexelBox } from './surfaceRaster';
 
 /** The levels below one that are drawn at most; the stack reads every other one as VOID. */

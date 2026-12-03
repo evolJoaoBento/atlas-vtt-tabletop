@@ -4,7 +4,7 @@ import type { LightZone, SceneLighting } from '../types/lightingTypes';
 import type { Point } from '../../shims/atlasTypes';
 import { isRecord } from '../utils/guards';
 import { isHexColor } from '../utils/hexColor';
-import type { AmbientLight, AmbientZone } from '../../shims/atlasTypes';
+import type { AmbientLight, AmbientZone } from '../vision/sight';
 import { hasArea } from '../vision/polygonArea';
 
 /** The corners a zone may have: the engine reads its outline from a list of this length. */

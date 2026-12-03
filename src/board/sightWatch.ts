@@ -9,6 +9,8 @@
 import { atlasMapSize, playerVisibilityApi, type LightingApi, type LightingView, type PlayerVisibility } from '../../packages/atlas-host/src/index';
 import type { AtlasView } from '../atlas';
 import { boardSightOf, PENDING, UNLIT, type BoardSight } from './atlasSight';
+import type { ExploredShapes } from '../atlasPort/app/vision/exploredShapes';
+import { LiveSight } from './exploredSight';
 import { resolveLevel } from './levels';
 import type { BoardLevel } from './levels';
 
@@ -55,8 +57,10 @@ export class SightWatch {
   private memoryless: { of: HostView; view: LightingView } | null = null;
 
   private readonly answer: (players: BoardSight, pov: BoardSight | null) => void;
+  /** What Atlas's lighting records of what tokens see, when it is new: handed on to the board's explored memory (`sighted`). */
+  private readonly live = new LiveSight();
 
-  constructor(answer: (players: BoardSight, pov: BoardSight | null) => void) {
+  constructor(answer: (players: BoardSight, pov: BoardSight | null) => void, private readonly sighted?: (shapes: ExploredShapes) => void) {
     this.answer = (players, pov) => { this.last = [players, pov]; answer(players, pov); };
     const shared = {
       label: 'Tabletop',
@@ -103,6 +107,7 @@ export class SightWatch {
       this.stop?.();
       this.stop = null;
       this.view = view;
+      this.live.reset();
       if (view) this.stop = this.api.watch(view.viewId, () => this.update());
     }
     this.map = map;
@@ -119,6 +124,11 @@ export class SightWatch {
       return;
     }
     const id = this.view!.viewId;
+    // What the view's tokens see is recorded in the memory too, at once (Atlas's own save of it comes two seconds later).
+    if (this.sighted) {
+      const shapes = this.live.read(this.view);
+      if (shapes) this.sighted(shapes);
+    }
     const shown = this.api.playerVisibility(id);
     const players = boardSightOf(shown, shown.status === 'ready' && shown.showsExplored ? this.liveApi.playerVisibility(id) : null);
     const pov = this.pov === null ? null : boardSightOf(this.api.playerVisibility(id, { onlyToken: this.pov }));

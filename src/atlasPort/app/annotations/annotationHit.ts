@@ -7,7 +7,7 @@
  */
 
 import type { Point } from '../../shims/atlasTypes';
-import type { Box } from '../../shims/atlasTypes';
+import type { Box } from '../vision/polygonBounds';
 import { annotationBounds, boxOutline, inTurnedBox, stampBox, textBox, type TextMeasure } from './annotationBounds';
 import type { Annotation } from './annotationTypes';
 import { BoxTree } from './boxTree';

@@ -11986,6 +11986,71 @@ feature('explored memory cost', async ({ page }) => {
   await tool(() => { const { pinStore, board } = window.boardTest; pinStore.setState({ lighting: { enabled: true, ambient: 0.1 }, exploredMask: null, exploredEdits: 0 }); board.setAtlasSight({ kind: 'unlit' }, null); });
 });
 
+// ── What tokens see is recorded in the board's explored memory as they move, and lifts the players' veil ahead of Atlas's save ─────
+feature('explored live', async ({ page, shot }) => {
+  const tool = (call, arg) => page.evaluate(call, arg);
+  const luma = async (map) => {
+    const p = await tool(([x, y]) => window.boardTest.project(x, y, 0), map);
+    const buf = await page.screenshot({ clip: { x: Math.round(p.x) - 2, y: Math.round(p.y) - 2, width: 4, height: 4 } });
+    return tool(async (b64) => { const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode(); const c = document.createElement('canvas'); c.width = 4; c.height = 4; const g = c.getContext('2d'); g.drawImage(img, 0, 0); const d = g.getImageData(0, 0, 4, 4).data; let t = 0; for (let i = 0; i < d.length; i += 4) t += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]; return t / 16; }, buf.toString('base64'));
+  };
+  const hero = await tool(() => { const { board } = window.boardTest; const at = board.tokens.get('hero').at; return { x: at.x, y: at.y }; });
+  await tool(([hx, hy]) => {
+    const { board, modes, gmViewSwitch, pinStore, wallTool } = window.boardTest;
+    modes.on = true; modes.mode = 'play'; board.setWallTool(false);
+    pinStore.setState({ lighting: { enabled: true, ambient: 0.9 }, exploredMask: null, exploredEdits: 0, levels: [], viewedLevel: null });
+    board.map.lighting = { ...board.map.lighting, enabled: true, ambient: 0.9 };
+    board.toolbar.actions.setAmbient(0.9, true);
+    board.camera.goal.yaw = 0; board.camera.goal.pitch = 1.25; board.camera.goal.target.x = hx; board.camera.goal.target.z = hy; board.camera.goal.distance = 900; board.camera.snap();
+    gmViewSwitch.on = false; board.gmViewChanged();
+    // What players are shown: cells of 25 px, the circle a token sees now (the reader's answer lags: no memory in it yet), the same apart as `live`.
+    const cell = 25, W = board.size.width, H = board.size.height;
+    const cols = Math.ceil(W / cell), rows = Math.ceil(H / cell);
+    const grid = (shows) => { const shown = new Uint8Array(cols * rows); for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) shown[r * cols + c] = shows((c + 0.5) * cell, (r + 0.5) * cell) ? 1 : 0; return { cellSize: cell, cols, rows, shown }; };
+    window.__sightAt = (x, y, radius, noLive) => {
+      const live = (px, py) => Math.hypot(px - x, py - y) < radius;
+      const cells = grid(live);
+      const seenAt = (px, py) => { const c = Math.floor(px / cell), r = Math.floor(py / cell); return px >= 0 && py >= 0 && c < cols && r < rows && cells.shown[r * cols + c] === 1; };
+      board.setAtlasSight({ kind: 'ready', seen: new Set(['hero']), cells, live: noLive ? null : grid(live), seenAt }, null);
+      board.wake(true);
+    };
+    window.__square = (x, y, half) => [{ x: x - half, y: y - half }, { x: x + half, y: y - half }, { x: x + half, y: y + half }, { x: x - half, y: y + half }];
+    window.__sightAt(hx, hy, 130);
+  }, [hero.x, hero.y]);
+  await wait(700);
+  const here = [hero.x, hero.y], there = [hero.x + 380, hero.y];
+  const edge = [hero.x + 100, hero.y + 100];
+  // The token sees round here, and its sight is recorded in the memory at once.
+  await tool(([hx, hy]) => window.boardTest.explored.sighted({ polygons: [window.__square(hx, hy, 130)], clip: null }), [hero.x, hero.y]);
+  await wait(300);
+  const recorded = await tool(([hx, hy, ex, ey]) => {
+    const { explored, board, pinStore } = window.boardTest;
+    const snap = explored.snapshot;
+    const at = (x, y) => snap ? snap.coverage[Math.floor(y / board.mapSize.height * snap.rows) * snap.columns + Math.floor(x / board.mapSize.width * snap.columns)] : 0;
+    return { here: at(hx, hy), far: at(hx + 380, hy), edge: at(ex, ey), fresh: !!snap?.fresh, edits: pinStore.getState().exploredEdits, saved: pinStore.getState().exploredMask };
+  }, [hero.x, hero.y, edge[0], edge[1]]);
+  check('explored live: what the token sees is in the memory at once, and it is no edit: the count of edits is still 0 and no mask was written', recorded.here === 255 && recorded.far === 0 && recorded.fresh && recorded.edits === 0 && recorded.saved === null, JSON.stringify(recorded));
+  // It walks on: the reader still answers with what it sees now only (Atlas's save of the memory is two seconds off), so the ground behind is veiled in its answer.
+  await tool(([hx, hy]) => { window.__sightAt(hx + 380, hy, 80); }, [hero.x, hero.y]);
+  await wait(900);
+  const lifted = await luma(edge);
+  const beyond = await luma([hero.x + 250, hero.y]);
+  const farSeen = await luma(there);
+  // Where the reader's picture shows no memory at all (`live` is null), nothing is lifted whatever sight recorded.
+  await tool(([hx, hy]) => { window.__sightAt(hx + 380, hy, 80, true); }, [hero.x, hero.y]);
+  await wait(700);
+  const noMemory = await luma(edge);
+  await tool(([hx, hy]) => { window.__sightAt(hx + 380, hy, 80); }, [hero.x, hero.y]);
+  await wait(500);
+  await shot('explored-live-lifted');
+  // A hand edit ends the lift: the count moves and Atlas's reader holds the memory back until it settles, so the ground behind is veiled again.
+  await tool(() => { const { explored } = window.boardTest; explored.edit({ mode: 'reveal', area: { type: 'rectangle', x: 5, y: 5, width: 40, height: 40 } }); });
+  await wait(900);
+  const afterEdit = await luma(edge);
+  check('explored live: where the token has walked from, its recorded ground shows as remembered before the save reaches the picture; a hand edit ends that and the reader alone decides', lifted > afterEdit + 8 && afterEdit < 15 && farSeen > 20 && beyond < 15 && noMemory < 15, JSON.stringify({ lifted, afterEdit, farSeen, beyond, noMemory }));
+  await tool(() => { const { pinStore, board } = window.boardTest; pinStore.setState({ lighting: { enabled: true, ambient: 0.1 }, exploredMask: null, exploredEdits: 0 }); board.setAtlasSight({ kind: 'unlit' }, null); window.boardTest.gmViewSwitch.on = true; board.gmViewChanged(); });
+});
+
 // ── The Wall tool's Lights and Light zones modes (Atlas's place-light, light-zone) ───────────────────────────────────────
 feature('wall tool lights', async ({ page, shot }) => {
   const tool = (call, arg) => page.evaluate(call, arg);

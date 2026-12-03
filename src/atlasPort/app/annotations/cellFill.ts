@@ -15,7 +15,7 @@
 
 import { intersectShapes, subtractShapes, unionShapes, type QShapePart } from '../lighting/polygonClip';
 import type { QPolygon, QShape } from '../types/shapeTypes';
-import type { Box } from '../../shims/atlasTypes';
+import type { Box } from '../vision/polygonBounds';
 import { annotationBounds } from './annotationBounds';
 import { isLocked } from './annotationLock';
 import type { Annotation, DrawingAnnotation, DrawingInput, DrawLayer } from './annotationTypes';

@@ -60,10 +60,12 @@ import { disposePinCell, pinCellMesh } from './pinCellMesh';
 import { numberCells, type CellNumbers } from './cellNumbers';
 import { stripGeometry } from './surface';
 import { addCutaway, newCutaway } from './cutaway';
-import { UNLIT, type BoardSight, type SightCells } from './atlasSight';
+import { cellShown, UNLIT, type BoardSight, type SightCells } from './atlasSight';
 
 /** What a viewer has in sight: by squares (rays, or a map that would not cut into rooms) or by rooms (cinematic); and a point's answer. */
 /** Where the map is seen, by Atlas's raster. */
+/** A texel of the memory counts as explored from this coverage on: more than half, as the players' reader reads it. */
+const EXPLORED_SHOWN = 128;
 type SeenMask = { readonly seenAt: (x: number, y: number) => boolean; readonly cells: SightCells };
 import { SightVeil } from './sightVeil';
 import { ExploredLayer } from './exploredLayer';
@@ -1645,7 +1647,8 @@ export class Board {
     // The blocks stand as tall as the tallest wall, so nothing of an unseen square shows over them.
     const wallHeights = map.walls.map((wall) => this.host.wallHeight(wall.id) ?? 0);
     const veilHeight = Math.max(MIN_WALL_SQUARES, this.host.fogHeight(), ...wallHeights) * map.grid.size * 1.02;
-    const key = JSON.stringify([this.sightRevision, this.pov, veilHeight, this.size, pieces.map((piece) => [piece.key, round(piece.at.x), round(piece.at.y)])]);
+    // What sight just recorded in the memory lifts the veil ahead of Atlas's own save of it (`liftedCells`), so the key follows the memory while it holds some.
+    const key = JSON.stringify([this.sightRevision, this.pov, veilHeight, this.size, this.exploredSnap?.fresh ? this.exploredSnap.version : 0, pieces.map((piece) => [piece.key, round(piece.at.x), round(piece.at.y)])]);
     if (key === this.sightKey) return false;
     this.sightKey = key;
     // The size of the map is part of the key: the memory's sheet is laid to it.
@@ -1665,18 +1668,51 @@ export class Board {
     // A point of view: what stands where that token sees the map, and the token itself.
     const from = povMask === null ? null : new Set(pieces.filter((piece) => piece.token === this.pov || povMask.seenAt(piece.at.x, piece.at.y)).map((piece) => piece.key));
     this.sightMasks = { sight: sightMask, pov: povMask };
-    const veil = (target: SightVeil, mask: SeenMask | null): void => {
+    const veil = (target: SightVeil, mask: SeenMask | null, shownOf: (cells: SightCells) => Uint8Array = (cells) => cells.shown): void => {
       if (!mask) { target.clear(); return; }
-      const { cellSize, cols, rows, shown } = mask.cells;
-      target.update(shown, { cols, rows, size: cellSize, startX: 0, startY: 0 }, this.size, veilHeight);
+      const { cellSize, cols, rows } = mask.cells;
+      target.update(shownOf(mask.cells), { cols, rows, size: cellSize, startX: 0, startY: 0 }, this.size, veilHeight);
     };
-    veil(this.veilSight, sightMask);
+    veil(this.veilSight, sightMask, (cells) => (players.kind === 'ready' ? this.liftedCells(cells, players.live) : null) ?? cells.shown);
     veil(this.veilPov, povMask);
     const differs = (a: Set<string> | null, b: Set<string> | null): boolean => (a === null) !== (b === null) || (a !== null && b !== null && (a.size !== b.size || [...a].some((item) => !b.has(item))));
     const changed = differs(seen, this.sight) || differs(from, this.povSight);
     this.sight = seen;
     this.povSight = from;
     return changed;
+  }
+
+  /**
+   * The players' cells with the ones lifted that sight has just recorded in the memory (`ExploredSnapshot.fresh`): Atlas's picture shows
+   * a place the party explored and no token sees now as remembered, but only once its save of the memory (two seconds after) is read, so a
+   * token walking on would first veil the ground behind it. A cell lifts only where the picture shows memory at all (`live`: the same
+   * picture without it is known), and only if every sample of it is ground that sight recorded or a token sees now; the reader's own
+   * answer is never taken back. Null where nothing lifts.
+   */
+  private liftedCells(cells: SightCells, live: SightCells | null): Uint8Array | null {
+    const snap = this.exploredSnap;
+    const fresh = snap?.fresh;
+    if (!snap || !fresh || !live || !(this.size.width > 0) || !(this.size.height > 0)) return null;
+    const { cellSize, cols, rows, shown } = cells;
+    const out = shown.slice();
+    let any = false;
+    const around = [0.17, 0.5, 0.83];
+    const ok = (x: number, y: number): boolean => {
+      // Off the map there is nothing to show.
+      if (x >= this.size.width || y >= this.size.height) return true;
+      const at = Math.min(snap.rows - 1, Math.floor(y / this.size.height * snap.rows)) * snap.columns + Math.min(snap.columns - 1, Math.floor(x / this.size.width * snap.columns));
+      return (fresh[at] !== 0 && snap.coverage[at]! >= EXPLORED_SHOWN) || cellShown(live, x, y);
+    };
+    for (let row = 0; row < rows; row++) {
+      for (let col = 0; col < cols; col++) {
+        const index = row * cols + col;
+        if (shown[index] === 1) continue;
+        let all = true;
+        for (const dy of around) for (const dx of around) if (all && !ok((col + dx) * cellSize, (row + dy) * cellSize)) all = false;
+        if (all) { out[index] = 1; any = true; }
+      }
+    }
+    return any ? out : null;
   }
 
   /** The token whose point of view is being previewed, or null. */

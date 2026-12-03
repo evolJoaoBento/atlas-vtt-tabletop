@@ -7,7 +7,7 @@
  */
 
 import type { Point } from '../../shims/atlasTypes';
-import type { Box } from '../../shims/atlasTypes';
+import type { Box } from '../vision/polygonBounds';
 import type { ConeEnd } from './areaRules';
 import type { Measurement } from './measureTypes';
 

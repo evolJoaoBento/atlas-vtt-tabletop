@@ -7,7 +7,7 @@
  * grid of cells would have to list a large box in every cell it covers.
  */
 
-import type { Box } from '../../shims/atlasTypes';
+import type { Box } from '../vision/polygonBounds';
 
 /** The most boxes a node holds before it is split in two. */
 const LEAF_SIZE = 8;

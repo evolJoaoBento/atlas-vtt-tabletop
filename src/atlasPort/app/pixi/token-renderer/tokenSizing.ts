@@ -10,7 +10,7 @@
  * cells; Small uses a smaller image in one cell, Tiny fits a quarter-cell.
  */
 
-import type { Box } from '../../../shims/atlasTypes';
+import type { Box } from '../../vision/polygonBounds';
 
 const REFERENCE_CELL_SIZE = 70;
 const REFERENCE_STROKE_WIDTH = 4;

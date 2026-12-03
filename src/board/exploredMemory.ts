@@ -14,12 +14,21 @@
  * Nothing is read or held while the scene is unlit or keeps no memory, and a scene with no saved mask holds no coverage at all.
  */
 import { decodeExploredMask } from '../../packages/atlas-host/src/lighting/exploredMemory';
-import { editPolygons, ExploredEditStack, packCoverage, travelledCoverage, unpackCoverage, type ExploredEdit, type ExploredStep } from '../atlasPort/app/lighting/exploredEdits';
+import { editPolygons, ExploredEditStack, MAX_STEP_SERIAL, packCoverage, travelledCoverage, unpackCoverage, type ExploredEdit, type ExploredStep } from '../atlasPort/app/lighting/exploredEdits';
+import type { ExploredShapes } from '../atlasPort/app/vision/exploredShapes';
+import { shapesCoverage, shapesRegion } from './exploredSight';
 import { exploredMemoryEditable } from '../atlasPort/app/lighting/sceneLightingOptions';
 import { exploredMaskOf, hasLevels, resolveLevel, viewedLevelId } from '../atlasPort/app/levels/sceneLevels';
 import { HISTORY_LIMIT } from '../atlasPort/app/stores/history';
 
 interface Point { x: number; y: number }
+
+/** A texel counts as explored from this coverage (0..255) on: more than half (the players' reader's rule, `EXPLORED_COVERAGE`). */
+const EXPLORED_COVERAGE = 128;
+/** Sight is stamped at most this often (ms), as Atlas stamps a drag's (`EXPLORED_STAMP_MS`). */
+const SIGHT_STAMP_MS = 100;
+/** What sight saw while a mask decodes is kept to stamp again over it, at most this much (Atlas's `MAX_RECORDED_WHILE_LOADING`). */
+const MAX_SIGHT_WHILE_LOADING = 64;
 
 /** Longest side of the memory in texels (Atlas's `MAX_TEXELS`): the memory is drawn dim and soft, so this is plenty. */
 const MAX_TEXELS = 2048;
@@ -36,6 +45,11 @@ export interface ExploredSnapshot {
   readonly columns: number;
   readonly rows: number;
   readonly version: number;
+  /**
+   * The texels that what tokens saw (`sighted`) gave the memory since the memory was last taken from Atlas's save or edited (1 where
+   * so, else 0), null where there are none. Players are shown these before Atlas's own save of them reaches the picture they see.
+   */
+  readonly fresh: Uint8Array | null;
 }
 
 /** A rectangle of texels. */
@@ -61,6 +75,8 @@ export interface ExploredDeps {
   changed(snapshot: ExploredSnapshot | null): void;
   /** Reads a saved mask into coverage (tests give their own; the browser's decoder is the default). */
   decode?(dataUrl: string): Promise<{ width: number; height: number; coverage: Uint8Array }>;
+  /** The clock sight's pacing reads, in ms (the page's by default); tests give their own. */
+  now?(): number;
 }
 
 type Editor = (edit: ExploredEdit) => boolean;
@@ -170,6 +186,22 @@ export class BoardExplored {
   /** Bumped by every change of the coverage that outruns a decode in flight, so a mask decoded too late is dropped. */
   private generation = 0;
   private readonly steps = new ExploredEditStack<LocalStep>(HISTORY_LIMIT);
+  /**
+   * Which edit of the scene last changed what, per texel while steps are held: sight stamps the newest edit's serial (scaled by how much
+   * of the texel it covers) into it, so a texel reads "last seen while edit n was the newest" and undo never takes away what the party
+   * has seen since (Atlas's `ExploredSteps.seen`). Held only while there are steps.
+   */
+  private seen: Uint8Array | null = null;
+  /** What sight stamped since the coverage was last taken from Atlas's save or an edit (`ExploredSnapshot.fresh`). */
+  private fresh: Uint8Array | null = null;
+  private freshCount = 0;
+  /** Sight recorded and not yet stamped (its turn has not come), the clock of the last stamp, and what stamps cost. */
+  private waitingSight: ExploredShapes | null = null;
+  private lastStamp = -Infinity;
+  private stampCost = 0;
+  private sightTimer: ReturnType<typeof setTimeout> | null = null;
+  /** What sight saw while a saved mask was being read, to stamp over it once it is in (Atlas's `recordedWhileLoading`). */
+  private sightWhileLoading: ExploredShapes[] = [];
   /** The store's count of edits the coverage stands at. */
   private revision = 0;
   private serial = 0;
@@ -198,7 +230,7 @@ export class BoardExplored {
 
   /** The coverage as it is now (none: nothing explored, or the scene remembers nothing). */
   get snapshot(): ExploredSnapshot | null {
-    return this.coverage ? { coverage: this.coverage, columns: this.columns, rows: this.rows, version: this.version } : null;
+    return this.coverage ? { coverage: this.coverage, columns: this.columns, rows: this.rows, version: this.version, fresh: this.freshCount > 0 ? this.fresh : null } : null;
   }
 
   /** The store's count of edits of the memory (what Atlas's undo history moves). */
@@ -275,6 +307,8 @@ export class BoardExplored {
     if (this.decoding) { this.waiting.push({ edit, count }); return; }
     // Nothing explored: nothing to forget.
     if (!this.coverage && edit.mode === 'forget') return;
+    // The steps can tell only so many edits apart (Atlas's `ExploredSteps.full`): before that runs out, the older ones can no longer be undone.
+    if (this.serial >= MAX_STEP_SERIAL) this.clearSteps();
     const created = !this.coverage;
     if (!this.coverage) {
       const grid = exploredGrid(size);
@@ -295,9 +329,115 @@ export class BoardExplored {
     this.deps.changed(this.snapshot);
   }
 
+  /** The steps go, with what was known of sight since (`ExploredSteps.clear`). */
+  private clearSteps(): void {
+    this.steps.clear();
+    this.seen = null;
+    this.serial = 0;
+  }
+
+  /** What tokens see now is recorded in Atlas's memory: stamped in at once when it is its turn, else the last waits for it. Sight is never an edit: no step, no write. */
+  sighted(shapes: ExploredShapes | null): void {
+    if (this.disposed || !shapes || !this.keeps) return;
+    const now = (this.deps.now ?? (() => performance.now()))();
+    // Atlas stamps a drag's sight at most every EXPLORED_STAMP_MS (100): each stamp is some work, which a long one raises.
+    const gap = Math.max(SIGHT_STAMP_MS, this.stampCost * 4);
+    if (now - this.lastStamp < gap) {
+      this.waitingSight = shapes;
+      this.sightTimer ??= setTimeout(() => { this.sightTimer = null; this.stampWaiting(); }, gap - (now - this.lastStamp) + 5);
+      return;
+    }
+    this.waitingSight = null;
+    this.stampSight(shapes);
+  }
+
+  /** Stamps the sight that waited for its turn; true when it did. */
+  stampWaiting(): boolean {
+    const shapes = this.waitingSight;
+    this.waitingSight = null;
+    if (!shapes || this.disposed || !this.keeps) return false;
+    this.stampSight(shapes);
+    return true;
+  }
+
+  private stampSight(shapes: ExploredShapes): void {
+    const size = this.deps.size();
+    const store = this.watched?.getState();
+    if (!size || !store || this.why() !== null) return;
+    this.read(store);
+    // A saved mask is on its way in: what is seen meanwhile is drawn again over it (the oldest go past the cap).
+    if (this.decoding) { this.sightWhileLoading = [...this.sightWhileLoading.slice(1 - MAX_SIGHT_WHILE_LOADING), shapes]; return; }
+    const started = (this.deps.now ?? (() => performance.now()))();
+    this.lastStamp = started;
+    if (this.stampInto(shapes, size)) {
+      this.version++;
+      this.deps.changed(this.snapshot);
+    }
+    this.stampCost = (this.deps.now ?? (() => performance.now()))() - started;
+  }
+
+  /** Takes `shapes` into the coverage as Atlas's stamp does (`max`), marking what it recorded as seen and fresh; true when the coverage changed. */
+  private stampInto(shapes: ExploredShapes, size: { width: number; height: number }): boolean {
+    const created = !this.coverage;
+    if (!this.coverage) {
+      const grid = exploredGrid(size);
+      this.columns = grid.columns;
+      this.rows = grid.rows;
+      this.coverage = new Uint8Array(grid.columns * grid.rows);
+    }
+    const sx = this.columns / Math.max(size.width, 1);
+    const sy = this.rows / Math.max(size.height, 1);
+    const region = shapesRegion(shapes, sx, sy, this.columns, this.rows);
+    const covered = region ? shapesCoverage(shapes, region, sx, sy, stamp) : null;
+    if (!region || !covered) {
+      if (created) this.coverage = null;
+      return false;
+    }
+    const { columns } = this;
+    // The newest edit's serial, scaled by how much of a texel the sight covers: `seen >= step.serial` reads "seen since that edit".
+    if (this.steps.size > 0) {
+      this.seen ??= new Uint8Array(this.columns * this.rows);
+      for (let row = 0; row < region.height; row++) {
+        for (let col = 0; col < region.width; col++) {
+          const at = (region.y + row) * columns + region.x + col;
+          this.seen[at] = Math.max(this.seen[at]!, Math.round(covered[row * region.width + col]! / 255 * this.serial));
+        }
+      }
+    }
+    let changed = false;
+    for (let row = 0; row < region.height; row++) {
+      for (let col = 0; col < region.width; col++) {
+        const mine = covered[row * region.width + col]!;
+        if (mine === 0) continue;
+        const at = (region.y + row) * columns + region.x + col;
+        if (mine > this.coverage[at]!) { this.coverage[at] = mine; changed = true; }
+        if (this.coverage[at]! >= EXPLORED_COVERAGE && (this.fresh?.[at] ?? 0) !== 1) {
+          this.fresh ??= new Uint8Array(this.columns * this.rows);
+          if (this.fresh[at] === 0) this.freshCount++;
+          this.fresh[at] = 1;
+          changed = true;
+        }
+      }
+    }
+    if (!changed && created) this.coverage = null;
+    if (changed) this.generation++;
+    return changed;
+  }
+
+  /** What sight stamped no longer counts as given before Atlas's save of it reaches the players' picture (the memory was taken from the mask, or edited). */
+  private forgetFresh(): void {
+    if (this.freshCount === 0) return;
+    this.fresh = null;
+    this.freshCount = 0;
+    this.version++;
+  }
+
   /** The store changed: the count of edits (undo and redo move it), or the saved mask. */
   private follow(state: ExploredState, previous: ExploredState): void {
-    if (state.exploredEdits !== previous.exploredEdits) this.travel(state.exploredEdits ?? 0);
+    if (state.exploredEdits !== previous.exploredEdits) {
+      this.forgetFresh();
+      this.travel(state.exploredEdits ?? 0);
+    }
     // Most writes of the store (a token dragged, a drawing) change none of what the memory reads: they cost it nothing.
     if (state.lighting === previous.lighting && state.mapPath === previous.mapPath && state.mapLoaded === previous.mapLoaded && state.isMapLoading === previous.isMapLoading
       && state.exploredMask === previous.exploredMask && state.exploredMasks === previous.exploredMasks && state.levels === previous.levels && state.viewedLevel === previous.viewedLevel) return;
@@ -315,7 +455,8 @@ export class BoardExplored {
       const length = step.region.width * step.region.height;
       const texels = { before: unpackCoverage(step.before, length), after: unpackCoverage(step.after, length), serial: step.serial };
       const current = read(this.coverage, this.columns, step.region);
-      write(this.coverage, this.columns, step.region, travelledCoverage(texels, current, null, count < from));
+      const seen = this.seen && read(this.seen, this.columns, step.region);
+      write(this.coverage, this.columns, step.region, travelledCoverage(texels, current, seen, count < from));
     }
     this.generation++;
     this.version++;
@@ -333,7 +474,9 @@ export class BoardExplored {
     const scene = `${state.mapPath ?? ''}|${level ?? ''}`;
     if (scene !== this.scene) {
       this.scene = scene;
-      this.steps.clear();
+      this.clearSteps();
+      this.forgetFresh();
+      this.sightWhileLoading = [];
       this.revision = state.exploredEdits ?? 0;
       this.loaded = undefined;
       this.generation++;
@@ -356,14 +499,34 @@ export class BoardExplored {
     void (this.deps.decode ?? decodeExploredMask)(saved).then((image) => {
       if (this.disposed || generation !== this.generation || saved !== this.loaded) return;
       this.decoding = false;
+      // What sight stamped that the saved mask does not hold (yet) stays fresh; what it holds is the memory's own now.
+      if (this.fresh && (image.width !== this.columns || image.height !== this.rows)) this.forgetFresh();
+      if (this.seen && (image.width !== this.columns || image.height !== this.rows)) this.seen = null;
+      const held = this.coverage;
       this.coverage = image.coverage;
       this.columns = image.width;
       this.rows = image.height;
+      if (this.fresh && held) {
+        // What sight stamped since the save the mask is of stays in the coverage; a texel the mask holds now is retired from the picture's
+        // lift one save later (it is Atlas's own then), not at once: the players' reader decodes the same mask a moment after this does.
+        let count = 0;
+        for (let i = 0; i < this.fresh.length; i++) {
+          const mark = this.fresh[i]!;
+          if (mark === 0) continue;
+          if (mark === 2) { this.fresh[i] = 0; continue; }
+          if (image.coverage[i]! >= EXPLORED_COVERAGE) this.fresh[i] = 2;
+          else image.coverage[i] = Math.max(image.coverage[i]!, held[i]!);
+          count++;
+        }
+        this.freshCount = count;
+      }
       this.version++;
       this.deps.changed(this.snapshot);
       const size = this.deps.size();
       const waiting = this.waiting.splice(0);
       if (size) for (const { edit, count } of waiting) this.apply(edit, size, count);
+      const sights = this.sightWhileLoading.splice(0);
+      if (size && sights.length > 0 && sights.reduce((changed, shapes) => this.stampInto(shapes, size) || changed, false)) { this.version++; this.deps.changed(this.snapshot); }
     }, (error: unknown) => {
       if (generation === this.generation) this.decoding = false;
       console.error('Tabletop: could not read the explored areas of this scene', error);
@@ -376,7 +539,10 @@ export class BoardExplored {
     this.loaded = undefined;
     this.scene = '';
     this.generation++;
-    this.steps.clear();
+    this.clearSteps();
+    this.forgetFresh();
+    this.sightWhileLoading = [];
+    this.waitingSight = null;
     if (this.coverage) { this.coverage = null; this.version++; this.deps.changed(null); }
   }
 
@@ -386,6 +552,11 @@ export class BoardExplored {
     this.stop = null;
     this.watched = null;
     this.coverage = null;
-    this.steps.clear();
+    this.fresh = null;
+    this.freshCount = 0;
+    this.waitingSight = null;
+    if (this.sightTimer !== null) clearTimeout(this.sightTimer);
+    this.sightTimer = null;
+    this.clearSteps();
   }
 }

@@ -6,7 +6,7 @@
  */
 
 import type { Point } from '../../shims/atlasTypes';
-import type { Box } from '../../shims/atlasTypes';
+import type { Box } from '../vision/polygonBounds';
 import type { Annotation, DrawingAnnotation, TextAnnotation } from './annotationTypes';
 import { arrowReach } from './strokeLook';
 

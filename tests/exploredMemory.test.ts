@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 import { applyEditTo, BoardExplored, exploredEditorOf, exploredGrid, setStamper, type ExploredSnapshot, type Stamper } from '../src/board/exploredMemory';
 import { boardSightOf } from '../src/board/atlasSight';
+import { shapesCoverage, shapesRegion } from '../src/board/exploredSight';
 
 /** Point sampling at texel centres (non-zero winding of one polygon at a time, union): pure, no canvas. */
 const pure: Stamper = (polygons, region, sx, sy) => {
@@ -51,13 +52,14 @@ function setup(state: Record<string, unknown> = {}, engine = true) {
     renderer: engine ? { lighting: { playerSight: () => null, renderer: { editExplored: (edit: unknown) => { edits.push(edit); set({ exploredEdits: current.exploredEdits + 1 }); return true; } } } } : {},
   };
   const seen: (ExploredSnapshot | null)[] = [];
+  const clock = { t: 10_000 };
   const explored = new BoardExplored({
-    view: () => view as never, level: () => null, size: () => SIZE,
+    view: () => view as never, level: () => null, size: () => SIZE, now: () => clock.t,
     changed: (snapshot) => seen.push(snapshot),
     decode: async (mask) => { const [width, height] = mask.split(':').map(Number) as [number, number]; const coverage = new Uint8Array(width * height); coverage.fill(255, 0, width * height / 4); return { width, height, coverage }; },
   });
   explored.refresh();
-  return { explored, set, edits, seen, state: () => current, undo: () => set({ exploredEdits: current.exploredEdits - 1 }), redo: () => set({ exploredEdits: current.exploredEdits + 1 }) };
+  return { explored, set, edits, seen, clock, state: () => current, undo: () => set({ exploredEdits: current.exploredEdits - 1 }), redo: () => set({ exploredEdits: current.exploredEdits + 1 }) };
 }
 
 const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
@@ -215,4 +217,120 @@ test("what is seen now is told apart from the memory only where the picture show
   assert.ok(without.kind === 'ready' && without.live === null);
   const unknown = boardSightOf(ready([1, 1], true), { status: 'pending' });
   assert.ok(unknown.kind === 'ready' && unknown.live === null);
+});
+
+const square = (x: number, y: number, size: number) => [{ x, y }, { x: x + size, y }, { x: x + size, y: y + size }, { x, y: y + size }];
+
+test("a stamp of what tokens see follows Atlas's scratch: the polygons inside the clip, magical darkness taken out except where a sense sees in it, zones' ambient light under them", () => {
+  const region = { x: 0, y: 0, width: 100, height: 100 };
+  const at = (bytes: Uint8Array, x: number, y: number): number => bytes[y * 100 + x]!;
+  // Sight lit by a light: the light's polygon only counts inside the sight region (the clip).
+  const clipped = shapesCoverage({ polygons: [square(0, 0, 60)], clip: [square(30, 30, 60)] }, region, 1, 1, pure);
+  assert.equal(at(clipped, 40, 40), 255);
+  assert.equal(at(clipped, 10, 10), 0);
+  assert.equal(at(clipped, 80, 80), 0);
+  // Magical darkness records nothing, unless a sense that sees in it looks.
+  const dark = shapesCoverage({ polygons: [square(0, 0, 100)], clip: null, except: { areas: [square(20, 20, 30)], unless: [] } }, region, 1, 1, pure);
+  assert.equal(at(dark, 30, 30), 0);
+  assert.equal(at(dark, 70, 70), 255);
+  const pierced = shapesCoverage({ polygons: [square(0, 0, 100)], clip: null, except: { areas: [square(20, 20, 30)], unless: [square(0, 0, 30)] } }, region, 1, 1, pure);
+  assert.equal(at(pierced, 25, 25), 255);
+  assert.equal(at(pierced, 40, 40), 0);
+  // A scene with zones: the ambient light is lit in the scene and in a lit zone, dark in a dark one, over the clip.
+  const zoned = shapesCoverage({ polygons: [], clip: [square(0, 0, 100)], ambient: { base: true, zones: [{ polygon: square(0, 0, 40), lit: false }, { polygon: square(10, 10, 10), lit: true }] } }, region, 1, 1, pure);
+  assert.equal(at(zoned, 30, 30), 0);
+  assert.equal(at(zoned, 15, 15), 255);
+  assert.equal(at(zoned, 70, 70), 255);
+  // The stamp's region is the polygons' bounds cut to the clip's.
+  assert.deepEqual(shapesRegion({ polygons: [square(0, 0, 60)], clip: [square(30, 30, 60)], ambient: undefined }, 1, 1, 100, 100), { x: 30, y: 30, width: 30, height: 30 });
+  assert.equal(shapesRegion({ polygons: [], clip: null, ambient: undefined }, 1, 1, 100, 100), null);
+});
+
+test("what tokens see is recorded in the coverage as it moves, paced as Atlas's stamps are, and is never an edit: no step of the count, no write", async () => {
+  const { explored, state, clock } = setup();
+  const writes: number[] = [];
+  explored.sighted({ polygons: [square(10, 10, 20)], clip: null });
+  assert.equal(covered(explored.snapshot, 20, 20), 255);
+  assert.equal(state().exploredEdits, 0, "sight made no step of Atlas's history");
+  assert.equal(state().exploredMask, null, "and saved nothing: Atlas's engine saves its own");
+  assert.equal(explored.snapshot?.fresh?.[20 * 100 + 20], 1);
+  // A second sight a moment later waits for its turn; once it comes it is stamped.
+  clock.t += 30;
+  explored.sighted({ polygons: [square(50, 50, 20)], clip: null });
+  assert.equal(covered(explored.snapshot, 60, 60), 0);
+  assert.equal(explored.stampWaiting(), true);
+  assert.equal(covered(explored.snapshot, 60, 60), 255);
+  assert.equal(covered(explored.snapshot, 20, 20), 255, 'what was recorded before stays: sight only adds');
+  assert.equal(writes.length, 0);
+  // Undo and redo of edits do not know sight as steps either: nothing of it is in the history.
+  explored.dispose();
+});
+
+test('undo of a Reveal never takes away what sight recorded since; where nothing was seen it takes it all', async () => {
+  const { explored, undo, redo } = setup();
+  explored.edit({ mode: 'reveal', area: rect(0, 0, 60, 60) });
+  // Sight then records the right half of that area (and beyond it).
+  explored.sighted({ polygons: [square(30, 0, 60)], clip: null });
+  assert.equal(covered(explored.snapshot, 10, 10), 255);
+  undo();
+  assert.equal(covered(explored.snapshot, 10, 10), 0, 'the part the party never saw goes back');
+  assert.equal(covered(explored.snapshot, 40, 10), 255, 'what sight recorded stays');
+  assert.equal(covered(explored.snapshot, 70, 10), 255);
+  redo();
+  assert.equal(covered(explored.snapshot, 10, 10), 255);
+  explored.dispose();
+});
+
+test('an edit of the hand, Forget or a level or map change ends what sight lifted ahead of the save of it; the saved mask keeps what sight recorded since it', async () => {
+  const { explored, set, state } = setup({ exploredMask: '10:10' });
+  await settle();
+  explored.sighted({ polygons: [square(60, 60, 30)], clip: null });
+  assert.ok(explored.snapshot?.fresh);
+  // A mask saved a moment later that does not hold it yet: the picture keeps it.
+  set({ exploredMask: '10:10 ' });
+  await settle();
+  assert.equal(covered(explored.snapshot, 70, 70), 255);
+  assert.ok(explored.snapshot?.fresh);
+  // The GM edits: the count moves, and nothing is lifted ahead any more.
+  explored.edit({ mode: 'reveal', area: rect(0, 80, 10, 10) });
+  assert.equal(explored.snapshot?.fresh ?? null, null);
+  assert.equal(state().exploredEdits, 1);
+  explored.dispose();
+});
+
+test('a scene that is unlit, keeps no memory or shows another level records nothing of sight', () => {
+  const unlit = setup({ lighting: { enabled: false } });
+  unlit.explored.sighted({ polygons: [square(0, 0, 50)], clip: null });
+  assert.equal(unlit.explored.snapshot, null);
+  const other = setup({ lighting: { enabled: true }, levels: [{ id: 'a' }, { id: 'b' }], viewedLevel: 'b' });
+  other.explored.sighted({ polygons: [square(0, 0, 50)], clip: null });
+  assert.equal(other.explored.snapshot, null);
+});
+
+test("Atlas's own recording rule reads what the view's lighting hands out, once per change: no lighting, off, or not current gives nothing; the same answers again give nothing", async () => {
+  const { LiveSight } = await import('../src/board/exploredSight');
+  const sense = { sees: { bright: 'normal', dim: 'normal', dark: 'none', magicalDark: 'none' }, reveals: 'all', lineOfSight: true, precise: true, worksWhileBlinded: false };
+  const sight = { all: false, regions: [{ sense, origin: { x: 20, y: 20 }, radius: 20, polygon: square(10, 10, 20), tokenId: 't' }] };
+  let ambient: unknown = { ambient: 1, enabled: true };
+  const state = { enabled: true, current: true, sight: sight as unknown };
+  const reaches: unknown[] = [];
+  const view = { renderer: { lighting: { playerSight: () => null, renderer: { isEnabled: () => state.enabled, sightIsCurrent: () => state.current, currentSight: () => state.sight, ambientLight: () => ambient, lightReaches: () => reaches } } } };
+  const live = new LiveSight();
+  assert.equal(live.read(null), null);
+  assert.equal(live.read({ renderer: {} }), null);
+  const first = live.read(view);
+  assert.ok(first);
+  assert.deepEqual(first.polygons, [square(10, 10, 20)]);
+  assert.equal(live.read(view), null, 'the same sight, ambient light and lights: nothing new');
+  state.sight = { all: false, regions: sight.regions };
+  assert.ok(live.read(view), 'a new sight is new');
+  state.current = false;
+  assert.equal(live.read(view), null);
+  state.current = true;
+  assert.ok(live.read(view), 'after it was unknown, the next answer is new again');
+  ambient = { ambient: 1, enabled: true, exploredMemory: false };
+  assert.equal(live.read(view), null, 'a scene that keeps no memory records nothing');
+  state.sight = { all: true, regions: [] };
+  ambient = { ambient: 1 };
+  assert.equal(live.read(view), null, 'with no token having vision there is nothing to remember');
 });
