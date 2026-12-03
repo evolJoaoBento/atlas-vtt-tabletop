@@ -12978,6 +12978,22 @@ feature('level openings rest', async ({ page, shot }) => {
   await wait(300);
 });
 
+// ── A player's board: the openings Connect sends cut the floor (nothing is drawn below) ────────────────────────────────
+playerFeature('player openings', async ({ page }) => {
+  await prepare(page);
+  const read = () => page.evaluate(() => { const b = window.playerTest.board; return { cut: !!b.surface.imageMaterial.userData.openingCut, levels: b.map.levels.length, layers: b.layerViews.size }; });
+  const before = await read();
+  check('player openings: a scene with no openings sent has no cut and no levels', !before.cut && before.levels === 0, JSON.stringify(before));
+  await page.evaluate(() => { const t = window.playerTest; t.handle.setExtras({ ...t.extras, openings: [{ polygon: [{ x: 280, y: 280 }, { x: 420, y: 280 }, { x: 420, y: 420 }, { x: 280, y: 420 }], open: true }] }); });
+  await wait(900);
+  const cut = await read();
+  check('player openings: the openings sent cut the floor, with no level drawn under them', cut.cut && cut.levels === 2 && cut.layers === 0, JSON.stringify(cut));
+  await page.evaluate(() => { const t = window.playerTest; t.handle.setExtras({ ...t.extras }); });
+  await wait(900);
+  const gone = await read();
+  check('player openings: sent again without them, the floor is whole again', !gone.cut && gone.levels === 0, JSON.stringify(gone));
+});
+
 // ── The Wall tool's Rooms mode, polish: the rock's shade, the ring under a still pointer ────────────────────────────────
 feature('wall tool rooms polish', async ({ page }) => {
   const tool = (call, arg) => page.evaluate(call, arg);

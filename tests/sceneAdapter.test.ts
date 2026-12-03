@@ -171,3 +171,24 @@ test("the light zones Connect sends become the map's zones, in order, with their
   assert.deepEqual(map.zones?.map((zone) => [zone.ambient, zone.ambientColor ?? null]), [[0.2, null], [0.9, '#ff0000']]);
   assert.equal(boardFromScene(scene(), extras).map.zones, undefined);
 });
+
+test("the openings Connect sends become two levels and the shown one's level surfaces, which cut its floor; none sent, no levels", async () => {
+  const openings = [
+    { polygon: [{ x: 100, y: 100 }, { x: 300, y: 100 }, { x: 300, y: 300 }, { x: 100, y: 300 }], open: true },
+    { polygon: [{ x: 150, y: 150 }, { x: 200, y: 150 }, { x: 200, y: 200 }, { x: 150, y: 200 }], open: false },
+  ];
+  const { map } = boardFromScene(scene(), { ...extras, openings });
+  assert.deepEqual(map.levels.map((level) => level.id), ['below', 'shown']);
+  assert.equal(map.level, 'shown');
+  assert.deepEqual(Object.values(map.levelSurfaces ?? {}).map((one) => [(one as { open: boolean }).open, (one as { level: string }).level]), [[true, 'shown'], [false, 'shown']]);
+  // Atlas's own stack reads them: the hole is open, the floor laid over it closes its middle.
+  const { readOpenings } = await import('../src/board/levelOpenings');
+  const read = readOpenings(map.levels, map.level, map.levelSurfaces, { width: 600, height: 600 })!;
+  const at = (x: number, y: number): number => read.mask.data[Math.floor((y - read.mask.y) / (read.mask.height / read.mask.rows)) * read.mask.columns + Math.floor((x - read.mask.x) / (read.mask.width / read.mask.columns))]!;
+  assert.equal(at(120, 120), 255);
+  assert.equal(at(175, 175), 0);
+  const none = boardFromScene(scene(), extras).map;
+  assert.deepEqual([none.levels, none.level, none.levelSurfaces], [[], null, undefined]);
+  // A floor only (no opening) is no cut.
+  assert.deepEqual(boardFromScene(scene(), { ...extras, openings: [{ ...openings[1]!, open: false }] }).map.levels, []);
+});

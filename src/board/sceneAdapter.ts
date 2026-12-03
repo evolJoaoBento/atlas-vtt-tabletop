@@ -193,6 +193,19 @@ export interface SceneBoard {
 /** The resource that marks a token Connect says is downed (its bars say nothing of it). */
 const DOWNED_KEY = '__downed';
 
+/**
+ * The two levels the board needs to cut a floor where the level shown is open to the one below it (`levelOpenings.ts`), and the
+ * surfaces Connect sent for it; nothing where there are none. The level below has no picture and no layer: nothing is drawn through a hole.
+ */
+function openingsOf(extras: BoardExtras | null): Pick<BoardMap, 'levels' | 'level'> & { levelSurfaces?: Record<string, unknown> } {
+  if (!extras?.openings?.some((opening) => opening.open)) return { levels: [], level: null };
+  return {
+    levels: [{ id: 'below', name: null, background: null, bottom: 0 }, { id: 'shown', name: null, background: null, bottom: 10 }],
+    level: 'shown',
+    levelSurfaces: Object.fromEntries(extras.openings.map((opening, i) => [`opening-${i}`, { id: `opening-${i}`, kind: 'level-surface', level: 'shown', open: opening.open, polygon: opening.polygon.map((p) => ({ ...p })) }])),
+  };
+}
+
 export function boardFromScene(scene: PlayerSceneLike, given: BoardExtras | null): SceneBoard {
   // Another scene's board (a player just moved) is not this one's.
   const extras = given && given.sceneId === scene.sceneId ? given : null;
@@ -326,8 +339,9 @@ export function boardFromScene(scene: PlayerSceneLike, given: BoardExtras | null
       path: scene.sceneId,
       background: scene.map.asset,
       world: { width: scene.map.width, height: scene.map.height, ...(scene.map.matrix ? { matrix: scene.map.matrix } : {}) },
-      levels: [],
-      level: null,
+      // Openings in the floor of the level shown (Connect sends them, never what lies under): the board has the shown level and one below it,
+      // so its floor is cut where it is open and nothing is drawn below (the players' picture has no level under a hole).
+      ...openingsOf(extras),
       grid: gridOf(scene),
       tokenSettings: { showNameplates: true, showInstanceBadges: true, hiddenResources: [] },
       tokens, pins, icons, texts, initiative, inks, fog, darkness, walls, lights,

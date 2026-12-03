@@ -120,6 +120,9 @@ export interface BoardLighting { enabled: boolean; ambient: number; ambientColor
 /** One of Atlas's light zones: an area with its own ambient light (a copy of Connect's `BoardZoneRecord`). */
 export interface BoardZoneRecord { polygon: Array<{ x: number; y: number }>; ambient: number; ambientColor?: string }
 
+/** One of Atlas's level surfaces of the level shown: part of its floor open to the level below, or floor again (a copy of Connect's `BoardOpeningRecord`). */
+export interface BoardOpeningRecord { polygon: Array<{ x: number; y: number }>; open: boolean }
+
 /**
  * A scene stacked with the one shown (an elevation layer): its floor and the walls, doors, lights and props standing in it,
  * at its height and place. Never what is on it (tokens, pins, notes, fog). Materials are those of `BoardExtras.materials`.
@@ -281,6 +284,8 @@ export interface BoardExtras {
   ground?: BoardGround;
   /** The scene's light zones where players see any of them, in Atlas's order; absent for none (or from an older Connect). Sent with the first part only. */
   zones?: BoardZoneRecord[];
+  /** The openings in the floor of the level shown where players see any of them, in Atlas's order; absent for none (or from an older Connect). Sent with the first part only. */
+  openings?: BoardOpeningRecord[];
 }
 
 export interface BoardCamera {
