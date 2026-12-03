@@ -27,7 +27,23 @@ export type BoardSight =
     readonly cells: SightCells;
     /** What tokens see now, without the explored memory folded in (null: the picture shows no memory, or it could not be told apart). */
     readonly live: SightCells | null;
+    /**
+     * What players are shown of the levels below through the shown level's openings (Atlas's own below perception, read by the shared
+     * reader): the cells of each level's ground that show (a level not listed shows nothing), and the tokens perceived there. Empty
+     * where Atlas draws no level below.
+     */
+    readonly below: BelowSights;
   };
+
+/** What players are shown of the levels below the shown one. */
+export interface BelowSights {
+  /** By level id: where that level's ground is shown (1), through an opening, in sight and light and not under its fog. */
+  readonly levels: ReadonlyMap<string, SightCells>;
+  /** The tokens of those levels players perceive (a token the GM hid is never among them). */
+  readonly tokens: ReadonlySet<string>;
+}
+
+export const NO_BELOW: BelowSights = Object.freeze({ levels: new Map<string, SightCells>(), tokens: new Set<string>() });
 
 export const UNLIT: BoardSight = Object.freeze({ kind: 'unlit' });
 export const PENDING: BoardSight = Object.freeze({ kind: 'pending' });
@@ -48,5 +64,10 @@ export function boardSightOf(visibility: PlayerVisibility, live: PlayerVisibilit
   const seen = new Set(Object.entries(visibility.tokens).filter(([, perception]) => perception === 'seen').map(([id]) => id));
   // The memory the picture shows is told apart only where it shows some and the same picture without it is ready too.
   const seenNow = visibility.showsExplored && live?.status === 'ready' ? live.darkness : null;
-  return Object.freeze({ kind: 'ready', seen, cells, live: seenNow, seenAt: (x: number, y: number) => cellShown(cells, x, y) });
+  const below = visibility.below;
+  const belowSights: BelowSights = !below ? NO_BELOW : Object.freeze({
+    levels: new Map(Object.entries(below.levels).map(([id, level]) => [id, level as SightCells])),
+    tokens: new Set(Object.entries(below.tokens).filter(([, perception]) => perception === 'seen').map(([id]) => id)),
+  });
+  return Object.freeze({ kind: 'ready', seen, cells, live: seenNow, below: belowSights, seenAt: (x: number, y: number) => cellShown(cells, x, y) });
 }

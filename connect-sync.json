@@ -1,6 +1,6 @@
 {
   "connect": {
-    "commit": "b123354064574b55c1d98ab69bce3a7d8fd517fc"
+    "commit": "58df6bd240f90708330511c20950659d4aff787b"
   },
   "files": {
     "packages/atlas-shared/README.md": "4fde8a0601b6ef91d03051dbbda39e0faecf5ada86f9c7ccbad71308c6b70c5e",
@@ -96,12 +96,13 @@
     "packages/atlas-host/src/atlasFloor.ts": "405449d94ce817cec153c2e3b33e9d242bd096b518bfbf2940b2be5224aa911b",
     "packages/atlas-host/src/atlasHost.ts": "ea9e9e57b63f76411c7ff52297674a13115669c41ab05a96ec0a759a7f855488",
     "packages/atlas-host/src/hostLeaf.ts": "2aee06b918ec52d289f257b5d96f7df344c1f3d45b448dbd3350de447f19de8d",
-    "packages/atlas-host/src/index.ts": "365b0b8aea4e6644f8f36e830d4a2ef37ea960ab7ac965cd0e8830be21e400e3",
+    "packages/atlas-host/src/index.ts": "3fd846fd1ea53edf0b39cf0f7f3a1feaeab00449db19be1ed9ef31e1a5f350cb",
     "packages/atlas-host/src/lighting/darknessRaster.ts": "36a9bc33cc40129c64d0ff54ea751a58393adea323daf5bddfb7337ef4b875ad",
     "packages/atlas-host/src/lighting/exploredMemory.ts": "a5b99a00d2640ba34eb53bb9b931d362d4ef97aeface0cfc96c21f1760487e39",
+    "packages/atlas-host/src/lighting/levelStack.ts": "df918a4e860e0faa4ffb097fe8c7101d69b869c760e139189e6ba557c7bb5b8d",
     "packages/atlas-host/src/lighting/mapSize.ts": "1c447958e0e8e323d487ec0e2345598d8026d8864ff78237ca2a820199db4b66",
-    "packages/atlas-host/src/lighting/playerVisibility.ts": "3370d998a269c28c7f3384be2e82bcffb9f6606d05dc323886e691e2cb9918a2",
-    "packages/atlas-host/src/lighting/types.ts": "aae11da6bc036fc98bf45e47f37c332627a250a266fb120e09b28c9767411e66",
+    "packages/atlas-host/src/lighting/playerVisibility.ts": "cf1aaa9f66f9390cabeb37d2d9d82c9f31b1a4fccecbd7b5db8c87a48fa58b80",
+    "packages/atlas-host/src/lighting/types.ts": "de4cb95b1e3d7c0b0427f33f86afeae3684841ffe718ab1709bea7b4eb5c10f5",
     "packages/atlas-host/src/lighting/visionRules.ts": "b6f5ac99d924a6387ce50dfd150ad027ae802342f710399575c0d44e3daed490",
     "packages/atlas-host/src/pairing.ts": "fd2ea7bd297a48cf90b8b96926944ae33f6a766f7d80112ecd5c5cf201b04876",
     "packages/atlas-host/src/sheets/linkedCreature.ts": "78a8b9b7e9f2af29c1a5c8d59dc306e6a70efab35b7ac33b89b8b333cceb21bb",
@@ -110,6 +111,6 @@
     "packages/atlas-host/src/sheets/templateSheets.ts": "f097aaa600f5b946d89c80d4c51d0ee1d351f57a997826f1092bb181e2e00968",
     "packages/atlas-host/src/spellMeasure.ts": "38e26a2689d5712ac4232389499730a6faff6efb4fcc940cdd3490c3437bb687",
     "packages/atlas-host/src/wake.ts": "28986ec0911ac5e18b9cab496d71f8ad56f2f22c2a05edc2e4b70b8c77798cb2",
-    "src/connectWire.ts": "51fcbaf4587b2ba2b5a69d9257270adcbc6f62d933630d65b87308cf487a7f7c"
+    "src/connectWire.ts": "21c2db57e9359f09bbaaefc9459a5a55e8a1e0a0c532ee05f0405a1ebdd07721"
   }
 }

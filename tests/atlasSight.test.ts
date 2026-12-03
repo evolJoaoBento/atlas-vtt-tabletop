@@ -31,3 +31,16 @@ test('unlit and pending pass through (pending: players are shown nothing)', () =
   assert.deepEqual(boardSightOf({ status: 'unlit' }), { kind: 'unlit' });
   assert.deepEqual(boardSightOf({ status: 'pending' }), { kind: 'pending' });
 });
+
+test('the levels below: their cells by id, and only the tokens Atlas shows (not one it only senses); none where Atlas gives none', () => {
+  const below = { levels: { down: { cellSize: 10, cols: 2, rows: 1, shown: Uint8Array.from([1, 0]) } }, tokens: { x: 'seen' as const, y: 'sensed' as const } };
+  const sight = boardSightOf({ ...ready([1, 1], 2, {}), below });
+  if (sight.kind !== 'ready') throw new Error('not ready');
+  assert.deepEqual([...sight.below.levels.keys()], ['down']);
+  assert.deepEqual([...sight.below.levels.get('down')!.shown], [1, 0]);
+  assert.deepEqual([...sight.below.tokens], ['x']);
+  const none = boardSightOf(ready([1, 1], 2, {}));
+  if (none.kind !== 'ready') throw new Error('not ready');
+  assert.equal(none.below.levels.size, 0);
+  assert.equal(none.below.tokens.size, 0);
+});

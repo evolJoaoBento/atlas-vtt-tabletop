@@ -129,7 +129,7 @@ export class SightWatch {
       const shapes = this.live.read(this.view);
       if (shapes) this.sighted(shapes);
     }
-    const shown = this.api.playerVisibility(id);
+    const shown = this.api.playerVisibility(id, { withBelow: true });
     const players = boardSightOf(shown, shown.status === 'ready' && shown.showsExplored ? this.liveApi.playerVisibility(id) : null);
     const pov = this.pov === null ? null : boardSightOf(this.api.playerVisibility(id, { onlyToken: this.pov }));
     this.answer(players, pov);
