@@ -96,12 +96,22 @@ uniform sampler2D uZoneWall;
 uniform vec4 uZoneFrame;
 varying vec2 vZoneAt;
 `;
+/**
+ * What a see-through material (water, glass) keeps of its own: the ground seen through it was drawn into the transmission picture
+ * already lit by the zones (or remembered), so only the part that is not transmitted takes the chunk.
+ */
+const THROUGH_MIX = (now: string, lit: string): string => `#ifdef USE_TRANSMISSION
+      ${now} = mix(${lit}, ${now}, clamp(material.transmission, 0.0, 1.0));
+#else
+      ${now} = ${lit};
+#endif`;
 const fragmentSet = (wall: boolean): string => `
   { vec2 zoneUv = (vZoneAt - uZoneFrame.xy) * uZoneFrame.zw;
     if (zoneUv.x >= 0.0 && zoneUv.y >= 0.0 && zoneUv.x <= 1.0 && zoneUv.y <= 1.0) {
       vec3 zoneMul = texture2D(uZoneMul, zoneUv).rgb;
 ${wall ? '      zoneMul = min(zoneMul, texture2D(uZoneWall, zoneUv).rgb);\n' : ''}      vec3 zoneAdd = texture2D(uZoneAdd, zoneUv).rgb;
-      gl_FragColor.rgb = gl_FragColor.rgb * linearToOutputTexel(vec4(zoneMul, 1.0)).rgb + linearToOutputTexel(vec4(zoneAdd, 1.0)).rgb;
+      vec3 zoneLit = gl_FragColor.rgb * linearToOutputTexel(vec4(zoneMul, 1.0)).rgb + linearToOutputTexel(vec4(zoneAdd, 1.0)).rgb;
+${THROUGH_MIX('gl_FragColor.rgb', 'zoneLit')}
     } }`;
 
 const MEMORY_HEAD = `uniform sampler2D uMemTex;

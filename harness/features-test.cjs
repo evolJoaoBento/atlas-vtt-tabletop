@@ -14353,3 +14353,49 @@ feature('toolbar on hover', async ({ page, shot }) => {
   check('toolbar on hover: the setting off shows the toolbar and takes the hiding away', after?.shown === true && (await page.evaluate((row) => !document.querySelector(row).hasAttribute('data-chrome-auto-hide') && !document.querySelector(row).querySelector('[data-near]'), row)), JSON.stringify(after));
   await page.evaluate(() => { const { board, modes } = window.boardTest; modes.mode = 'play'; board.refreshToolbar(); });
 });
+
+// ── Wall look parity: zone light reaches what Atlas lights under its lighting (drawings, stamps, texts, liquids) ─────────
+feature('wall look zones unlit', async ({ page, shot }) => {
+  const { tool, square, setZones, luma, lit } = zoneHelpers(page);
+  await lit();
+  const flat = [{ id: 'k1', points: [{ x: 470, y: 520 }, { x: 650, y: 520 }], color: '#e0e0e0', width: 30, opacity: 1, closed: false, fill: null, holes: [], hidden: false, rank: 0, layer: 'map' }];
+  const words = [{ id: 'x1', x: 430, y: 480, text: 'MMM', fontSize: 40, fontFamily: 'Arial', color: '#c0c0c0', backgroundColor: '#c0c0c0', padding: 14, borderRadius: 0, opacity: 1, align: 'center', bold: false, italic: false, rotation: 0, scale: 1 }];
+  const stamps = [{ id: 's1', icon: 'door-closed', x: 540, y: 590, color: '#ffffff', size: 70, opacity: 1, rotation: 0, hidden: false, rank: 1 }];
+  await tool(([flat, words, stamps]) => { const { board } = window.boardTest; board.map.inks = flat; board.map.texts = words; board.map.icons = stamps; board.annotationsChanged(); }, [flat, words, stamps]);
+  await setZones([]);
+  await wait(1200);
+  const spots = { ground: [585, 445, 0], ink: [560, 520, 0], text: [430, 480, 0] };
+  const shown = async () => { const out = {}; for (const [k, p] of Object.entries(spots)) out[k] = await luma(p); return out; };
+  const base = await shown();
+  const none = await tool(() => window.boardTest.board.zoneInfo());
+  check('wall look zones unlit: with no zone nothing is held for drawings, stamps and texts', none.hooked === false && none.pictures === 0, JSON.stringify(none));
+  await setZones([square('z', 375, 235, 675, 535, 0.15)]);
+  await wait(1300);
+  const dark = await shown();
+  const ratio = (k) => dark[k] / base[k];
+  await shot('wall-look-unlit-zone');
+  check('wall look zones unlit: a drawing in a dark zone is darkened as the ground is', ratio('ink') < ratio('ground') * 1.25 && ratio('ink') < 0.75, JSON.stringify({ base, dark }));
+  check('wall look zones unlit: a text in a dark zone is darkened as the ground is', ratio('text') < ratio('ground') * 1.25 && ratio('text') < 0.75, JSON.stringify({ base, dark }));
+  const stampKey = await tool(() => { const { board } = window.boardTest; return board.icons.map((i) => i.object3d.material.customProgramCacheKey()); });
+  check('wall look zones unlit: a stamp is compiled with the zone chunk', stampKey.length === 1 && /zone/.test(stampKey[0]), JSON.stringify(stampKey));
+  // Water over the ground: the ground seen through it is lit once, not twice.
+  await tool(() => { const a = window.boardTest.board.toolbarActions(); a.setWaterTool('fill'); a.setWaterFill(100); });
+  const box = await tool(() => { const r = window.boardTest.board.canvas.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+  await setZones([]);
+  await wait(500);
+  await page.mouse.click(box.x, box.y);
+  await wait(900);
+  await tool(() => window.boardTest.board.toolbarActions().setWaterTool(null));
+  const wetBase = await luma(spots.ground);
+  await setZones([square('z', 375, 235, 675, 535, 0.15)]);
+  await wait(1300);
+  const wetDark = await luma(spots.ground);
+  await shot('wall-look-unlit-wet');
+  const wet = await tool(() => window.boardTest.board.liquids.size);
+  check('wall look zones unlit: the painted water is on the ground', wet >= 1, String(wet));
+  check('wall look zones unlit: wet ground in a dark zone is as dark as dry ground (the ground seen through the water is lit once)', Math.abs(wetDark / wetBase - ratio('ground')) < 0.12, JSON.stringify({ wetBase, wetDark, dry: ratio('ground') }));
+  await setZones([]);
+  await wait(900);
+  const gone = await tool(() => { const { board } = window.boardTest; return { ...board.zoneInfo(), stamp: board.icons.map((i) => i.object3d.material.customProgramCacheKey()) }; });
+  check('wall look zones unlit: the last zone gone, nothing is held and the stamp has no zone chunk', gone.zones === 0 && gone.pictures === 0 && gone.hooked === false && gone.stamp.every((k) => !/zone/.test(k)), JSON.stringify(gone));
+});
