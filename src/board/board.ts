@@ -44,7 +44,7 @@ import { isDefeated, resourceUpdate, withCurrent, type ResourceValue } from './r
 import { IconPiece, InkPiece, PIN_LIFT, PinPiece, PropPiece, TextPiece, TokenPiece, type PoseContext } from './pieces';
 import type { BoardPinTool, PinCell, PinPreview } from './pinPlacing';
 import { rayTargets, sourceOf } from './rayChunks';
-import type { BoardDrawSelection } from './drawSelection';
+import type { BoardDrawSelection, EdgeRef } from './drawSelection';
 import { facesUp, type BoardDrawTool, type DrawHit, type DrawToolBoard, type ScreenInk } from './drawTool';
 import type { BoardWallTool, WallToolBoard } from './wallTool';
 import { markColor, resampled, thinnedTo, type Project, type WallMarks } from './wallPick';
@@ -718,6 +718,8 @@ type Press =
   | {
     /** A drawing pressed with the Move tool: a click selects it (Shift: adds it or takes it out), a drag moves the selection. */
     kind: 'ink'; id: string; h: number; x: number; y: number; moved: boolean; toggle: boolean;
+    /** Pressed on the edge of the selected line: a release in place adds a point there. */
+    edge?: EdgeRef;
   }
   | {
     /** A handle of the selected drawings pressed (a corner, a side, the turn disc, a line's point): a drag reshapes them. */
@@ -4823,7 +4825,8 @@ export class Board {
       // A handle of the selected drawings (resize, stretch, turn), as Atlas's select tool has them: it takes the press first.
       if (this.inkSelection.length > 0 && this.selectsInk() && this.host.drawSelection) {
         const grip = this.host.drawSelection.gripUnder(x, y);
-        if (grip && this.host.drawSelection.beginGrip(grip, x, y)) { this.press = { kind: 'inkGrip', x, y, moved: false }; return; }
+        // A second press on a line's point removes it; any other press on a handle begins its drag.
+        if (grip && (this.host.drawSelection.removedByDoubleClick(grip, x, y) || this.host.drawSelection.beginGrip(grip, x, y))) { this.press = { kind: 'inkGrip', x, y, moved: false }; return; }
       }
       const id = this.tokenAt(x, y);
       const entry = id ? this.tokens.get(id) : null;
@@ -4859,7 +4862,10 @@ export class Board {
       // A drawing, as Atlas's Move tool selects one (the GM's; a pin over it keeps its own press).
       const ink = !id && event.button === 0 && this.selectsInk() && !this.pinAt(x, y) ? this.inkAt(x, y) : null;
       if (ink) {
-        this.press = { kind: 'ink', id: ink.id, h: ink.h, x, y, moved: false, toggle: event.shiftKey };
+        // On the edge of the one line that is selected and shows its points: a click in place adds a point there (Atlas).
+        const selection = this.host.drawSelection;
+        const edge = !event.shiftKey && selection?.selectMore !== true && selection?.ids.length === 1 && selection.ids[0] === ink.id ? selection.edgeUnder(x, y) : null;
+        this.press = { kind: 'ink', id: ink.id, h: ink.h, x, y, moved: false, toggle: event.shiftKey, ...(edge && { edge }) };
         return;
       }
     }
@@ -5670,6 +5676,7 @@ export class Board {
     }
     if (press?.kind === 'ink') {
       if (press.moved) this.host.drawSelection?.endDrag();
+      else if (press.edge) this.host.drawSelection?.addPoint(press.edge);
       else {
         // A plain click selects the drawing alone: the tokens let go (Shift keeps both).
         if (!press.toggle) { this.clearGroup(); this.select(null); }
@@ -8664,6 +8671,8 @@ export class Board {
     // A kept measurement under the pointer, or whose popover is open, goes before anything selected does (Atlas).
     if (this.deleteMeasureByKey()) return true;
     // The drawings selected go with the tokens selected, as Atlas's Delete takes both.
+    // Atlas: Delete on a line's point under the pointer removes the point, where the line has one to spare.
+    if (this.audience === 'gm' && this.host.drawSelection?.removeHotPoint() === true) return true;
     const drawings = this.audience === 'gm' && this.host.drawSelection?.remove() === true;
     if (this.audience !== 'gm' || !this.host.removeTokens) return drawings;
     const ids = this.selectedTokenIds();

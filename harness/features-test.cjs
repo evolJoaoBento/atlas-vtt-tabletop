@@ -11064,6 +11064,111 @@ feature('draw selection edit', async ({ page, shot }) => {
   await page.mouse.move(empty.x, empty.y, { steps: 4 });
   await tool(() => { const { drawSelection, pinStore } = window.boardTest; drawSelection.clear(); pinStore.setState({ objects: { ...pinStore.getState().objects, drawings: {} } }); });
   await wait(200);
+  // ── Part 2: a line's edge adds a point, a double click on a point removes it ──
+  const putLine = (id, points, extra = {}) => tool(([id, points, extra]) => { const { board, pinStore } = window.boardTest; const state = pinStore.getState(); pinStore.setState({ objects: { ...state.objects, drawings: { ...state.objects.drawings, [id]: { id, type: 'line', color: '#ff0000', width: 6, opacity: 1, points, ...extra } } } }); board.annotationsChanged(); }, [id, points, extra]);
+  const record = (id) => tool((id) => window.boardTest.pinStore.getState().objects.drawings[id], id);
+  await putLine('ln', [{ x: 400, y: 700 }, { x: 500, y: 700 }, { x: 500, y: 780 }]);
+  await wait(300);
+  await click(await at(450, 700));
+  const edgeNames = await tool(() => [...document.querySelectorAll('.atlas-tabletop-ink-handles [data-handle]')].map((el) => el.getAttribute('data-handle')));
+  check('draw selection edit: a selected Line shows a dot on each of its points', ['point 0', 'point 1', 'point 2'].every((n) => edgeNames.includes(n)), JSON.stringify(edgeNames));
+  await click(await at(450, 700));
+  const added = await record('ln');
+  check('draw selection edit: a click on the edge of the selected line adds a point there (the drawing stays selected)', added.points.length === 4 && Math.abs(added.points[1].x - 450) < 4 && Math.abs(added.points[1].y - 700) < 4 && (await tool(() => window.boardTest.drawSelection.ids.length)) === 1, JSON.stringify(added.points));
+  await undoKeys();
+  check('draw selection edit: adding a point is one undo step', (await record('ln')).points.length === 3, JSON.stringify((await record('ln')).points));
+  // A drag from the edge still moves the line, with no point added.
+  const e0 = await at(450, 700);
+  await drag([e0, { x: e0.x + 10, y: e0.y + 30 }, { x: e0.x + 20, y: e0.y + 60 }]);
+  const dragged = await record('ln');
+  check('draw selection edit: a drag from the line\'s edge moves the line and adds no point', dragged.points.length === 3 && dragged.points[0].x > 400 + 5, JSON.stringify(dragged.points));
+  await undoKeys();
+  // Shift on the edge picks the drawing out, never adds a point.
+  await page.keyboard.down('Shift');
+  await click(await at(450, 700), {});
+  await page.keyboard.up('Shift');
+  check('draw selection edit: Shift on the edge adds no point', (await record('ln')).points.length === 3, JSON.stringify((await record('ln')).points));
+  await click(await at(450, 700));
+  // Double click on a point removes it (the line has one to spare).
+  await click(await at(450, 700));
+  const p1 = await handleAt('point 1');
+  await page.mouse.dblclick(p1.x, p1.y);
+  await wait(300);
+  const removed = await record('ln');
+  check('draw selection edit: a double click on a line\'s point removes it, in one undo step', removed.points.length === 3 && removed.points[1].x === 500, JSON.stringify(removed.points));
+  await undoKeys();
+  const restored = await record('ln');
+  check('draw selection edit: undo puts the removed point back', restored.points.length === 4, String(restored.points.length));
+  // A line of two points keeps both: a double click on one removes nothing.
+  await tool(() => { const { pinStore } = window.boardTest; const state = pinStore.getState(); const drawings = { ...state.objects.drawings, ln: { ...state.objects.drawings.ln, points: [{ x: 400, y: 700 }, { x: 500, y: 700 }] } }; pinStore.setState({ objects: { ...state.objects, drawings } }); window.boardTest.board.annotationsChanged(); });
+  await wait(300);
+  const q0 = await handleAt('point 0');
+  await page.mouse.dblclick(q0.x, q0.y);
+  await wait(300);
+  check('draw selection edit: a line of two points keeps both when a point is double-clicked', (await record('ln')).points.length === 2, JSON.stringify((await record('ln')).points));
+  // Delete on a point under the pointer removes the point (the line has one to spare); with two points it deletes the selection.
+  await click(await at(450, 700));
+  await tool(() => { const { pinStore } = window.boardTest; const state = pinStore.getState(); const drawings = { ...state.objects.drawings, ln: { ...state.objects.drawings.ln, points: [{ x: 400, y: 700 }, { x: 450, y: 700 }, { x: 500, y: 700 }] } }; pinStore.setState({ objects: { ...state.objects, drawings } }); window.boardTest.board.annotationsChanged(); });
+  await wait(300);
+  const mid = await handleAt('point 1');
+  await page.mouse.move(mid.x - 20, mid.y + 20, { steps: 2 });
+  await page.mouse.move(mid.x, mid.y, { steps: 2 });
+  await wait(250);
+  const deleted = await tool(() => ({ went: window.boardTest.board.deleteSelection(), points: window.boardTest.pinStore.getState().objects.drawings.ln?.points.length ?? null }));
+  check('draw selection edit: Delete on a line\'s point under the pointer removes that point, not the line', deleted.went === true && deleted.points === 2, JSON.stringify(deleted));
+  await tool(() => { const { drawSelection, pinStore } = window.boardTest; drawSelection.clear(); pinStore.setState({ objects: { ...pinStore.getState().objects, drawings: {} } }); });
+  // On a raised top: the new point stays at the top's height.
+  await tool(() => { const { board, shapes } = window.boardTest; shapes.splice(0, shapes.length, { id: 'block', outline: [{ x: 140, y: 380, h: 2 }, { x: 420, y: 380, h: 2 }, { x: 420, y: 560, h: 2 }, { x: 140, y: 560, h: 2 }], inner: [], sides: true }); board.drawShapes(); board.wake(true); });
+  await wait(400);
+  const lift = await tool(() => window.boardTest.board.map.grid.size * 2);
+  await putLine('top', [{ x: 200, y: 470 }, { x: 340, y: 470 }, { x: 340, y: 520 }], { tabletop: { top: true, heights: [lift, lift, lift] } });
+  await wait(300);
+  await click(await at(270, 470, lift));
+  await click(await at(270, 470, lift));
+  const topLine = await record('top');
+  check('draw selection edit: a point added to a line on a raised top keeps the top\'s height', topLine.points.length === 4 && topLine.tabletop.heights.length === 4 && topLine.tabletop.heights.every((h) => Math.abs(h - lift) < 0.5), JSON.stringify([topLine.points, topLine.tabletop]));
+  await tool(() => { const { drawSelection, pinStore, shapes, board } = window.boardTest; drawSelection.clear(); shapes.splice(0, shapes.length); board.drawShapes(); pinStore.setState({ objects: { ...pinStore.getState().objects, drawings: {} } }); });
+  // On a wall: points added and removed keep the wall's heights and each point's place along it.
+  const wallSpot = await tool(() => {
+    const { board, project } = window.boardTest;
+    const height = board.map.grid.size * 2;
+    for (const [x, y] of [[630, 840], [560, 840], [490, 840], [665, 900], [455, 900]]) for (const side of [-8, 8]) for (const h of [height * 0.3, height * 0.5]) {
+      const v = y === 840 ? [x, y + side] : [x + side, y];
+      const p = project(v[0], v[1], h);
+      const hit = board.drawHit(p.x, p.y);
+      if (hit && !hit.floor && !hit.door) return { p, hit };
+    }
+    return null;
+  });
+  check('draw selection edit: a wall is found to draw a line on', !!wallSpot, JSON.stringify(wallSpot));
+  if (wallSpot) {
+    await tool(() => window.boardTest.board.setDrawTool(true));
+    await drag([wallSpot.p, { x: wallSpot.p.x + 20, y: wallSpot.p.y }, { x: wallSpot.p.x + 40, y: wallSpot.p.y }]);
+    await tool(() => window.boardTest.board.setDrawTool(false));
+    // The pen stroke made a Line of its two ends (the points, their heights and their places along the wall kept).
+    await tool(() => { const { pinStore, board } = window.boardTest; const state = pinStore.getState(); const [id, d] = Object.entries(state.objects.drawings)[0]; const last = d.points.length - 1; const pick = (list) => (list ? [list[0], list[last]] : list); const drawings = { [id]: { ...d, type: 'line', points: pick(d.points), tabletop: { ...d.tabletop, heights: pick(d.tabletop.heights), ...(d.tabletop.along && { along: pick(d.tabletop.along) }) } } }; pinStore.setState({ objects: { ...state.objects, drawings } }); board.annotationsChanged(); });
+    await wait(300);
+    const [wallLine] = await drawings();
+    check('draw selection edit: a Line drawn on a wall has two points and the wall\'s extra', !!wallLine && wallLine.points.length === 2 && !!wallLine.tabletop && wallLine.tabletop.heights.length === 2, JSON.stringify(wallLine));
+    if (wallLine) {
+      const mid2 = { x: wallSpot.p.x + 20, y: wallSpot.p.y };
+      await click(mid2);
+      await click(mid2);
+      const wide = (await drawings()).find((d) => d.id === wallLine.id);
+      const n = wallLine.tabletop.normal;
+      const offPlane = (d) => Math.max(...d.points.map((q) => Math.abs((q.x - wallLine.points[0].x) * n.x + (q.y - wallLine.points[0].y) * n.y)));
+      check('draw selection edit: a point added to a line on a wall stays on the wall, with its own height and place along it', wide.points.length === 3 && wide.tabletop.heights.length === 3 && (wide.tabletop.along?.length ?? 0) === 3 && offPlane(wide) < 1 && Math.abs(wide.tabletop.heights[1] - (wide.tabletop.heights[0] + wide.tabletop.heights[2]) / 2) < 6, JSON.stringify([wide.points, wide.tabletop]));
+      const p1w = await handleAt('point 1');
+      if (p1w) {
+        await page.mouse.dblclick(p1w.x, p1w.y);
+        await wait(300);
+        const back = (await drawings()).find((d) => d.id === wallLine.id);
+        check('draw selection edit: a double click removes a point of a wall line, its heights and places along following', back.points.length === 2 && back.tabletop.heights.length === 2 && (back.tabletop.along?.length ?? 0) === 2, JSON.stringify([back.points, back.tabletop]));
+      } else check('draw selection edit: the added point of a wall line shows a dot', false);
+    }
+  }
+  await tool(() => { const { drawSelection, pinStore } = window.boardTest; drawSelection.clear(); pinStore.setState({ objects: { ...pinStore.getState().objects, drawings: {} } }); });
+  await wait(200);
 });
 
 // ── Atlas's Wall tool (W, Shift+W here), Walls mode: chains and strokes on the floor, wall ends, Atlas's wall menu ───────────

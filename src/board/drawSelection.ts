@@ -18,10 +18,13 @@ import { levelObjects } from '../atlasPort/app/levels/levelObjects';
 import { hasLevels } from '../atlasPort/app/levels/sceneLevels';
 import { runHistoryTransaction } from '../atlasPort/app/stores/history';
 import { marqueeSelection, picksMore, selectMoreAfter } from '../atlasPort/app/annotations/selectMore';
-import { handlesOf, mapHandles, type HandleRef } from '../atlasPort/app/annotations/annotationHandles';
+import { handleAt, handlesOf, mapHandles, type HandleRef } from '../atlasPort/app/annotations/annotationHandles';
 import { readDrawing } from '../atlasPort/app/annotations/annotationList';
+import { withPointAdded, withPointRemoved } from '../atlasPort/app/annotations/linePoints';
+import { DoubleClick } from '../atlasPort/app/pixi/annotations/DoubleClick';
 import type { MenuEntry } from './atlasMenu';
 import { menuOf } from './atlasMenuRows';
+import type { AnnotationPlace } from '../atlasPort/app/annotations/annotationTypes';
 import { alongOf, frameOfExtra, readDrawExtra, toFrame, type Point, type Point3, type WallFrame } from './drawSurface';
 import {
   fromPlane, gripAt, hoverOf, liftWithin, lowestOf, planarOf, reshapedRecords, reshapeBy, reshapingOf, surfaceOf, toPlane,
@@ -34,6 +37,8 @@ type Annotation = Record<string, any> & { id: string };
 type Listener = (state: AtlasDrawState, previous: AtlasDrawState) => void;
 /** A handle that stands on the frame or a line's points: what a drag of it reshapes. */
 export type GripRef = Exclude<HandleRef, { kind: 'body' | 'edge' }>;
+/** A piece of the one selected line: where a click adds a point. */
+export type EdgeRef = Extract<HandleRef, { kind: 'edge' }>;
 
 /** What the selection asks of the board. */
 export interface DrawSelectionBoard {
@@ -471,6 +476,60 @@ export class BoardDrawSelection {
     if (this.hot === null || this.grip) return;
     this.hot = null;
     this.showHandles();
+  }
+
+  /** Counts the presses on a line's points: a second one in a row removes the point (Atlas's double click). */
+  private readonly doubleClicks = new DoubleClick();
+
+  /** The piece of the selected line under the pointer, where a click adds a point; null where the selection is not one line or the pointer is not on its edge. */
+  edgeUnder(clientX: number, clientY: number): EdgeRef | null {
+    const reshaping = this.reshaping();
+    const board = this.deps.board();
+    if (!reshaping?.handles.line || !board) return null;
+    const at = this.planePoint(reshaping.surface, clientX, clientY);
+    if (!at) return null;
+    const ref = handleAt(reshaping.handles, at, board.zoomAt(fromPlane(reshaping.surface, reshaping.handles.frame.centre)));
+    return ref?.kind === 'edge' ? ref : null;
+  }
+
+  /** The line a click on its edge adds a point to: one undo step. */
+  addPoint(edge: EdgeRef): boolean {
+    const line = this.reshaping()?.handles.line;
+    const place = line ? withPointAdded(line, edge.after, edge.at) : null;
+    return line && place ? this.writeLine(line.id, place) : false;
+  }
+
+  /** Removes point `index` of the selected line where it has one to spare: one undo step. */
+  removePoint(index: number): boolean {
+    const line = this.reshaping()?.handles.line;
+    const place = line ? withPointRemoved(line, index) : null;
+    if (!line || !place) return false;
+    this.hot = null;
+    return this.writeLine(line.id, place);
+  }
+
+  /** Delete on a line's point under the pointer removes the point, as in Atlas; whether one went (else the key deletes the selection). */
+  removeHotPoint(): boolean {
+    return this.hot?.kind === 'point' && this.removePoint(this.hot.index);
+  }
+
+  /** Writes `place` (in the plane) on line `id`: heights and the places along a wall follow its points. */
+  private writeLine(id: string, place: AnnotationPlace): boolean {
+    const reshaping = this.reshaping();
+    const store = this.deps.store();
+    if (!reshaping || !store) return false;
+    const records = reshapedRecords(reshaping, { place, id });
+    if (!records) return false;
+    runHistoryTransaction(store as never, () => this.writePlaced(records));
+    return true;
+  }
+
+  /**
+   * A press on the grip `ref`: false where it begins a drag as `beginGrip`; true where it was the second press on a line's point,
+   * which removes the point there (the drag then is none).
+   */
+  removedByDoubleClick(ref: GripRef, clientX: number, clientY: number): boolean {
+    return ref.kind === 'point' && this.doubleClicks.pressed(`point:${ref.index}`, { x: clientX, y: clientY }) && this.removePoint(ref.index);
   }
 
   /** A press on handle `ref` begins a drag of it, in one undo step when let go. */

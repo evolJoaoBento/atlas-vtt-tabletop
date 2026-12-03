@@ -324,6 +324,8 @@ export const NEWER_ENTRIES = [
   'annotations/annotationFrame.ts',
   'annotations/annotationTransform.ts',
   'annotations/linePoints.ts',
+  // A second press on a line's point removes it (Atlas's own counter of double clicks).
+  'pixi/annotations/DoubleClick.ts',
   // Atlas's own drawing actions (the store's annotations slice), which the harness's stand-in store runs.
   'stores/annotationsSlice.ts',
   // Atlas 0.21's Wall tool (W) on the 3D board, Walls mode: the tool's chain and stroke, the session that makes a chain one undo
