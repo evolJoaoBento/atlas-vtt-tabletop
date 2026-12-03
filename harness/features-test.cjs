@@ -12315,6 +12315,91 @@ feature('wall tool lights other tools', async ({ page }) => {
   await tool(() => window.boardTest.pinStore.setState({ lighting: { enabled: true, ambient: 0.9 } }));
 });
 
+feature('wall tool touch', async ({ page, shot }) => {
+  const tool = (call, arg) => page.evaluate(call, arg);
+  const at = (x, y, h = 0) => tool(([x, y, h]) => window.boardTest.project(x, y, h), [x, y, h]);
+  const walls = () => tool(() => Object.values(window.boardTest.pinStore.getState().objects.walls).length);
+  const underWay = () => tool(() => window.boardTest.wallTool.underWay);
+  const send = (type, id, p) => tool(([type, id, p]) => {
+    const canvas = window.boardTest.board.canvas;
+    canvas.setPointerCapture = () => {};
+    canvas.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: 'touch', isPrimary: id === 61, clientX: p.x, clientY: p.y, button: 0, buttons: type === 'pointerup' ? 0 : 1, bubbles: true }));
+  }, [type, id, p]);
+  const tap = async (p, id = 61) => { await send('pointerdown', id, p); await wait(60); await send('pointerup', id, p); await wait(200); };
+  const strip = () => tool(() => [...document.querySelectorAll('.atlas-placement-strip button')].map((b) => [b.textContent.trim(), b.disabled]));
+  // The strip shows under a coarse pointer alone: the device says its pointer is coarse.
+  await tool(() => {
+    Object.defineProperty(window.boardTest.deviceProfile(), 'pointer', { get: () => 'coarse', configurable: true });
+    const { board, modes, pinStore } = window.boardTest; modes.on = true; modes.mode = 'edit'; board.setWallTool(false);
+    pinStore.setState({ objects: { ...pinStore.getState().objects, walls: {}, lights: {}, lightZones: {} } });
+    for (const list of Object.values(window.boardTest.wallRecord)) list.length = 0;
+    board.map.walls = []; board.map.lights = []; board.wallsChanged(); board.lightsChanged(); board.refreshToolbar();
+    board.camera.goal.yaw = 0; board.camera.goal.pitch = 0.9; board.camera.goal.target.x = 560; board.camera.goal.target.z = 640; board.camera.goal.distance = 1500; board.camera.snap(); board.wake(true);
+    pinStore.getState().setLightingTool({ mode: 'draw', drawMode: 'point-to-point' });
+    board.setWallTool(true);
+    window.boardTest.wallTool.setMode('draw');
+  });
+  await wait(600);
+  const a = await at(360, 560), b = await at(560, 560), c = await at(560, 760), far = await at(700, 640);
+  // A finger's press places nothing at once: it is held back.
+  await send('pointerdown', 61, a);
+  await wait(100);
+  check('wall tool touch: a finger\'s press places no corner while it is down (held back until it lifts)', !(await underWay()) && (await walls()) === 0);
+  await send('pointerup', 61, a);
+  await wait(250);
+  check('wall tool touch: the tap places the chain\'s first corner', await underWay() && (await walls()) === 0);
+  const buttons = await strip();
+  check('wall tool touch: the strip above the toolbar offers Undo point (disabled with one corner) and Done while the chain waits', buttons.length === 2 && buttons[0][1] === true && buttons[1][1] === false, JSON.stringify(buttons));
+  await shot('wall-touch-strip');
+  // A tap places the next corner and the chain goes on without Shift.
+  await tap(b);
+  await tap(c);
+  check('wall tool touch: each tap places a corner and writes its wall; the chain goes on without Shift', (await walls()) === 2 && await underWay());
+  // A finger that moves pans: no corner is placed.
+  const before = await tool(() => window.boardTest.board.camera.goal.yaw);
+  await send('pointerdown', 61, far);
+  await send('pointermove', 61, { x: far.x - 20, y: far.y });
+  await send('pointermove', 61, { x: far.x - 60, y: far.y });
+  await send('pointerup', 61, { x: far.x - 60, y: far.y });
+  await wait(250);
+  check('wall tool touch: with a chain under way a finger that moves works the camera (as a drag of the board does) and places no corner', (await walls()) === 2 && await tool((was) => window.boardTest.board.camera.goal.yaw !== was, before));
+  // Undo point takes the last corner back.
+  await page.locator('.atlas-placement-strip button').first().click();
+  await wait(250);
+  check('wall tool touch: Undo point takes the last corner and its wall back', (await walls()) === 1 && await underWay());
+  // A tap on the last corner ends the chain.
+  const last = await tool(() => { const w = Object.values(window.boardTest.pinStore.getState().objects.walls); return w.at(-1).p2; });
+  await tap(await at(last.x, last.y));
+  check('wall tool touch: a tap on the last corner ends the chain, keeping its wall', (await walls()) === 1 && !(await underWay()));
+  await page.waitForFunction(() => document.querySelectorAll('.atlas-placement-strip').length === 0, null, { timeout: 5000 }).catch(() => undefined);
+  check('wall tool touch: the strip goes with the chain', (await strip()).length === 0);
+  // Done ends it too.
+  await tap(await at(400, 700));
+  await tap(await at(520, 700));
+  await page.locator('.atlas-placement-strip button').nth(1).click();
+  await wait(250);
+  check('wall tool touch: Done ends the chain where it is', (await walls()) === 2 && !(await underWay()));
+  // Two fingers place nothing.
+  await send('pointerdown', 61, b);
+  await send('pointerdown', 62, c);
+  await wait(100);
+  await send('pointerup', 61, b);
+  await send('pointerup', 62, c);
+  await wait(250);
+  check('wall tool touch: a second finger finds no corner placed (a pinch)', !(await underWay()) && (await walls()) === 2);
+  // The chain a finger placed ends, keeping its walls and as one undo step, when the tool is put down.
+  await tap(await at(300, 880));
+  await tap(await at(400, 880));
+  await tap(await at(500, 880));
+  const mid = await walls();
+  await tool(() => window.boardTest.board.setWallTool(false));
+  await wait(300);
+  check('wall tool touch: putting the tool down keeps the walls of a finger\'s chain', mid === 4 && (await walls()) === 4);
+  await page.keyboard.press('Control+z');
+  await wait(300);
+  check('wall tool touch: and the whole chain is one undo step', (await walls()) === 2, String(await walls()));
+});
+
 feature('wall tool lights cost', async ({ page }) => {
   const tool = (call, arg) => page.evaluate(call, arg);
   await tool(() => {

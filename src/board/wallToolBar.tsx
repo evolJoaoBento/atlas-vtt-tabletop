@@ -37,6 +37,7 @@ import { PopoverAnchorContext } from '../atlasPort/shims/lightPopoverPosition';
 import { ChoiceButtons, GroupBreak, ToolOptionsBars } from '../atlasPort/app/packages/components/toolbar/ToolOptionsBar';
 import { ToolSwitchButton } from '../atlasPort/app/packages/components/toolbar/ToolSwitchButton';
 import { RoomMoreMenu } from '../atlasPort/app/packages/components/toolbar/RoomMoreMenu';
+import { OpenShapeStrip } from '../atlasPort/app/react/components/OpenShapeStrip';
 import type { BoardWallTool } from './wallTool';
 
 /** The tool's view of Atlas's store (`wallTool.ts`), which has what Atlas's bars read of the map's store. */
@@ -161,7 +162,8 @@ function WallBars(): React.ReactElement {
 function Bars(): React.ReactElement {
   // Shown while the tool is in hand: the view says so as Atlas's store says it of its own (`activeTool`).
   const shown = useAtlasStore((state) => state.activeTool === 'wall' && !state.isPlayerView && !state.isToolbarEditing && !state.isMapLoading);
-  return <ToolOptionsBars shown={shown}><WallBars /></ToolOptionsBars>;
+  // The strip a finger ends a chain under way with: Undo point and Done, where a keyboard has Backspace and Enter (Atlas's `OpenShapeStrip`).
+  return <><OpenShapeStrip /><ToolOptionsBars shown={shown}><WallBars /></ToolOptionsBars></>;
 }
 
 /** The popovers of a light and of a light zone, over the board: a fixed layer at the window's origin, so each popover's place is in client pixels. */

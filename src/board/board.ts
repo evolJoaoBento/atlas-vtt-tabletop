@@ -586,6 +586,8 @@ const FOV = 35;
 const NEAR_SHARE = 0.03;
 /** A press that moves less than this is a click (TacticalEngine). */
 const DRAG_PX = 6;
+/** How far a finger may wander and still rest (Atlas's `FINGER_SLOP_PX`). */
+const FINGER_SLOP_PX = 8;
 const ORBIT_X = 0.006;
 const ORBIT_Y = 0.004;
 const PAN_PER_PX = 0.0016;
@@ -708,6 +710,8 @@ type Press =
     wallMenu?: true;
     /** The pin tool is on and the press fell on the ground: a click places a pin there (a drag still turns the camera). */
     placePin?: true;
+    /** A finger's press with a wall chain under way: a tap places the next corner, a drag pans (Atlas's 'taps' placing). */
+    wallTap?: { shift: boolean; ctrl: boolean; alt: boolean };
     /** The spot of the board a pan holds under the pointer. */
     grab: { x: number; y: number } | null;
   }
@@ -754,6 +758,8 @@ type Press =
   | { kind: 'draw' }
   /** The Wall tool's press under way (`wallTool.ts` keeps it). */
   | { kind: 'wall' }
+  /** A finger's press the Wall tool holds back until the finger lifts (a tap places) or leaves its place (the press then begins there). */
+  | { kind: 'wallHold'; x: number; y: number; keys: { shift: boolean; ctrl: boolean; alt: boolean } }
   /** A press on a pin of the GM's board: a drag moves it over the ground (Atlas: with any tool), a click opens its note. */
   | { kind: 'pin'; id: string; x: number; y: number; moved: boolean; grab: { dx: number; dy: number }; from: { x: number; y: number } }
   /** A press on a kept measurement's handle: a click opens its popover, a drag moves, resizes or turns it. */
@@ -4679,6 +4685,17 @@ export class Board {
       this.press = { kind: 'draw' };
       return;
     }
+    // A finger and the Wall tool (Atlas's `TapPlacing`): a tap places where a chain waits for its next corner and a finger that moves pans; elsewhere the press
+    // is held back until the finger lifts or leaves its place, so a second finger never finds a corner placed.
+    if (event.button === 0 && event.pointerType === 'touch' && this.wallToolOn && this.editing && !this.sessionView) {
+      const taps = this.host.wallTool?.tapPlacing() ?? null;
+      const keys = { shift: event.shiftKey, ctrl: event.ctrlKey || event.metaKey, alt: event.altKey };
+      if (taps === 'press') { this.press = { kind: 'wallHold', x, y, keys }; return; }
+      if (taps === 'taps') {
+        this.press = { kind: 'camera', button: 0, x, y, lastX: x, lastY: y, moved: false, token: null, prop: null, pin: null, door: null, light: null, grab: this.boardPoint(x, y), wallTap: keys };
+        return;
+      }
+    }
     // Atlas's Wall tool (Edit mode): a press places a wall's corner on the floor, takes a wall or its end, or splits a wall.
     if (event.button === 0 && this.wallToolOn && this.editing && !this.sessionView && this.host.wallTool?.down(x, y, { shift: event.shiftKey, ctrl: event.ctrlKey || event.metaKey, alt: event.altKey })) {
       this.press = { kind: 'wall' };
@@ -5405,7 +5422,16 @@ export class Board {
       if (this.eyeDrag) { this.eye.drag(event.clientX - this.eyeDrag.x, event.clientY - this.eyeDrag.y); this.eyeDrag = { x: event.clientX, y: event.clientY }; }
       return;
     }
-    const press = this.press;
+    let press = this.press;
+    // The finger the Wall tool holds back left its place: the press begins there, as if it had been taken at once.
+    if (press?.kind === 'wallHold') {
+      if (Math.hypot(event.clientX - press.x, event.clientY - press.y) < FINGER_SLOP_PX) return;
+      const held = press;
+      this.press = null;
+      if (this.host.wallTool?.down(held.x, held.y, held.keys)) this.press = { kind: 'wall' };
+      else this.press = { kind: 'camera', button: 0, x: held.x, y: held.y, lastX: held.x, lastY: held.y, moved: false, token: null, prop: null, pin: null, door: null, light: null, grab: this.boardPoint(held.x, held.y) };
+      press = this.press;
+    }
     if (this.shapeEditor?.move(event.clientX, event.clientY, event.shiftKey)) return;
     if (this.waterTool) { this.brushAt = this.boardPoint(event.clientX, event.clientY); this.showBrush(); }
     if (this.fogTool?.on) this.fogTool.move(event.clientX, event.clientY, { shift: event.shiftKey, ctrl: event.ctrlKey || event.metaKey }, event.altKey);
@@ -5613,6 +5639,11 @@ export class Board {
     this.press = null;
     if (press?.kind === 'fog') { this.fogTool?.up(event.clientX, event.clientY, { shift: event.shiftKey, ctrl: event.ctrlKey || event.metaKey }, event.altKey); return; }
     if (press?.kind === 'wall') { this.host.wallTool?.up(); return; }
+    if (press?.kind === 'wallHold') {
+      // A tap of the finger: the press and its release, at the place it was held.
+      if (this.wallToolOn && this.editing && !this.sessionView && this.host.wallTool?.down(press.x, press.y, press.keys)) this.host.wallTool.up();
+      return;
+    }
     if (press?.kind === 'draw') { this.host.drawTool?.up(event.clientX, event.clientY, { x: event.clientX, y: event.clientY }, { shift: event.shiftKey, alt: event.altKey }); return; }
     if (press?.kind === 'pin') { this.dropPin(press, event.clientX, event.clientY); return; }
     if (press?.kind === 'inkGrip') { if (press.moved) this.host.drawSelection?.endGrip(); else this.host.drawSelection?.cancelGrip(); return; }
@@ -5853,6 +5884,11 @@ export class Board {
       return;
     }
     if (press.moved) return;
+    // A finger's tap with a chain under way places its next corner.
+    if (press.button === 0 && press.wallTap) {
+      if (this.wallToolOn && this.editing && !this.sessionView && this.host.wallTool?.down(press.x, press.y, press.wallTap)) this.host.wallTool.up();
+      return;
+    }
     // The fog tool owns a right-click on fog (and on the ground of fog revealed from it), as in Atlas, where only a door's badge and a pin lie
     // above it; a token stays the token's (the board keeps tokens live under the tool), and a prop, a light or a plain wall give way to the fog.
     if (press.button === 2 && press.wallMenu && this.wallToolOn) { this.host.wallTool?.menu(event.clientX, event.clientY); return; }

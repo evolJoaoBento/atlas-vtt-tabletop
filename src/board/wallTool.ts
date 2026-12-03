@@ -25,7 +25,11 @@ import { DoorPlacement } from '../atlasPort/app/pixi/vision/DoorPlacement';
 import { showWallMenu, wallMenuAt } from '../atlasPort/app/pixi/lighting/lightingMenus';
 import { splitWall } from '../atlasPort/app/pixi/lighting/wallEdits';
 import { chainEndingAt, wallEndNear, wallEndReach } from '../atlasPort/app/pixi/lighting/wallEnds';
-import { DEFAULT_LIGHTING_TOOL } from '../atlasPort/app/lighting/lightingTool';
+import { DEFAULT_LIGHTING_TOOL, lightingTapPlacing } from '../atlasPort/app/lighting/lightingTool';
+import { openShapeOf, type OpenShape, type OpenShapeControls } from '../atlasPort/app/pixi/utils/openShape';
+import { fingerReaches } from '../atlasPort/app/pixi/utils/pointerReach';
+import { watchInput } from '../atlasPort/app/packages/components/primitives/lastInput';
+import type { TapPlacing } from '../atlasPort/app/types/tapPlacing';
 import { placesFreely } from '../atlasPort/app/types/toolSwitches';
 import { levelObjects } from '../atlasPort/app/levels/levelObjects';
 import { hasLevels, resolveLevel, viewedLevelId, type LevelView } from '../atlasPort/app/levels/sceneLevels';
@@ -200,6 +204,19 @@ export class BoardWallTool {
   private outsideFor: string | null = null;
   private outsideShown = false;
   private stopWatchingOutside: (() => void) | null = null;
+  /** Atlas's note of what points, finger or mouse (`watchInput`), kept while the tool is in hand: its reaches grow under a finger. */
+  private stopInput: (() => void) | null = null;
+  /**
+   * The chain under way goes on because a finger placed its corners, with no Shift held: a finger has no Escape to drop it by
+   * either, so what ends it without a word (another mode, another tool) keeps its walls (Atlas's `WallEditor.fingerChain`).
+   */
+  private fingerChain = false;
+  /** The shape under way as the strip above the toolbar knows it: Done and Undo point for a finger (Atlas's `OpenShape`). */
+  private readonly open: OpenShape;
+  private readonly openControls: OpenShapeControls = {
+    finish: () => { this.tool.finishChain(); this.pushMarks(); },
+    back: () => { this.tool.removeLastVertex(); this.pushMarks(); },
+  };
   private readonly rooms: BoardRooms;
   private readonly memory: BoardMemoryBrush;
   private readonly events = new EventEmitter();
@@ -326,6 +343,7 @@ export class BoardWallTool {
     this.rooms = new BoardRooms({ state: () => this.view.getState(), zoom: () => this.stand.zoom, changed: () => this.pushMarks() });
     this.memory = new BoardMemoryBrush({ state: () => this.view.getState(), explored: () => this.deps.explored?.() ?? null, notice: (text) => this.deps.board()?.notice(text), changed: () => this.pushMarks() });
     this.drawing = new WallDrawingSession(this.view as never);
+    this.open = openShapeOf(this.view);
     this.walls = new WallInteraction(this.view as never, this.stand as never, (ids: string[]) => { this.selectedLights = ids; this.pushMarks(); });
     this.lights = new BoardLights({
       store: this.view as never,
@@ -433,6 +451,8 @@ export class BoardWallTool {
     this.stopWatching = null;
     this.stopWatchingOutside?.();
     this.stopWatchingOutside = null;
+    this.stopInput?.();
+    this.stopInput = null;
     this.zones?.destroy();
     this.zones = null;
     this.openings?.destroy();
@@ -443,6 +463,7 @@ export class BoardWallTool {
       this.syncMode();
       const board = this.deps.board();
       const store = this.deps.store();
+      if (board) this.stopInput = watchInput(board.canvasElement().ownerDocument);
       if (board && store) {
         this.zones = new BoardZones({
           store: this.view as never,
@@ -519,6 +540,7 @@ export class BoardWallTool {
     this.walls.cancelDrag();
     this.walls.handlePointerUp();
     this.doors.cancel();
+    this.leaveChain();
     this.tool.cancelDrawing();
     this.walls.clearSelection();
     this.stand.preview.clear();
@@ -534,6 +556,29 @@ export class BoardWallTool {
     this.popover = { light: null, zone: null, opening: null };
     this.pressed = false;
     this.pressBeganChain = false;
+  }
+
+  /** The tool or its mode is left with a chain under way: a finger's chain ends there and keeps its walls; a keyboard's is dropped by what follows. */
+  private leaveChain(): void {
+    if (this.fingerChain && this.drawingChain) this.tool.finishChain();
+  }
+
+  /** A chain that waits for its next corner is known to the strip's buttons, which end it and take a corner back. */
+  private tellOpen(): void {
+    if (this.on && this.drawingChain) this.open.show(this, this.openControls, { canFinish: true, canGoBack: this.tool.getCurrentChain().length > 1 });
+    else this.open.end(this);
+  }
+
+  /**
+   * What a finger's press places with the tool now, as Atlas tells its gestures (`TapPlacing`): 'taps' while a chain waits for its next
+   * corner or a zone's corners are placed (nothing is dragged: a finger that moves pans, a tap places), 'press' where a press places or drags
+   * something (held back until the finger lifts or leaves its place); null where a press begins a stroke, or the tool is down.
+   */
+  tapPlacing(): TapPlacing | null {
+    const mode = this.mode();
+    if (mode === null) return null;
+    const underWay = this.drawingChain || (this.zones?.drawing ?? false) || (this.openings?.drawing ?? false);
+    return lightingTapPlacing(this.view.getState().lightingTool as never, underWay);
   }
 
   /** A chain, a stroke, a joint or a door is under way: a press, the keys and the pointer are the tool's. */
@@ -849,6 +894,7 @@ export class BoardWallTool {
     this.walls.cancelDrag();
     this.walls.handlePointerUp();
     this.doors.cancel();
+    this.leaveChain();
     this.tool.cancelDrawing();
     this.walls.clearSelection();
     this.stand.preview.clear();
@@ -862,6 +908,7 @@ export class BoardWallTool {
     this.popover = { light: null, zone: null, opening: null };
     this.pressed = false;
     this.pressBeganChain = false;
+    this.open.end(this);
     this.deps.board()?.showWallMarks(null);
   }
 
@@ -1039,8 +1086,15 @@ export class BoardWallTool {
     const at = free ? point : this.wallEndNear(point) ?? point;
     const chain = this.tool.getCurrentChain();
     const same = (other: Point | undefined): boolean => !!other && other.x === at.x && other.y === at.y;
-    if (same(chain[chain.length - 1])) return;
-    this.tool.addVertex(at.x, at.y, shift && !same(chain[0]));
+    const last = chain[chain.length - 1];
+    // A finger's tap on the last corner ends the chain (the second tap of a double tap), and its chain goes on from corner to corner as with Shift (Atlas's `placeCorner`).
+    if (fingerReaches() && last && Math.hypot(point.x - last.x, point.y - last.y) <= wallEndReach(this.stand.zoom)) {
+      this.tool.finishChain();
+      return;
+    }
+    if (same(last)) return;
+    if (!shift && fingerReaches()) this.fingerChain = true;
+    this.tool.addVertex(at.x, at.y, (shift || fingerReaches()) && !same(chain[0]));
   }
 
   /** Starts a chain at a wall end; it continues the chain of the one wall ending there. */
@@ -1078,25 +1132,31 @@ export class BoardWallTool {
   private listen(): void {
     const on = <Args extends unknown[]>(event: string, handler: (...args: Args) => void): void => { this.events.on(event, handler); };
     on('wall-chain-start', (point: Point) => {
+      this.fingerChain = false;
       this.drawing.start();
       this.stand.preview.setAnchor(point);
+      this.tellOpen();
     });
     on('wall-segment-created', ({ p1, p2, type, chainId }: SegmentEvent) => {
       this.drawing.add({ type, p1, p2, chainId, closed: true } as never);
       if (this.tool.isCurrentlyDrawing()) this.stand.preview.setAnchor(p2);
+      this.tellOpen();
     });
     on('wall-segment-removed', (anchor: Point) => {
       this.drawing.removeLast();
       this.stand.preview.setAnchor(anchor);
+      this.tellOpen();
     });
     on('wall-chain-finish', () => {
       this.drawing.finish();
       this.stand.preview.clear();
+      this.tellOpen();
     });
     on('wall-drawing-cancelled', () => {
       this.drawing.cancel();
       this.stand.preview.clear();
       this.stand.preview.clearStroke();
+      this.tellOpen();
     });
   }
 
@@ -1121,6 +1181,7 @@ export class BoardWallTool {
     this.stopWatching = null;
     this.stopWatchingOutside?.();
     this.stopWatchingOutside = null;
+    this.open.end(this);
     this.walls.destroy();
     this.listeners.clear();
   }

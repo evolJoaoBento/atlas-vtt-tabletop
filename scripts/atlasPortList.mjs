@@ -400,6 +400,10 @@ export const NEWER_ENTRIES = [
   // Show toolbar on hover (Atlas 0.21): how near the pointer must come (`isNear`, `unitIsNear`) and how long a tool change shows the toolbar.
   'react/components/chrome-auto-hide/useChromeAutoHide.ts',
   'react/components/chrome-auto-hide/useToolbarPeek.ts',
+  // The strip a finger ends a shape under way with (Done, Undo point: Enter and Backspace) and what it is made of.
+  'types/tapPlacing.ts',
+  'react/components/OpenShapeStrip.tsx',
+  'react/components/PlacementHint.tsx',
 ];
 
 /** Floor files the newer Atlas's version replaces (a superset: it only adds what the fog's room logic needs). */
