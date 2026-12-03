@@ -18,10 +18,33 @@
 import { linearColor } from '../atlasPort/app/lighting/srgb';
 import { limitedMargin } from '../atlasPort/app/lighting/lightingConstants';
 import { DEFAULT_LIGHTING_QUALITY, pictureTexel } from '../atlasPort/app/lighting/lightingQuality';
+import { ambientLift } from '../atlasPort/app/pixi/lighting/engine/senseDrawing';
 
 interface Point { x: number; y: number }
 export interface ZoneShape { id?: string; polygon: readonly Point[]; ambient: number; ambientColor?: string }
-export interface SceneLight { ambient: number; ambientColor?: string | null }
+export interface SceneLight {
+  ambient: number;
+  ambientColor?: string | null;
+  /** Where dim and bright light begin (Atlas's `litThreshold`, `brightThreshold`); unset: Atlas's defaults. */
+  litThreshold?: number;
+  brightThreshold?: number;
+}
+
+/**
+ * How much Atlas raises an ambient light of `ambient` where a sense perceives dim light as bright (`ambientLift`: to the bright threshold
+ * while the light is dim, not at all while it is dark or bright), for a scene with these thresholds.
+ */
+export function ambientLiftOf(ambient: number, scene: Pick<SceneLight, 'litThreshold' | 'brightThreshold'>): number {
+  return ambientLift({ ambient: Math.min(1, Math.max(0, ambient)), ...(scene.litThreshold !== undefined && { litThreshold: scene.litThreshold }), ...(scene.brightThreshold !== undefined && { brightThreshold: scene.brightThreshold }) });
+}
+
+/** The thresholds a scene's lighting sets (nothing for one it leaves to Atlas's defaults). */
+export function thresholdsOf(lighting: Pick<SceneLight, 'litThreshold' | 'brightThreshold'>): Pick<SceneLight, 'litThreshold' | 'brightThreshold'> {
+  return { ...(lighting.litThreshold !== undefined && { litThreshold: lighting.litThreshold }), ...(lighting.brightThreshold !== undefined && { brightThreshold: lighting.brightThreshold }) };
+}
+
+/** The most the lift picture holds (a ratio of lifted to given light): it is stored as that over this, in an sRGB byte. */
+export const LIFT_MAX = 8;
 export interface WallLine { p1: Point; p2: Point }
 
 /** How much of the light a zone adds over the scene shows: the surfaces are lit by more than the ambient. */
@@ -53,6 +76,11 @@ export interface ZoneMapData {
   cols: number; rows: number;
   /** RGBA bytes, `cols` by `rows`, row 0 at `y0`. */
   mul: Uint8Array; add: Uint8Array; wall: Uint8Array;
+  /**
+   * What a pixel's light is multiplied by where a sense perceives dim light as bright (`ambientLift`): the lifted ambient light there (a
+   * zone's raised by its own level, the scene's by the scene's) over the one given, as a share of `LIFT_MAX`; null where nothing lifts.
+   */
+  lift: Uint8Array | null;
   /** How many zones changed the light. */
   zones: number;
 }
@@ -140,6 +168,11 @@ export function buildZoneMap(input: ZoneMapInput): ZoneMapData | null {
   const wallSet = new Uint8Array(total);
 
   const lights = zones.map((zone) => zoneLightOf(zone, scene));
+  // The same light raised as a sense that perceives dim light as bright does: each zone by its own level, the scene's by its own.
+  const sceneLift = ambientLiftOf(scene.ambient, scene);
+  const zoneLifts = zones.map((zone) => ambientLiftOf(zone.ambient, scene));
+  const lifting = sceneLift > 1 || zoneLifts.some((lift) => lift > 1);
+  const raised = lifting ? new Float32Array(total * 3) : null;
   const ratioOf = (l: readonly number[]): number[] => l.map((c, i) => (base[i]! > 0 ? Math.min(1, c / base[i]!) : c > 0 ? 1 : 0));
 
   const locals = (zone: ZoneShape): Local => {
@@ -214,6 +247,7 @@ export function buildZoneMap(input: ZoneMapInput): ZoneMapData | null {
         if (share <= 0) continue;
         const g = (local.j0 + j) * cols + local.i0 + i;
         for (let c = 0; c < 3; c++) light[g * 3 + c] = light[g * 3 + c]! * (1 - share) + lightOf[c]! * share;
+        if (raised) for (let c = 0; c < 3; c++) raised[g * 3 + c] = raised[g * 3 + c]! * (1 - share) + lightOf[c]! * zoneLifts[n]! * share;
         cover[g] = cover[g]! * (1 - share) + share;
       }
     }
@@ -237,9 +271,20 @@ export function buildZoneMap(input: ZoneMapInput): ZoneMapData | null {
   const mul = new Uint8Array(total * 4).fill(255);
   const add = new Uint8Array(total * 4);
   const wall = new Uint8Array(total * 4).fill(255);
+  const lift = lifting ? new Uint8Array(total * 4) : null;
   for (let g = 0; g < total; g++) {
     if (wallSet[g]) for (let c = 0; c < 3; c++) wall[g * 4 + c] = Math.round(encode(wallRatio[g * 3 + c]!) * 255);
     const a = cover[g]!;
+    if (lift) {
+      // Raised over given light, channel by channel: the zones' premultiplied light and the scene's where they do not reach.
+      for (let c = 0; c < 3; c++) {
+        const given = light[g * 3 + c]! + base[c]! * (1 - a);
+        const up = raised![g * 3 + c]! + base[c]! * sceneLift * (1 - a);
+        const ratio = given > 1e-6 ? Math.min(LIFT_MAX, Math.max(1, up / given)) : 1;
+        lift[g * 4 + c] = Math.round(encode(ratio / LIFT_MAX) * 255);
+      }
+      lift[g * 4 + 3] = 255;
+    }
     if (a <= 0) continue;
     // What the pixel's ambient light is: the zones' premultiplied light and the scene's where they do not reach.
     const f = [0, 1, 2].map((c) => light[g * 3 + c]! + base[c]! * (1 - a));
@@ -253,5 +298,5 @@ export function buildZoneMap(input: ZoneMapInput): ZoneMapData | null {
   }
   // Opaque: only the colour is read.
   for (let g = 0; g < total; g++) { mul[g * 4 + 3] = 255; add[g * 4 + 3] = 255; wall[g * 4 + 3] = 255; }
-  return { x0, y0, width: cols * texel, height: rows * texel, cols, rows, mul, add, wall, zones: changing };
+  return { x0, y0, width: cols * texel, height: rows * texel, cols, rows, mul, add, wall, lift, zones: changing };
 }

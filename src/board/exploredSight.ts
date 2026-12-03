@@ -97,7 +97,7 @@ interface LightingParts {
 const field = (target: unknown, name: string): unknown => (typeof target === 'object' || typeof target === 'function') && target !== null ? (target as Record<string, unknown>)[name] : undefined;
 
 /** The view's lighting, found as the player visibility reader finds it (`lighting` of the renderer, or the experiment's feature before 0.9.1); null where there is none. */
-function lightingOf(view: { renderer?: unknown } | null): LightingParts | null {
+export function lightingOf(view: { renderer?: unknown } | null): LightingParts | null {
   const own = field(view?.renderer, 'lighting');
   const controller = typeof field(own, 'playerSight') === 'function' ? own : field(field(view?.renderer, 'lightingFeature'), 'controller');
   const lighting = field(controller, 'renderer');

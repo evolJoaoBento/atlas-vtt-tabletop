@@ -11,6 +11,7 @@ import type { AtlasView } from '../atlas';
 import { boardSightOf, PENDING, UNLIT, type BoardSight } from './atlasSight';
 import type { ExploredShapes } from '../atlasPort/app/vision/exploredShapes';
 import { LiveSight } from './exploredSight';
+import { LiftSight, NO_LIFT, type LiftShapes } from './liftSight';
 import { resolveLevel } from './levels';
 import type { BoardLevel } from './levels';
 
@@ -59,8 +60,10 @@ export class SightWatch {
   private readonly answer: (players: BoardSight, pov: BoardSight | null) => void;
   /** What Atlas's lighting records of what tokens see, when it is new: handed on to the board's explored memory (`sighted`). */
   private readonly live = new LiveSight();
+  /** Where senses of the view's tokens perceive dim light as bright (Atlas's `ambientLift`), when that is new: handed on to the board. */
+  private readonly lift = new LiftSight();
 
-  constructor(answer: (players: BoardSight, pov: BoardSight | null) => void, private readonly sighted?: (shapes: ExploredShapes) => void) {
+  constructor(answer: (players: BoardSight, pov: BoardSight | null) => void, private readonly sighted?: (shapes: ExploredShapes) => void, private readonly lifted?: (shapes: LiftShapes) => void) {
     this.answer = (players, pov) => { this.last = [players, pov]; answer(players, pov); };
     const shared = {
       label: 'Tabletop',
@@ -108,6 +111,7 @@ export class SightWatch {
       this.stop = null;
       this.view = view;
       this.live.reset();
+      this.lift.reset();
       if (view) this.stop = this.api.watch(view.viewId, () => this.update());
     }
     this.map = map;
@@ -120,6 +124,7 @@ export class SightWatch {
     const map = this.map;
     if (!map || !hostShows(this.view, map)) {
       const none = withoutHost(map);
+      if (this.lifted) { this.lifted(NO_LIFT); this.lift.reset(); }
       this.answer(none, this.pov === null ? null : none);
       return;
     }
@@ -128,6 +133,10 @@ export class SightWatch {
     if (this.sighted) {
       const shapes = this.live.read(this.view);
       if (shapes) this.sighted(shapes);
+    }
+    if (this.lifted) {
+      const lifts = this.lift.read(this.view);
+      if (lifts) this.lifted(lifts);
     }
     const shown = this.api.playerVisibility(id, { withBelow: true });
     const players = boardSightOf(shown, shown.status === 'ready' && shown.showsExplored ? this.liveApi.playerVisibility(id) : null);

@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildZoneMap, segmentGap, softOf, wallCapsuleRadius, zonesInEffect, type ZoneShape } from '../src/board/zoneMap';
+import { ambientLiftOf, buildZoneMap, LIFT_MAX, segmentGap, softOf, wallCapsuleRadius, zonesInEffect, type ZoneShape } from '../src/board/zoneMap';
+import { liftShapesOf } from '../src/board/liftSight';
+import { NORMAL_SIGHT } from '../src/atlasPort/app/gameSystems/senses/generic';
+import { DND_5E_SENSES } from '../src/atlasPort/app/gameSystems/senses/dnd5e';
 
 const square = (x: number, y: number, s: number, ambient = 0.5, extra: Partial<ZoneShape> = {}): ZoneShape => ({ ambient, ...extra, polygon: [{ x, y }, { x: x + s, y }, { x: x + s, y: y + s }, { x, y: y + s }] });
 const base = { scene: { ambient: 0.9 }, cell: 70, walls: [], wallReach: 8 };
@@ -98,4 +101,69 @@ test('zone map: a wall stops the soft edge within its capsule, ends included, as
   // The gap between segments: 0 where they cross, else the nearest ends.
   assert.equal(segmentGap({ x: 0, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }, { x: 10, y: 0 }), 0);
   assert.equal(segmentGap({ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 5, y: 4 }, { x: 5, y: 9 }), 4);
+});
+
+// ── Atlas's ambientLift: ambient light raised where a sense perceives dim light as bright ───────────────────────────────
+
+/** A texel's multiplier: the byte's sRGB decode, times the picture's top. */
+const liftAt = (data: NonNullable<ReturnType<typeof buildZoneMap>>, x: number, y: number, channel = 1): number => {
+  const byte = at(data, data.lift!, x, y, channel) / 255;
+  const linear = byte <= 0.04045 ? byte / 12.92 : ((byte + 0.055) / 1.055) ** 2.4;
+  return linear * LIFT_MAX;
+};
+
+test('ambient lift: dim light is raised to the bright threshold, dark and bright light are not', () => {
+  assert.ok(Math.abs(ambientLiftOf(0.4, {}) - 0.75 / 0.4) < 1e-9);
+  assert.equal(ambientLiftOf(0.1, {}), 1);
+  assert.equal(ambientLiftOf(0.9, {}), 1);
+  assert.equal(ambientLiftOf(0, {}), 1);
+  // The scene's own thresholds: dim from 0.1, bright from 0.5.
+  assert.ok(Math.abs(ambientLiftOf(0.2, { litThreshold: 0.1, brightThreshold: 0.5 }) - 2.5) < 1e-9);
+  assert.equal(ambientLiftOf(0.2, { litThreshold: 0.3 }), 1);
+});
+
+test('ambient lift: a bright scene with no dim zone lifts nothing; a dim zone in it lifts by its own level, the scene by none', () => {
+  assert.equal(buildZoneMap({ ...base, zones: [square(100, 100, 200, 0.05)] })!.lift, null);
+  const data = buildZoneMap({ ...base, zones: [square(100, 100, 200, 0.4)] })!;
+  assert.ok(data.lift);
+  assert.ok(Math.abs(liftAt(data, 200, 200) - (0.75 / 0.4) * 1) < 0.15, `inside ${liftAt(data, 200, 200)}`);
+  // Out of the zone the scene's light is bright: nothing lifts.
+  assert.ok(Math.abs(liftAt(data, 100 - softOf(70) - 4, 200) - 1) < 0.05);
+});
+
+test('ambient lift: a dim scene is lifted outside its zones, a dark zone in it is not, a soft edge between', () => {
+  const data = buildZoneMap({ ...base, scene: { ambient: 0.4 }, zones: [square(100, 100, 200, 0.1)] })!;
+  assert.ok(data.lift);
+  assert.ok(Math.abs(liftAt(data, 200, 200) - 1) < 0.05, `dark zone ${liftAt(data, 200, 200)}`);
+  assert.ok(Math.abs(liftAt(data, 100 - softOf(70) - 6, 200) - 0.75 / 0.4) < 0.15, `scene ${liftAt(data, 100 - softOf(70) - 6, 200)}`);
+  const edge = liftAt(data, 300 + softOf(70) / 2, 200);
+  assert.ok(edge > 1.05 && edge < 0.75 / 0.4, `edge ${edge}`);
+});
+
+test('ambient lift: a brighter zone in a dim scene keeps its own light while the scene around it is raised', () => {
+  const data = buildZoneMap({ ...base, scene: { ambient: 0.4 }, zones: [square(100, 100, 200, 0.9)] })!;
+  assert.ok(data.lift);
+  // Inside: the zone's 0.9 is bright, so given 0.9 and lifted 0.9. Outside: 0.4 lifted to 0.75.
+  assert.ok(Math.abs(liftAt(data, 200, 200) - 1) < 0.05);
+  assert.ok(Math.abs(liftAt(data, 100 - softOf(70) - 6, 200) - 0.75 / 0.4) < 0.15);
+});
+
+test('ambient lift: the lift\'s reach is read from the sight regions of senses that see dim light as bright, one per polygon', () => {
+  const polygon = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }];
+  const other = [{ x: 200, y: 0 }, { x: 300, y: 0 }, { x: 300, y: 100 }];
+  const dark = DND_5E_SENSES.find((sense) => sense.role === 'darkvision')!;
+  const blind = DND_5E_SENSES.find((sense) => sense.name === 'Blindsight')!;
+  const sight = { all: false, regions: [
+    { tokenId: 'a', sense: NORMAL_SIGHT, origin: { x: 50, y: 50 }, radius: 500, polygon, apex: 0, seesInvisible: false },
+    { tokenId: 'a', sense: dark, origin: { x: 50, y: 50 }, radius: 80, polygon, apex: 0, seesInvisible: false },
+    { tokenId: 'b', sense: dark, origin: { x: 250, y: 50 }, radius: 120, polygon: other, apex: 0, seesInvisible: false, clippedBy: { facing: 0, angle: 1, apex: 20 } },
+    { tokenId: 'c', sense: blind, origin: { x: 0, y: 0 }, radius: 60, polygon: null, apex: 0, seesInvisible: true },
+  ] };
+  const shapes = liftShapesOf(sight);
+  assert.equal(shapes.length, 2);
+  assert.equal(shapes[0]!.radius, 80);
+  assert.equal(shapes[1]!.cone?.angle, 1);
+  assert.deepEqual(liftShapesOf({ all: true, regions: sight.regions }), []);
+  assert.deepEqual(liftShapesOf(null), []);
+  assert.deepEqual(liftShapesOf({ regions: [{ sense: NORMAL_SIGHT, origin: { x: 0, y: 0 }, radius: 10, polygon, apex: 0 }] }), []);
 });

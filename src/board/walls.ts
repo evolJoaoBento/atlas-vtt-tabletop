@@ -81,6 +81,9 @@ export interface SceneLighting {
   /** The colour a remembered place is tinted by, and the one ground never seen takes (Atlas's `exploredColor`, `unexploredColor`); unset: white and black. */
   exploredColor?: string | null;
   unexploredColor?: string | null;
+  /** Atlas's `litThreshold` and `brightThreshold` where the scene sets them (`sceneLightingOptions.ts`): where dim and bright light begin. Unset: Atlas's defaults. */
+  litThreshold?: number;
+  brightThreshold?: number;
 }
 
 type Raw = Record<string, unknown>;
@@ -217,6 +220,8 @@ export function readSceneLighting(raw: unknown): SceneLighting {
   return {
     enabled: lighting.enabled === true, ambient: Math.min(1, Math.max(0, num(lighting.ambient, 0.1))), ambientColor: str(lighting.ambientColor),
     ...(str(lighting.exploredColor) && { exploredColor: str(lighting.exploredColor) }), ...(str(lighting.unexploredColor) && { unexploredColor: str(lighting.unexploredColor) }),
+    ...(typeof lighting.litThreshold === 'number' && Number.isFinite(lighting.litThreshold) && { litThreshold: lighting.litThreshold }),
+    ...(typeof lighting.brightThreshold === 'number' && Number.isFinite(lighting.brightThreshold) && { brightThreshold: lighting.brightThreshold }),
   };
 }
 

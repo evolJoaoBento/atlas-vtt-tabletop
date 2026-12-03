@@ -25,6 +25,21 @@ export interface ZoneUniforms {
   uZoneFrame: { value: THREE.Vector4 };
 }
 
+/** What the lift chunk reads (Atlas's `ambientLift`: ambient light raised where a sense perceives dim light as bright), shared by reference with every shader it is added to. */
+export interface LiftUniforms {
+  /** Where a sense perceives dim light as bright in the picture shown (one byte a texel over the map; `uLiftOn` says whether there is one). */
+  uLiftTex: { value: THREE.Texture };
+  /** The multiplier of the pixel's light where that holds, as a share of `LIFT_MAX`, over the zones' picture's frame (`uLiftFrame`, the zones' own). */
+  uLiftK: { value: THREE.Texture };
+  /** The map's size in map pixels. */
+  uLiftMap: { value: THREE.Vector4 };
+  uLiftFrame: { value: THREE.Vector4 };
+  /** The multiplier the scene's own light has where it holds, outside the zones' picture. */
+  uLiftBase: { value: number };
+  /** 1 where this picture lifts (a picture of where is there), else 0: no recompile to switch it. */
+  uLiftOn: { value: number };
+}
+
 type Before = (shader: THREE.WebGLProgramParametersWithUniforms, renderer: THREE.WebGLRenderer) => void;
 type Key = () => string;
 
@@ -49,6 +64,9 @@ const known = new Set<WeakRef<THREE.Material>>();
 /** The boards' renderers that can show the explored memory, the uniforms each reads, and those whose board holds some now. */
 const memoryShown = new Map<THREE.WebGLRenderer, MemoryUniforms>();
 const memoryLit = new Set<THREE.WebGLRenderer>();
+/** The boards' renderers that can lift ambient light, the uniforms each reads, and those whose board has a lift to show now. */
+const liftShown = new Map<THREE.WebGLRenderer, LiftUniforms>();
+const liftLit = new Set<THREE.WebGLRenderer>();
 const refs = new WeakMap<THREE.Material, WeakRef<THREE.Material>>();
 const own = new WeakMap<THREE.Material, { before?: Before; key?: Key }>();
 let installed = false;
@@ -61,7 +79,9 @@ const baseKey = proto.customProgramCacheKey;
 export const zoneHookOn = (): boolean => lit.size > 0;
 /** Whether the explored memory chunk is on the materials now. */
 export const memoryHookOn = (): boolean => memoryLit.size > 0;
-const anyOn = (): boolean => lit.size > 0 || memoryLit.size > 0;
+/** Whether the ambient lift chunk is on the materials now. */
+export const liftHookOn = (): boolean => liftLit.size > 0;
+const anyOn = (): boolean => lit.size > 0 || memoryLit.size > 0 || liftLit.size > 0;
 
 /** How many materials the hook has seen compile (the harness: none while no zone has ever been lit). */
 export function zoneHookSeen(): number {
@@ -114,6 +134,36 @@ ${wall ? '      zoneMul = min(zoneMul, texture2D(uZoneWall, zoneUv).rgb);\n' : '
 ${THROUGH_MIX('gl_FragColor.rgb', 'zoneLit')}
     } }`;
 
+const LIFT_HEAD = `uniform sampler2D uLiftTex;
+uniform sampler2D uLiftK;
+uniform vec4 uLiftMap;
+uniform vec4 uLiftFrame;
+uniform float uLiftBase;
+uniform float uLiftOn;
+`;
+/** The most the lift picture holds: `LIFT_MAX` of `zoneMap.ts`. */
+const LIFT_MAX = '8.0';
+/**
+ * Atlas's `ambientLift`: where a sense perceives dim light as bright (the picture's byte, its sight alpha), the light the pixel has is
+ * raised by the lifted ambient light over the given one (the scene's own multiplier, or the zones' picture's where they lie), as the
+ * composite mixes the lit pixel and the one lit as bright by that alpha. Worked on the lit pixel, as the zones' light is.
+ */
+const liftSet = `
+  if (uLiftOn > 0.5) {
+    vec2 liftUv = vZoneAt / uLiftMap.xy;
+    if (liftUv.x >= 0.0 && liftUv.y >= 0.0 && liftUv.x <= 1.0 && liftUv.y <= 1.0) {
+      float liftSeen = texture2D(uLiftTex, liftUv).r;
+      if (liftSeen > 0.003) {
+        vec3 liftBy = vec3(uLiftBase);
+        vec2 liftZone = (vZoneAt - uLiftFrame.xy) * uLiftFrame.zw;
+        if (uLiftFrame.z > 0.0 && liftZone.x >= 0.0 && liftZone.y >= 0.0 && liftZone.x <= 1.0 && liftZone.y <= 1.0) liftBy = texture2D(uLiftK, liftZone).rgb * ${LIFT_MAX};
+        vec3 liftNow = gl_FragColor.rgb;
+        vec3 liftLit = liftNow * linearToOutputTexel(vec4(mix(vec3(1.0), liftBy, liftSeen), 1.0)).rgb;
+${THROUGH_MIX('gl_FragColor.rgb', 'liftLit')}
+      }
+    }
+  }`;
+
 const MEMORY_HEAD = `uniform sampler2D uMemTex;
 uniform sampler2D uMemLive;
 uniform vec4 uMemMap;
@@ -144,10 +194,12 @@ ${THROUGH_MIX('gl_FragColor.rgb', 'memLit')}
 function addChunk(material: THREE.Material, shader: THREE.WebGLProgramParametersWithUniforms, renderer: THREE.WebGLRenderer): void {
   const zone = lit.size > 0 && eligible(material) ? shown.get(renderer) : undefined;
   const memory = memoryLit.size > 0 && memoryEligible(material) ? memoryShown.get(renderer) : undefined;
+  const lift = liftLit.size > 0 && eligible(material) ? liftShown.get(renderer) : undefined;
   // Chained hooks (a copy that kept the hooked read) add each once.
   const addZone = !!zone && !shader.fragmentShader.includes('uZoneFrame');
   const addMemory = !!memory && !shader.fragmentShader.includes('uMemTex');
-  if (!addZone && !addMemory) return;
+  const addLift = !!lift && !shader.fragmentShader.includes('uLiftTex');
+  if (!addZone && !addMemory && !addLift) return;
   if (!shader.vertexShader.includes('#include <project_vertex>') || !shader.fragmentShader.includes('#include <dithering_fragment>')) return;
   let fragment = shader.fragmentShader;
   let head = '';
@@ -156,6 +208,12 @@ function addChunk(material: THREE.Material, shader: THREE.WebGLProgramParameters
     Object.assign(shader.uniforms, zone);
     head += FRAGMENT_HEAD.replace('varying vec2 vZoneAt;\n', '');
     set += fragmentSet(!!material.userData.zoneWall);
+  }
+  // The lift comes after the zones' light (it raises that light) and before the memory (which makes up what the lit pixel lacks).
+  if (addLift) {
+    Object.assign(shader.uniforms, lift);
+    head += LIFT_HEAD;
+    set += liftSet;
   }
   if (addMemory) {
     Object.assign(shader.uniforms, memory);
@@ -204,7 +262,7 @@ function install(): void {
         let ref = refs.get(material);
         if (!ref) { ref = new WeakRef(material); refs.set(material, ref); known.add(ref); }
         const key = mine.call(material);
-        return `${key}${zoneHookOn() && eligible(material) ? `|zone${material.userData.zoneWall ? '-wall' : ''}` : ''}${memoryHookOn() && memoryEligible(material) ? '|mem' : ''}`;
+        return `${key}${zoneHookOn() && eligible(material) ? `|zone${material.userData.zoneWall ? '-wall' : ''}` : ''}${liftHookOn() && eligible(material) ? '|lift' : ''}${memoryHookOn() && memoryEligible(material) ? '|mem' : ''}`;
       };
     },
     set(this: THREE.Material, fn: Key) {
@@ -243,6 +301,29 @@ export function setMemoryLit(renderer: THREE.WebGLRenderer, on: boolean): void {
   } else {
     memoryLit.delete(renderer);
     if (memoryLit.size === 0) recompile();
+  }
+}
+
+/** A board's renderer can lift ambient light read from `uniforms`. */
+export function attachLiftRenderer(renderer: THREE.WebGLRenderer, uniforms: LiftUniforms): void {
+  install();
+  liftShown.set(renderer, uniforms);
+}
+
+export function detachLiftRenderer(renderer: THREE.WebGLRenderer): void {
+  liftShown.delete(renderer);
+  if (liftLit.delete(renderer) && liftLit.size === 0) recompile();
+}
+
+/** The board of this renderer has a lift to show (or has none now): the chunk goes onto every lit material (or off), once. */
+export function setLiftLit(renderer: THREE.WebGLRenderer, on: boolean): void {
+  if (on === liftLit.has(renderer)) return;
+  if (on) {
+    liftLit.add(renderer);
+    if (liftLit.size === 1) recompile();
+  } else {
+    liftLit.delete(renderer);
+    if (liftLit.size === 0) recompile();
   }
 }
 

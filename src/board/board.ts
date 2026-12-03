@@ -142,8 +142,11 @@ import { WallSet, wallRise } from './wallPieces';
 import { LightRig } from './lightRig';
 import { DarknessLayer } from './darkness';
 import { ZoneLight } from './zoneLight';
+import { ambientLiftOf, thresholdsOf } from './zoneMap';
+import { drawLiftMask } from './liftMask';
+import { NO_LIFT, type LiftShapes } from './liftSight';
 import { wallCapsuleRadius } from './zoneMap';
-import { memoryHookOn, zoneHookOn } from './zoneHook';
+import { liftHookOn, memoryHookOn, zoneHookOn } from './zoneHook';
 import { BoardMarks } from './marks';
 import { AreaVolumes, areaVolumeOf, markShape, type AreaVolume } from './areaVolume';
 import { ringsOf, type WallsLook } from './areaCuts';
@@ -969,6 +972,9 @@ export class Board {
   /** The lights changed (the Wall tool, an undo): stood again in the next frame, as the walls are. */
   private lightsDirty = false;
   private zonesDirty = false;
+  /** Where senses perceive dim light as bright in Atlas's two pictures of sight (`liftSight.ts`), and what the pictures held now were drawn from. */
+  private liftShapes: LiftShapes = NO_LIFT;
+  private liftFor: { shapes: LiftShapes; size: string; cell: number } | null = null;
   /** Atlas's light zones, as the picture every lit material reads (`zoneLight.ts`). */
   private readonly zoneLight = new ZoneLight();
   private wallDot: THREE.Texture | null = null;
@@ -1623,6 +1629,7 @@ export class Board {
    */
   private showExplored(viewer: 'gm' | 'player', revealed: boolean): void {
     const gm = viewer === 'gm';
+    this.zoneLight.showLift(viewer);
     this.explored.show(!gm && !revealed && this.sight !== null ? 'remembered' : gm && this.exploredTool ? 'tint' : 'off', accent(this.container), this.map?.lighting.exploredColor);
   }
 
@@ -4049,14 +4056,54 @@ export class Board {
   private applyZones(ambient = this.ambientShown ?? this.host.ambient()): void {
     const map = this.map;
     if (!map) return;
-    if (!map.lighting.enabled || !map.zones?.length) { this.zoneLight.update(null); return; }
+    if (!map.lighting.enabled || !map.zones?.length) { this.zoneLight.update(null); this.applyLift(ambient); return; }
     // The walls that stop light end a zone's soft edge; a dark zone lies on the walls as far as their own thickness.
     const walls = map.walls.filter((wall) => (wall.type === 'solid' || wall.closed) && wall.blocks !== 'sight' && wall.blocks !== 'movement');
     this.zoneLight.update({
-      zones: map.zones, scene: { ambient, ambientColor: this.tintShown ?? this.host.tint() }, cell: map.grid.size, walls,
+      zones: map.zones, scene: { ambient, ambientColor: this.tintShown ?? this.host.tint(), ...thresholdsOf(map.lighting) }, cell: map.grid.size, walls,
       wallReach: Math.max(this.host.wallThickness() * map.grid.size * 0.75, map.grid.size * 0.1),
       wallRadius: wallCapsuleRadius(this.size, map.grid.size),
     });
+    this.applyLift(ambient);
+  }
+
+  /**
+   * Atlas's lift of dim light perceived as bright: the picture of where, drawn from the sight regions the view's lighting hands out, when
+   * something lifts (the scene's own dim light, or a zone's) and a sense does; nothing is drawn or held otherwise, and nothing per frame.
+   */
+  private applyLift(ambient: number): void {
+    const map = this.map;
+    if (!map) return;
+    const base = ambientLiftOf(ambient, thresholdsOf(map.lighting));
+    const shapes = this.liftShapes;
+    const sensed = map.lighting.enabled && (shapes.players.length > 0 || shapes.gm.length > 0);
+    if (!sensed || !this.zoneLight.liftPossible(base)) {
+      if (this.liftFor) { this.liftFor = null; this.zoneLight.setLift(null, null, this.size, base); } else this.zoneLight.setLiftBase(base);
+      return;
+    }
+    const size = `${this.size.width}x${this.size.height}`;
+    const cell = map.grid.size;
+    if (this.liftFor?.shapes === shapes && this.liftFor.size === size && this.liftFor.cell === cell) { this.zoneLight.setLiftBase(base); return; }
+    this.liftFor = { shapes, size, cell };
+    this.zoneLight.setLift(drawLiftMask(shapes.players, this.size, cell), drawLiftMask(shapes.gm, this.size, cell), this.size, base);
+  }
+
+  /** Where the view's lighting says senses perceive dim light as bright (`LiftSight`): laid in the next frame. */
+  setLiftShapes(shapes: LiftShapes): void {
+    if (shapes === this.liftShapes) return;
+    this.liftShapes = shapes;
+    this.zonesDirty = true;
+    this.wake(true);
+  }
+
+  /** What the lift picture of a view says at a map point (for the harness). */
+  liftAt(viewer: 'gm' | 'player', x: number, y: number): number {
+    return this.zoneLight.liftAt(viewer, x, y);
+  }
+
+  /** What the lift holds (for the harness): whether lit materials carry its chunk, and the pictures. */
+  liftInfo(): { held: boolean; players: boolean; gm: boolean; base: number; zones: boolean; on: number; hooked: boolean } {
+    return { ...this.zoneLight.liftInfo, hooked: liftHookOn() };
   }
 
   /** The map's light zones were read again (the Wall tool, Atlas, an undo): laid in the next frame, all the changes before it as one. */

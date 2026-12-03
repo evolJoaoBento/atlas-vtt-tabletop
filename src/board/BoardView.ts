@@ -2541,7 +2541,7 @@ export class BoardView extends ItemView {
   private followSight(): void {
     const board = this.board;
     if (!board || this.closed) return;
-    this.sightWatch ??= new SightWatch((players, pov) => this.board?.setAtlasSight(players, pov), (shapes) => this.exploredOf().sighted(shapes));
+    this.sightWatch ??= new SightWatch((players, pov) => this.board?.setAtlasSight(players, pov), (shapes) => this.exploredOf().sighted(shapes), (shapes) => this.board?.setLiftShapes(shapes));
     const view = this.path ? this.services.writer.holder(this.path) : null;
     const map = this.map && this.map.path === this.path ? { path: this.map.path, lighting: this.map.lighting, level: this.map.level, levels: this.map.levels } : null;
     this.sightWatch.follow(view, map, this.povId);

@@ -411,6 +411,9 @@ export const NEWER_ENTRIES = [
   'pixi/lighting/roomBucket.ts',
   'lighting/bucketFill/fillHoles.ts',
   'experimental/experimentalFeatures.ts',
+  // Atlas's lift of dim light perceived as bright (`ambientLift`) and the channels a sense is drawn into (`sightChannels`): the board
+  // works out where a sense perceives dim light as bright from the sight regions the view's lighting hands out (`liftSight.ts`).
+  'pixi/lighting/engine/senseDrawing.ts',
 ];
 
 /** Floor files the newer Atlas's version replaces (a superset: it only adds what the fog's room logic needs). */
