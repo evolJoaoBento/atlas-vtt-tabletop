@@ -6262,16 +6262,18 @@ export class Board {
     if (!rock || !size) return;
     const ground = this.inkGround().height;
     const positions: number[] = [];
+    const flat: number[] = [];
     for (const shape of rockShapes(rock as never, size.width, size.height)) {
       const contour = shape.contour.map((p) => new THREE.Vector2(p.x, p.y));
       const holes = shape.holes.map((hole) => hole.map((p) => new THREE.Vector2(p.x, p.y)));
       const faces = THREE.ShapeUtils.triangulateShape(contour, holes);
       const points = [...contour, ...holes.flat()];
-      // On uneven ground the big triangles are cut, so the rock lies on the ground between its corners too.
-      const flat = faces.flatMap((face) => face.flatMap((index) => [points[index]!.x, points[index]!.y]));
-      const cut = ground ? refineTriangles(flat, (this.map?.grid.size ?? 70) * 2, ROCK_TRIANGLES) : flat;
-      for (let i = 0; i + 1 < cut.length; i += 2) positions.push(cut[i]!, (ground?.(cut[i]!, cut[i + 1]!) ?? 0) + 0.3, cut[i + 1]!);
+      for (const face of faces) for (const index of face) flat.push(points[index]!.x, points[index]!.y);
     }
+    // On uneven ground the big triangles are cut, so the rock lies on the ground between its corners too: all the shapes' together within one
+    // budget, the longest edge first, so a very long edge is cut as fine as the rest allows.
+    const cut = ground ? refineTriangles(flat, (this.map?.grid.size ?? 70) * 2, ROCK_TRIANGLES) : flat;
+    for (let i = 0; i + 1 < cut.length; i += 2) positions.push(cut[i]!, (ground?.(cut[i]!, cut[i + 1]!) ?? 0) + 0.3, cut[i + 1]!);
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.45, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));

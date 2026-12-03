@@ -45,28 +45,62 @@ export function rockShapes(spaces: readonly RoomArea[], width: number, height: n
   return shapeParts(rock).map(({ outline, holes }) => ({ contour: toPoints(ringPoints(outline)), holes: holes.map((hole) => toPoints(ringPoints(hole))) }));
 }
 
+/** The longest side of a triangle (flat x, y of its three corners) and which side it is (the one from corner `i` to `i + 1`). */
+function longestSide(t: readonly number[]): { length: number; side: number } {
+  const lengths = [Math.hypot(t[2]! - t[0]!, t[3]! - t[1]!), Math.hypot(t[4]! - t[2]!, t[5]! - t[3]!), Math.hypot(t[0]! - t[4]!, t[1]! - t[5]!)];
+  const side = lengths.indexOf(Math.max(...lengths));
+  return { length: lengths[side]!, side };
+}
+
 /**
  * `triangles` (flat x, y of three corners each) cut until no edge is longer than `longest`, the longest edge first, within `budget`
- * triangles: the rock follows uneven ground between its corners, which it would only at the corners as one big triangle.
+ * triangles in all: the rock follows uneven ground between its corners, which it would only at the corners as one big triangle. The
+ * longest edge of all is always the next to be cut, so when the budget runs out every triangle is cut about as fine as the others and
+ * no one long edge is left straight while the rest of the rock is cut small.
  */
 export function refineTriangles(triangles: readonly number[], longest: number, budget: number): number[] {
-  const out: number[] = [];
-  const queue: number[][] = [];
-  for (let i = 0; i + 5 < triangles.length; i += 6) queue.push(triangles.slice(i, i + 6) as number[]);
-  let count = queue.length;
-  while (queue.length > 0) {
-    const t = queue.pop()!;
-    const lengths = [Math.hypot(t[2]! - t[0]!, t[3]! - t[1]!), Math.hypot(t[4]! - t[2]!, t[5]! - t[3]!), Math.hypot(t[0]! - t[4]!, t[1]! - t[5]!)];
-    const widest = lengths.indexOf(Math.max(...lengths));
-    if (lengths[widest]! <= longest || count >= budget) { out.push(...t); continue; }
+  // A heap of the triangles by their longest side, the longest at the top.
+  const heap: { t: number[]; length: number; side: number }[] = [];
+  const push = (t: number[]): void => {
+    const { length, side } = longestSide(t);
+    let at = heap.push({ t, length, side }) - 1;
+    while (at > 0) {
+      const up = (at - 1) >> 1;
+      if (heap[up]!.length >= heap[at]!.length) break;
+      [heap[up], heap[at]] = [heap[at]!, heap[up]!];
+      at = up;
+    }
+  };
+  const pop = (): { t: number[]; length: number; side: number } => {
+    const top = heap[0]!;
+    const last = heap.pop()!;
+    if (heap.length > 0) {
+      heap[0] = last;
+      let at = 0;
+      for (;;) {
+        const left = at * 2 + 1;
+        const right = left + 1;
+        let big = at;
+        if (left < heap.length && heap[left]!.length > heap[big]!.length) big = left;
+        if (right < heap.length && heap[right]!.length > heap[big]!.length) big = right;
+        if (big === at) break;
+        [heap[big], heap[at]] = [heap[at]!, heap[big]!];
+        at = big;
+      }
+    }
+    return top;
+  };
+  for (let i = 0; i + 5 < triangles.length; i += 6) push(triangles.slice(i, i + 6) as number[]);
+  while (heap.length > 0 && heap.length < budget && heap[0]!.length > longest) {
+    const { t, side } = pop();
     // Cut the longest edge at its middle: the corner opposite it is shared by both halves.
-    const a = widest;
-    const b = (widest + 1) % 3;
-    const c = (widest + 2) % 3;
+    const a = side;
+    const b = (side + 1) % 3;
+    const c = (side + 2) % 3;
     const mx = (t[a * 2]! + t[b * 2]!) / 2;
     const my = (t[a * 2 + 1]! + t[b * 2 + 1]!) / 2;
-    queue.push([t[a * 2]!, t[a * 2 + 1]!, mx, my, t[c * 2]!, t[c * 2 + 1]!], [mx, my, t[b * 2]!, t[b * 2 + 1]!, t[c * 2]!, t[c * 2 + 1]!]);
-    count++;
+    push([t[a * 2]!, t[a * 2 + 1]!, mx, my, t[c * 2]!, t[c * 2 + 1]!]);
+    push([mx, my, t[b * 2]!, t[b * 2 + 1]!, t[c * 2]!, t[c * 2 + 1]!]);
   }
-  return out;
+  return heap.flatMap((item) => item.t);
 }

@@ -52,3 +52,17 @@ test('rock triangles: cut until no edge is longer than asked, the same area kept
   for (let i = 0; i + 5 < cut.length; i += 6) assert.ok(Math.hypot(cut[i + 2]! - cut[i]!, cut[i + 3]! - cut[i + 1]!) <= 30 + 1e-9);
   assert.equal(refineTriangles([0, 0, 100, 0, 0, 100], 30, 4).length, 6 * 4);
 });
+
+test('rock triangles: with the budget spent every triangle is cut about as fine, no long edge left straight', () => {
+  // One very long thin triangle and a small square: the long edge is cut first.
+  const cut = refineTriangles([0, 0, 10000, 0, 0, 10, 20000, 0, 20010, 0, 20000, 10], 50, 200);
+  assert.ok(cut.length / 6 <= 200 && cut.length / 6 >= 150);
+  let widest = 0;
+  for (let i = 0; i + 5 < cut.length; i += 6) widest = Math.max(widest, Math.hypot(cut[i + 2]! - cut[i]!, cut[i + 3]! - cut[i + 1]!), Math.hypot(cut[i + 4]! - cut[i + 2]!, cut[i + 5]! - cut[i + 3]!), Math.hypot(cut[i]! - cut[i + 4]!, cut[i + 1]! - cut[i + 5]!));
+  // Both long triangles were cut alike (the longest edge left is a sixteenth of the 10,000 it began with, not one left whole).
+  assert.ok(widest < 1300, String(widest));
+});
+
+test('rock triangles: a big budget is not spent where nothing is longer than asked', () => {
+  assert.equal(refineTriangles([0, 0, 10, 0, 0, 10], 30, 100000).length, 6);
+});
