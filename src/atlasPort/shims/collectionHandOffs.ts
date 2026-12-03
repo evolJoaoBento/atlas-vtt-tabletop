@@ -17,6 +17,7 @@ import { SoundRecordStore } from '../app/soundLibrary/SoundRecordStore';
 import { applyDiceLook } from '../app/dice3d/diceLookRuntime';
 import type { DiceLook } from '../app/dice3d/diceLook';
 import { releaseStagePools } from '../app/dice3d/stagePool';
+import { withSettingsCompat } from '../settingsCompat';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -64,7 +65,8 @@ interface AtlasDiceSettings {
  * CSS changes (accent dice take the accent colour).
  */
 function followDiceLook(app: App): (() => void) | null {
-  const settings = (app as any)?.plugins?.plugins?.['atlas-vtt']?.settingsService as AtlasDiceSettings | undefined;
+  const raw = (app as any)?.plugins?.plugins?.['atlas-vtt']?.settingsService as AtlasDiceSettings | undefined;
+  const settings = raw && typeof raw === 'object' ? withSettingsCompat(raw) : undefined;
   if (typeof settings?.getDiceLook !== 'function') return null;
   let applied = '';
   const apply = (force: boolean): void => {

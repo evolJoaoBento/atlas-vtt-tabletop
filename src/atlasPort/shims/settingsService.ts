@@ -3,8 +3,22 @@
 import type { App } from 'obsidian';
 import { AtlasBridge } from '../../atlasBridge';
 import { DEFAULT_MAP_HOTKEYS } from '../app/keyboard/mapHotkeys';
+import { DEFAULT_SETTINGS } from '../app/services/atlasSettings';
 
 export type TutorialId = string;
+
+/** What Atlas 0.22's `get(name)` reads where there is no Atlas to ask: its defaults (no tours, the dice look as one record, the tracker's turn options). */
+function preferenceDefault(name: string): unknown {
+  const settings = DEFAULT_SETTINGS as unknown as Record<string, unknown>;
+  switch (name) {
+    case 'onboarding': return { enabled: false, completed: {}, tokenImported: false };
+    case 'diceLook': return { colour: settings.diceColour, font: settings.diceFont };
+    case 'initiativeTurnOptions': return { banner: true, movesOnTurn: false };
+    case 'initiativeLayout': return { fromTurn: true, dock: 'right', edges: ['right'], facesPlayers: false };
+    case 'initiativeCompact': case 'toolbarAutoHide': case 'playerView4k': return false;
+    default: return settings[name];
+  }
+}
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /** Atlas's `AtlasSettings` (services/SettingsService.ts): only named as a type by the copies (not type-checked). */
@@ -32,6 +46,7 @@ export const SettingsService = {
     const own: Record<string, any> = {
       getHotkeys: () => call('getHotkeys') ?? { ...DEFAULT_MAP_HOTKEYS },
       getSetting: (key: string) => call('getSetting', key) ?? {},
+      get: (name: string) => call('get', name) ?? preferenceDefault(name),
       onChange: (listener: () => void) => call('onChange', listener) ?? (() => {}),
       isExperimentalOn: (feature: string) => call('isExperimentalOn', feature) === true,
       shouldShowTutorial: () => false,
@@ -61,6 +76,8 @@ export function playerWindowSettings(app: App | undefined): SettingsService | un
   return new Proxy(settings, {
     get(target, key) {
       if (key === 'initiativeLayout') return () => TOP_ROW_LAYOUT;
+      // Atlas 0.22 reads a preference by name: the same layout.
+      if (key === 'get') return (name: string) => (name === 'initiativeLayout' ? TOP_ROW_LAYOUT : (Reflect.get(target, 'get') as (name: string) => unknown)(name));
       return Reflect.get(target, key);
     },
   });

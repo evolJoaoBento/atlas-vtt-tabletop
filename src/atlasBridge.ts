@@ -11,6 +11,7 @@ import { isMovementSpeed, parseMovementRules, readDragDistance, type DragDistanc
 import { readToolbarLayout, resolveToolbarLayout, type ToolbarLayout } from './atlasPort/toolbarLayout';
 import { DEFAULT_MAP_HOTKEYS, type MapHotkeyId } from './atlasPort/app/keyboard/mapHotkeys';
 import { readGmFogOpacity } from './atlasPort/gmFogOpacity';
+import { withSettingsCompat } from './atlasPort/settingsCompat';
 
 /** Atlas's asset manager tabs (its global window also takes these). */
 export type AssetTab = 'scenes' | 'maps' | 'encounters' | 'tokens' | 'party';
@@ -101,7 +102,7 @@ export class AtlasBridge {
 
   settings(): AtlasSettingsService | null {
     const service = this.plugin()?.settingsService;
-    return isObj(service) ? service as AtlasSettingsService : null;
+    return isObj(service) ? withSettingsCompat(service) as AtlasSettingsService : null;
   }
 
   collectionFor(mapPath: string): string | null {

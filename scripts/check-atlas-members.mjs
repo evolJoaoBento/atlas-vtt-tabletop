@@ -100,9 +100,24 @@ const MEMBERS = [
   ['setExperimental', 'command-palette/ExperimentalFeaturesPanel.tsx (settings service)'],
   ['dicePresets', 'savedRollsAccess.ts (collection setting, 0.18: the saved rolls)'],
   ['diceRow', 'savedRollsAccess.ts (collection setting, 0.18: the tray row, read with the shelf)'],
+  // Atlas 0.22's preferences, read by name through settingsCompat.ts (the old getters above are the 0.21 and earlier dialect).
+  ['dragDistance', 'settingsCompat.ts (0.22 preference name)'],
+  ['toolbarAutoHide', 'settingsCompat.ts (0.22 preference name)'],
+  ['diceVolume', 'settingsCompat.ts (0.22 preference name)'],
+  ['diceDisplay', 'settingsCompat.ts (0.22 preference name)'],
+  ['diceLook', 'settingsCompat.ts (0.22 preference name)'],
+  ['initiativeCompact', 'settingsCompat.ts (0.22 preference name)'],
+  ['initiativeTurnOptions', 'settingsCompat.ts (0.22 preference name)'],
+  ['laserPointer', 'settingsCompat.ts (0.22 preference name)'],
+  ['localPlayerView', 'settingsCompat.ts (0.22 preference name)'],
+  ['gmFogOpacity', 'settingsCompat.ts (0.22 preference name)'],
+  ['experimental', 'settingsCompat.ts (0.22 preference name)'],
 ];
 // Members Tabletop reads defensively and that a given Atlas may not have; reported, not failed.
-const OPTIONAL = new Set(['atlas-vtt:send-map-to-player-view', 'this.deps.service', 'addFogOperations', 'coverAllFog', 'hideRooms', 'revealFogGround', 'hideFogArea', 'forgetFogArea', 'getGmFogOpacity', 'setGmFogOpacity', 'setToolSwitch', 'dicePresets', 'diceRow']);
+// Atlas 0.22's settings service has get(name) and set(name, change) in place of the getters and setters up to 0.21 (settingsCompat.ts
+// answers each dialect from the other), so the old names are optional and the preference names are what 0.22 must have.
+const OLD_SETTINGS = ["getToolbarLayout","getLaserPointerSettings","setLaserPointerSettings","getDragDistance","setDragDistance","isToolbarAutoHide","getDiceVolume","setInitiativeTurnOptions","showsCompactInitiative","setCompactInitiative","isExperimentalOn","getLocalPlayerViewSettings","setLocalPlayerViewSettings","setDiceDisplay","setExperimental"];
+const OPTIONAL = new Set([...OLD_SETTINGS, 'atlas-vtt:send-map-to-player-view', 'this.deps.service', 'addFogOperations', 'coverAllFog', 'hideRooms', 'revealFogGround', 'hideFogArea', 'forgetFogArea', 'getGmFogOpacity', 'setGmFogOpacity', 'setToolSwitch', 'dicePresets', 'diceRow']);
 
 let missing = 0;
 for (const [name, where] of MEMBERS) {
