@@ -72,7 +72,7 @@ import { LayerRuler } from './layerRuler';
 import { PlacementGizmo, type GizmoPart } from './placementGizmo';
 import { carryView, isNoPlacement, NO_PLACEMENT, snapTurn, turnAbout, turnStep, wrapTurn, type Placement } from './layerPlacement';
 import { ElevationLayerView, type ElevationLayerData, type ElevationLayerShape } from './elevationLayer';
-import { readOpenings, type OpeningMask, type OpeningsRead } from './levelOpenings';
+import { pictureNumber, readOpenings, type LevelPicture, type OpeningMask, type OpeningsRead } from './levelOpenings';
 import { OpeningCut } from './openingCut';
 import { ShapeEditor } from './shapeEditor';
 import { DEFAULT_GROUND, fogRange, planeReach, readGround, type GroundSettings } from './ground';
@@ -867,7 +867,7 @@ export class Board {
   private readonly layerViews = new Map<string, ElevationLayerView>();
   /** The openings of the level shown (`levelOpenings.ts`), and what they were read from; null where its floor has none. */
   private openingsRead: OpeningsRead | null = null;
-  private openingsFrom: { record: unknown; levels: string; level: string | null; width: number; height: number } | null = null;
+  private openingsFrom: { record: unknown; levels: string; level: string | null; width: number; height: number; pictures: string; layers: string } | null = null;
   /** The cut of each floor that has openings: the shown level's ('shown') and, by layer, those of the levels below it that show through. */
   private readonly openingCuts = new Map<string, OpeningCut>();
   /** The layers below the level shown that none of its openings shows: not drawn while it has openings (Atlas's `showsBelow`, `sees`, two levels). */
@@ -1550,6 +1550,7 @@ export class Board {
           art: (path) => this.artTexture(path),
           cut: (material) => addCutaway(material, this.cutaway),
           wake: () => this.wake(true),
+          pictureRead: () => this.applyOpenings(),
         });
         this.scene.add(view.object3d);
         if (warm) this.park(layer.path, view, true);
@@ -6027,15 +6028,20 @@ export class Board {
     const map = this.map;
     const surface = this.surface;
     if (!map || !surface || this.disposed) return;
-    // A map with no level surfaces, and nothing cut or hidden from before: nothing to do, not even a redraw.
-    if (!map.levelSurfaces && this.openingsRead === null && this.openingCuts.size === 0 && this.closedLayers.size === 0) { this.openingsFrom = null; return; }
     const mapLevels = map.levels ?? [];
-    const levels = JSON.stringify(mapLevels.map((level) => [level.id, level.sees ?? null]));
+    // A map of one level (or with none) and no level surfaces, and nothing cut or hidden from before: nothing to do, not even a redraw.
+    if (mapLevels.length < 2 && !map.levelSurfaces && this.openingsRead === null && this.openingCuts.size === 0 && this.closedLayers.size === 0) { this.openingsFrom = null; return; }
+    const levels = JSON.stringify(mapLevels.map((level) => [level.id, level.sees ?? null, level.openArt ?? null]));
+    // The pictures the levels' maps are read from (a level's transparent parts open its floor): known by which one each is.
+    const found = (id: string): LevelPicture | null => this.levelPicture(id);
+    const pictures = mapLevels.length < 2 ? '' : mapLevels.map((level) => { const one = found(level.id); return one ? `${level.id}:${pictureNumber(one.picture)}:${JSON.stringify(one.stretch)}:${one.size.width}x${one.size.height}` : level.id; }).join('|');
+    const layers = [...this.layerViews.keys(), ...this.parked.keys()].join('|');
     const from = this.openingsFrom;
-    if (!from || from.record !== map.levelSurfaces || from.levels !== levels || from.level !== map.level || from.width !== this.size.width || from.height !== this.size.height) {
-      this.openingsFrom = { record: map.levelSurfaces, levels, level: map.level, width: this.size.width, height: this.size.height };
-      this.openingsRead = readOpenings(mapLevels, map.level, map.levelSurfaces, this.size);
+    if (from && mapLevels.length >= 2 && from.record === map.levelSurfaces && from.levels === levels && from.level === map.level && from.width === this.size.width && from.height === this.size.height && from.pictures === pictures && from.layers === layers) return;
+    if (!from || from.record !== map.levelSurfaces || from.levels !== levels || from.level !== map.level || from.width !== this.size.width || from.height !== this.size.height || from.pictures !== pictures) {
+      this.openingsRead = readOpenings(mapLevels, map.level, map.levelSurfaces, this.size, found);
     }
+    this.openingsFrom = { record: map.levelSurfaces, levels, level: map.level, width: this.size.width, height: this.size.height, pictures, layers };
     const read = this.openingsRead;
     this.cutFloor('shown', read?.mask ?? null, (cut) => this.cutShown(surface, cut));
     for (const [key, view] of [...this.layerViews, ...this.parked]) {
@@ -6066,6 +6072,19 @@ export class Board {
     for (const liquid of this.liquids.values()) liquid.setOpenings(cut);
     for (const ink of this.inks) ink.setOpenings(cut);
     this.explored.setOpenings(cut);
+  }
+
+  /** A level's map picture as the stack reads it (`levelOpenings.ts`): the shown level's, or a layer's; null where it is not loaded. */
+  private levelPicture(id: string): LevelPicture | null {
+    const map = this.map;
+    if (!map) return null;
+    if (id === map.level) {
+      const texture = (this.surface?.imageMaterial as THREE.MeshStandardMaterial | undefined)?.map ?? null;
+      const picture = texture?.image as (CanvasImageSource & { width: number; height: number }) | undefined;
+      const size = mapImageSize(texture);
+      return picture && size && !this.video ? { picture, size, stretch: map.grid.mapStretch ?? null } : null;
+    }
+    return (this.layerViews.get(LEVEL_KEY + id) ?? this.parked.get(LEVEL_KEY + id))?.levelPicture() ?? null;
   }
 
   /** Gives a floor its cut (or takes it away, and lets the mask go), keeping the same cut while the floor has one. */

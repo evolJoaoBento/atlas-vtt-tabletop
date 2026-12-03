@@ -12915,10 +12915,40 @@ feature('level openings rest', async ({ page, shot }) => {
   check('level openings rest: and the liquid whole', wetBack.every((x) => !x), JSON.stringify(wetBack));
   check('level openings rest: no shader failed to compile with the cut on shapes, drawings and liquid', shaderErrors.length === 0, shaderErrors.join(' | '));
 
+  // A level's transparent map pixels are openings, through Atlas's own stack: its `sees` and two-level rules apply to them.
+  await tool(() => {
+    const holed = () => { const c = document.createElement('canvas'); c.width = 1200; c.height = 900; const g = c.getContext('2d'); g.fillStyle = '#2030d0'; g.fillRect(0, 0, 1200, 900); g.clearRect(280, 280, 140, 140); return c.toDataURL('image/png'); };
+    const solid = (colour) => { const c = document.createElement('canvas'); c.width = 1200; c.height = 900; const g = c.getContext('2d'); g.fillStyle = colour; g.fillRect(0, 0, 1200, 900); return c.toDataURL('image/png'); };
+    window.boardTest.images['holed.png'] = holed();
+    window.boardTest.images['cellar.png'] = solid('#20a020');
+  });
+  const artText = (upper) => JSON.stringify({ version: 1, state: {
+    background: 'low.png', grid: { size: 70, enabled: true, visible: true, unitDistance: 5 },
+    levels: [{ id: 'cellar', elevation: { bottom: -10, top: 0 }, background: 'cellar.png' }, { id: 'ground', elevation: { bottom: 0, top: 10 }, background: 'low.png' }, { id: 'upper', elevation: { bottom: 10, top: 20 }, background: 'holed.png', ...upper }],
+    objects: { tokens: {}, walls: {}, levelSurfaces: {}, pins: {} },
+  } });
+  const showArt = (text) => tool(async ([text]) => {
+    const { board, readMap } = window.boardTest;
+    await board.load(readMap('m.atlasmap', text, 'upper'));
+    board.setStack([['cellar', -4], ['ground', -2]].map(([id, elevation]) => ({ path: `atlas-level:${id}`, elevation, map: readMap('m.atlasmap', text, id), wallHeight: () => null, windowOf: () => null, wallWidth: () => null, wallMaterial: () => null, doorProp: () => null, doorFlip: () => null, lightHeight: () => 1, fogHeight: 1, wallThickness: 0.12, props: [], water: null, stands: { x: 0, y: 0, turn: 0 }, placement: () => null, style: () => 'disc' })));
+    board.camera.goal.yaw = 0; board.camera.goal.pitch = 1.5; board.camera.goal.target.x = 600; board.camera.goal.target.z = 450; board.camera.goal.distance = 1300; board.camera.snap(); board.wake(true);
+  }, [text]);
+  await showArt(artText({ sees: ['ground'] }));
+  await wait(1500);
+  const art = await tool(() => { const { board } = window.boardTest; return { read: !!board.openingsRead, cut: !!board.surface.imageMaterial.userData.openingCut, closed: [...board.closedLayers] }; });
+  check('level openings rest: a level\'s transparent map pixels are an opening of the stack (read, cut) with no drawn opening at all', art.read && art.cut, JSON.stringify(art));
+  check('level openings rest: and the stack\'s `sees` applies to them: the level the shown one does not see is not drawn', JSON.stringify(art.closed) === '["atlas-level:cellar"]', JSON.stringify(art));
+  const artIn = await colour(350, 350), artOut = await colour(800, 700);
+  check('level openings rest: through the transparent pixels the picture is the level below\'s, around them the shown level\'s', red(artIn) && blue(artOut), JSON.stringify({ artIn, artOut }));
+  await showArt(artText({ openArt: false }));
+  await wait(1500);
+  const shut = await tool(() => { const { board } = window.boardTest; return { read: board.openingsRead, cut: !!board.surface.imageMaterial.userData.openingCut }; });
+  check('level openings rest: with Atlas\'s `openArt: false` the transparent pixels are no opening (nothing read, nothing cut by the stack)', shut.read === null && !shut.cut, JSON.stringify(shut));
+
   // The elevator's menu opens where the pointer was let go: the board remembers it.
   await page.mouse.click(box.x + 37, box.y + 21);
   const place = await tool(() => window.boardTest.board.lastPointerPlace());
-  check('level openings rest: the board remembers where the pointer was let go, where a drop's elevator menu opens', !!place && Math.abs(place.x - (box.x + 37)) < 1.5 && Math.abs(place.y - (box.y + 21)) < 1.5, JSON.stringify({ place, box }));
+  check('level openings rest: the board remembers where the pointer was let go, where the elevator menu of a drop opens', !!place && Math.abs(place.x - (box.x + 37)) < 1.5 && Math.abs(place.y - (box.y + 21)) < 1.5, JSON.stringify({ place, box }));
 
   // Cost: no cut in the scene's materials while there is no opening (no copies, no patched shader), and turning the camera with one costs the same as without.
   const turn = (cpu) => tool((cpu) => new Promise((resolve) => {

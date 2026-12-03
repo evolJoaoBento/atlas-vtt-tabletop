@@ -365,6 +365,8 @@ export const NEWER_ENTRIES = [
   'lighting/lightPresetChoice.ts',
   'pixi/areas/PolygonAreaEditor.ts',
   'pixi/lighting/lightZoneGeometry.ts',
+  // Atlas's level art (0.22): where a level's own map leaves its floor open (transparent pixels, outside the image), on the stack's grid.
+  'levels/artRaster.ts',
   // Atlas 0.21's Wall tool, Openings mode: an opening's popover (open or floor, delete); the editor is the board's own (wallOpenings.ts).
   'pixi/levelSurfaces/LevelSurfacePopover.tsx',
   // Atlas 0.21's wall look: the dashes of a wall that blocks one thing only and the dots of a limited one (the board lays them out in map pixels).

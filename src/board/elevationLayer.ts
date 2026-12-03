@@ -22,7 +22,7 @@ import { maskOfSource, motionsOf, waterKeyOf, type WaterSource } from './liquids
 import { waterDistance } from '../sound/waterSound';
 import { WaterSurface } from './waterSurface';
 import { releaseTexture } from './textures';
-import { stretchPlacement } from './mapStretch';
+import { stretchPlacement, type MapStretch } from './mapStretch';
 import { ShapesView } from './shapeView';
 import { shapeHeightAt, type TerrainShape } from './terrainShapes';
 import { cutShadow, cutWith, type OpeningCut } from './openingCut';
@@ -78,6 +78,8 @@ export interface ElevationLayerHost {
   /** Lets a material fade where it is between the camera and the pivot (the see-through setting). */
   cut(material: THREE.Material): void;
   wake(): void;
+  /** A layer's map picture has been read: the openings that read it are worked out again (a level's transparent parts open its floor). */
+  pictureRead?(): void;
 }
 
 export interface ElevationLayerShape {
@@ -449,6 +451,7 @@ export class ElevationLayerView {
       // The water is laid on the image's own size.
       this.syncWater();
       this.host.wake();
+      this.host.pictureRead?.();
     });
   }
 
@@ -586,6 +589,13 @@ export class ElevationLayerView {
       if (distance !== Infinity) out.push({ liquid, kind: surface.currentMotion.kind, distance: distance * this.object3d.scale.x });
     }
     return out;
+  }
+
+  /** Its map picture as the opening stack reads it (`levelOpenings.ts`); null before it is loaded. */
+  levelPicture(): { picture: CanvasImageSource & { width: number; height: number }; size: { width: number; height: number }; stretch: MapStretch | null } | null {
+    const picture = this.image.map?.image as (CanvasImageSource & { width: number; height: number }) | undefined;
+    const size = this.imageSize;
+    return picture && size ? { picture, size, stretch: this.data.map.grid.mapStretch ?? null } : null;
   }
 
   /** Whether its picture is read, so that `groundAt` knows (a layer with no picture, or one not yet loaded, knows nothing of its ground). */

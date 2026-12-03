@@ -15,6 +15,8 @@ export interface BoardLevel {
   bottom: number;
   /** The levels below it that it sees through its openings (Atlas's `sees`); unset: every level below. */
   sees?: string[];
+  /** Atlas's `openArt: false`: the level's transparent map pixels do not open its floor (unset: they do). */
+  openArt?: false;
 }
 
 /** The key a level goes by as a layer of the board (`atlas-level:` and its id). */
@@ -36,7 +38,7 @@ export function readLevels(raw: unknown): BoardLevel[] {
     if (!id || !isObj(entry)) continue;
     const bottom = isObj(entry.elevation) && typeof entry.elevation.bottom === 'number' && Number.isFinite(entry.elevation.bottom) ? entry.elevation.bottom : Number.NaN;
     const sees = Array.isArray(entry.sees) ? entry.sees.filter((one): one is string => typeof one === 'string') : null;
-    levels.push({ id, name: text(entry.name), background: text(entry.background), bottom, ...(sees ? { sees } : {}) });
+    levels.push({ id, name: text(entry.name), background: text(entry.background), bottom, ...(sees ? { sees } : {}), ...(entry.openArt === false ? { openArt: false as const } : {}) });
   }
   if (levels.length < 2) return [];
   // Heights that do not tell the floors apart (missing, or all the same): one level's height apart, bottom first.

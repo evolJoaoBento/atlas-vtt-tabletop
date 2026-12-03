@@ -5,12 +5,17 @@
  * places are holes and which levels show in them. Pure: the shaders that cut the floor are `openingCut.ts`'s.
  *
  * What the stack leaves out, as Atlas's does: a level shows at most two levels below (`levelsShownBelow`, MAX_LEVELS_SHOWN_BELOW)
- * and only those it `sees`; the transparent parts of a level's map image are not read here (the board's floors already drop
- * them: the picture's cut-out), so a hole in the image shows the level below through the layer machinery, not through the stack.
+ * and only those it `sees`. The transparent parts of a level's map image are openings too, as Atlas's (`artRaster.ts`): a level's
+ * picture, where the board holds it, is read once (`LevelPicture`) and laid on the stack's grid (Atlas's `artCells`), so its
+ * transparent pixels go through the same stack (its `sees`, its two levels) as a drawn opening does. A level whose picture is not
+ * known (not loaded, a video, unreadable) holds floor everywhere, as Atlas's does until it has read the map.
  */
-import { levelStack, levelsBelow, levelsShownBelow, showsBelow, stackGrid, type LevelStack, type StackLevel } from '../atlasPort/app/levels/levelStack';
+import { levelStack, levelsBelow, levelsShownBelow, showsBelow, stackGrid, type LevelStack, type StackGrid, type StackLevel } from '../atlasPort/app/levels/levelStack';
 import { surfacesOnLevel } from '../atlasPort/app/levels/levelSurfaces';
+import { artCells, type ArtCells } from '../atlasPort/app/levels/artRaster';
+import { NO_STRETCH, type MapStretch } from '../atlasPort/app/grid/mapStretch';
 import type { BoardLevel } from './levels';
+import { artAlphaOf } from './alphaSample';
 
 /** The cut one floor takes: the texels (of `texel` world pixels) of a box, nonzero where the floor is open. */
 export interface OpeningMask {
@@ -36,8 +41,51 @@ export interface OpeningsRead {
   hidden: string[];
 }
 
-function stackLevel(id: string, levels: readonly BoardLevel[], record: Record<string, unknown> | undefined): StackLevel {
-  return { id, surfaces: surfacesOnLevel(record as never, id, levels as never) };
+/** A level's map picture as the board holds it: what the stack reads its transparent parts from. */
+export interface LevelPicture {
+  /** The picture itself (read small, once). */
+  picture: CanvasImageSource & { width: number; height: number };
+  /** The image's own size in pixels (the picture may be a smaller copy of it). */
+  size: { width: number; height: number };
+  /** How Atlas's alignment lays it on the world; null: as it is. */
+  stretch: MapStretch | null;
+}
+
+const numbers = new WeakMap<object, number>();
+let numbered = 0;
+
+/** A number for a picture, the same each time it is asked: what tells that a level's map was replaced by another picture. */
+export function pictureNumber(picture: object): number {
+  let number = numbers.get(picture);
+  if (number === undefined) { number = ++numbered; numbers.set(picture, number); }
+  return number;
+}
+
+/** The art of one picture on one grid: kept while the picture lives (the same level read again, by a surface edit, costs none of it). */
+const laid = new WeakMap<object, Map<string, ArtCells | null>>();
+
+/** Where level `level`'s own map leaves its floor open on `grid` (Atlas's `artCells`); null where it holds floor all over the world. */
+export function artOfLevel(level: BoardLevel, found: LevelPicture | null, grid: StackGrid): ArtCells | null {
+  if (!found) return null;
+  const alpha = artAlphaOf(found.picture);
+  if (!alpha) return null;
+  const stretch = found.stretch ?? NO_STRETCH;
+  const opens = level.openArt !== false;
+  // A whole picture laid level over the world with nothing round it leaves nothing open.
+  const covers = (stretch.rotation ?? 0) === 0 && !stretch.offset && found.size.width * stretch.x >= grid.width - 0.5 && found.size.height * stretch.y >= grid.height - 0.5;
+  if (covers && !(opens && alpha.clear)) return null;
+  const key = `${grid.texel}|${grid.columns}x${grid.rows}|${JSON.stringify(stretch)}|${opens}|${found.size.width}x${found.size.height}`;
+  let kept = laid.get(found.picture);
+  if (!kept) { kept = new Map(); laid.set(found.picture, kept); }
+  if (kept.has(key)) return kept.get(key)!;
+  const cells = artCells({ width: found.size.width, height: found.size.height, alpha: { width: alpha.width, height: alpha.height, opaque: alpha.opaque } }, stretch, opens, grid);
+  const open = cells.box ? cells : null;
+  kept.set(key, open);
+  return open;
+}
+
+function stackLevel(id: string, levels: readonly BoardLevel[], record: Record<string, unknown> | undefined, art: ArtCells | null): StackLevel {
+  return { id, surfaces: surfacesOnLevel(record as never, id, levels as never), ...(art ? { art } : {}) };
 }
 
 /** A stack's open texels as a cut: every texel it shows anything but its own level on. Null for a stack with no holes. */
@@ -53,12 +101,16 @@ export function maskOfStack(stack: LevelStack): OpeningMask | null {
  * The openings of level `viewed` over a world `size` (the scene's levels bottom first, `record` the scene's `levelSurfaces`): null
  * where its floor has none (the common case, and a scene without levels), so nothing is cut, drawn or hidden.
  */
-export function readOpenings(levels: readonly BoardLevel[], viewed: string | null, record: Record<string, unknown> | undefined, size: { width: number; height: number }): OpeningsRead | null {
-  if (viewed === null || levels.length < 2 || !record || size.width <= 0 || size.height <= 0) return null;
+export function readOpenings(levels: readonly BoardLevel[], viewed: string | null, record: Record<string, unknown> | undefined, size: { width: number; height: number }, pictures?: (id: string) => LevelPicture | null): OpeningsRead | null {
+  if (viewed === null || levels.length < 2 || size.width <= 0 || size.height <= 0) return null;
   const grid = stackGrid(size);
+  const artOf = (id: string): ArtCells | null => {
+    const level = levels.find((one) => one.id === id);
+    return level && pictures ? artOfLevel(level, pictures(id), grid) : null;
+  };
   const stackOf = (id: string): LevelStack => levelStack(
-    stackLevel(id, levels, record),
-    levelsBelow(levels as never, id).map((level: { id: string }) => stackLevel(level.id, levels, record)),
+    stackLevel(id, levels, record, artOf(id)),
+    levelsBelow(levels as never, id).map((level: { id: string }) => stackLevel(level.id, levels, record, artOf(level.id))),
     levelsShownBelow(levels as never, id),
     grid,
   );
