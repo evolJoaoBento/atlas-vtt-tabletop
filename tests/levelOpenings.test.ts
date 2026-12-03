@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { floorBelow } from '../src/atlasPort/app/levels/levelSurfaces';
 import { readLevels } from '../src/board/levels';
-import { readOpenings } from '../src/board/levelOpenings';
+import { playerMaskOf, readOpenings } from '../src/board/levelOpenings';
 import { readMapState } from '../src/board/mapModel';
 import { TokenWriter } from '../src/board/tokenWriter';
 import { fakeAtlas } from './fakeAtlasStore';
@@ -178,4 +178,25 @@ test('without an asker (or a landing in no elevator) a drop is as before', async
   assert.deepEqual(await writer.drop('m.atlasmap', [{ id: 't', x: 300, y: 300 }]), []);
   assert.deepEqual(await writer.drop('m.atlasmap', [{ id: 't', x: 800, y: 700 }], undefined, () => true), []);
   assert.deepEqual(log, []);
+});
+
+test("players' cut of a level below: standing only on the cells Atlas shows, open elsewhere, beyond the map and where its own floor is open", () => {
+  const cells = { cellSize: 10, cols: 3, rows: 2, shown: Uint8Array.from([0, 1, 0, 0, 0, 1]) };
+  const mask = playerMaskOf(cells, null);
+  assert.equal(mask.columns, 9);
+  assert.equal(mask.rows, 6);
+  assert.equal(mask.x, -30);
+  assert.equal(mask.y, -20);
+  const at = (x: number, y: number): number => texelAt(mask, x, y);
+  assert.equal(at(15, 5), 0, 'a shown cell stands');
+  assert.equal(at(25, 15), 0);
+  assert.equal(at(5, 5), 255, 'a cell not shown is cut');
+  assert.equal(at(-5, 5), 255, 'beyond the map is cut');
+  assert.equal(at(55, 5), 255);
+  // The level's own openings stay open where its cell shows.
+  const own = { x: 0, y: 0, width: 30, height: 20, columns: 3, rows: 2, data: Uint8Array.from([0, 255, 0, 0, 0, 0]) };
+  assert.equal(texelAt(playerMaskOf(cells, own), 15, 5), 255);
+  assert.equal(texelAt(playerMaskOf(cells, own), 25, 15), 0);
+  // Nothing shown: all cut.
+  assert.ok(playerMaskOf({ ...cells, shown: new Uint8Array(6) }, null).data.every((value) => value === 255));
 });

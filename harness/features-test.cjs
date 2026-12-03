@@ -13565,6 +13565,160 @@ feature('level openings rest', async ({ page, shot }) => {
   await wait(300);
 });
 
+// ── Players see the level below through an opening, as Atlas's below perception shows them ───────────────────────────────
+feature('level below for players', async ({ page, shot }) => {
+  const tool = (call, arg) => page.evaluate(call, arg);
+  const levelsText = (surfaces) => JSON.stringify({ version: 1, state: {
+    background: 'low.png', grid: { size: 70, enabled: true, visible: true, unitDistance: 5 },
+    levels: [{ id: 'ground', elevation: { bottom: 0, top: 10 } }, { id: 'upper', elevation: { bottom: 10, top: 20 }, background: 'up.png' }],
+    objects: { tokens: { low: { id: 'low', x: 350, y: 350, imagePath: 'red.png', name: 'Below', level: 'ground' } }, walls: {}, levelSurfaces: surfaces, pins: {} },
+  } });
+  const square = (id, level, open, x0, y0, x1, y1) => ({ id, kind: 'level-surface', level, open, polygon: [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }] });
+  const hole = { o1: square('o1', 'upper', true, 280, 280, 420, 420) };
+  await tool(() => {
+    const solid = (colour) => { const c = document.createElement('canvas'); c.width = 1200; c.height = 900; const g = c.getContext('2d'); g.fillStyle = colour; g.fillRect(0, 0, 1200, 900); return c.toDataURL('image/png'); };
+    window.boardTest.images['low.png'] = solid('#d02020');
+    window.boardTest.images['up.png'] = solid('#2030d0');
+  });
+  await tool(async ([text]) => {
+    const { board, readMap } = window.boardTest;
+    await board.load(readMap('m.atlasmap', text, 'upper'));
+    board.setStack([['ground', -2]].map(([id, elevation]) => ({ path: `atlas-level:${id}`, elevation, map: readMap('m.atlasmap', text, id), wallHeight: () => null, windowOf: () => null, wallWidth: () => null, wallMaterial: () => null, doorProp: () => null, doorFlip: () => null, lightHeight: () => 1, fogHeight: 1, wallThickness: 0.12, props: [], water: null, stands: { x: 0, y: 0, turn: 0 }, placement: () => null, style: () => 'disc' })));
+    board.camera.goal.yaw = 0; board.camera.goal.pitch = 1.5; board.camera.goal.target.x = 600; board.camera.goal.target.z = 450; board.camera.goal.distance = 1300; board.camera.snap(); board.wake(true);
+  }, [levelsText(hole)]);
+  await wait(900);
+  // The colour of the picture at map place (x, y) at height h, as the players' picture draws it (`for` 'player') or the GM's.
+  const colour = (x, y, who, h = 0) => tool(([x, y, who, h]) => {
+    const { board, project } = window.boardTest;
+    if (who === 'player') board.showFor('player', true);
+    else board.showFor('gm');
+    board.renderer.render(board.scene, board.view);
+    const at = project(x, y, h);
+    const canvas = board.renderer.domElement;
+    const rect = canvas.getBoundingClientRect();
+    const gl = board.renderer.getContext();
+    const px = new Uint8Array(4);
+    gl.readPixels(Math.round((at.x - rect.left) * canvas.width / rect.width), Math.round(canvas.height - (at.y - rect.top) * canvas.height / rect.height), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    board.showFor('gm');
+    return [px[0], px[1], px[2]];
+  }, [x, y, who, h]);
+  const red = (c) => c[0] > c[2] + 30;
+  // What the reader gives: the shown level's cells all seen; the level below shown on the cells `cols` x `rows` hold (10 px each, 120 x 90).
+  const answer = (below, kind = 'ready') => tool(([below, kind]) => {
+    const { board } = window.boardTest;
+    if (kind !== 'ready') { board.setAtlasSight({ kind }, null); return; }
+    const cells = { cellSize: 10, cols: 120, rows: 90, shown: new Uint8Array(120 * 90).fill(1) };
+    const shown = new Uint8Array(120 * 90);
+    if (below) for (let r = below.rows[0]; r <= below.rows[1]; r++) for (let c = below.cols[0]; c <= below.cols[1]; c++) shown[r * 120 + c] = 1;
+    const levels = new Map();
+    if (below && !below.unlisted) levels.set('ground', { cellSize: 10, cols: 120, rows: 90, shown });
+    const sight = { kind: 'ready', seen: new Set(), cells, live: null, seenAt: (x, y) => x >= 0 && y >= 0 && x < 1200 && y < 900, ...(below?.omit ? {} : { below: { levels, tokens: new Set(below?.tokens ?? []) } }) };
+    board.setAtlasSight(sight, null);
+  }, [below, kind]);
+  const piece = () => tool(() => { const view = window.boardTest.board.layerViews.get('atlas-level:ground'); return view.tokens.get('low').piece.object3d.visible; });
+  const passes = (who) => tool((who) => { const { board } = window.boardTest; board.showFor(who === 'player' ? 'player' : 'gm', who === 'player'); const seen = board.layerViews.get('atlas-level:ground').tokens.get('low').piece.object3d.visible; const visible = board.layerViews.get('atlas-level:ground').object3d.visible; board.showFor('gm'); return { seen, visible }; }, who);
+  const WHOLE = { cols: [28, 41], rows: [28, 41] };
+
+  // As today: no answer for the scene (unlit), nothing of the level below in the players' picture; the GM's picture has it.
+  check('level below for players: with no answer about lighting the players\' picture has nothing below (as before)', !red(await colour(350, 350, 'player')) && red(await colour(350, 350, 'gm')));
+  // An answer that shows the level below on the whole opening.
+  await answer(WHOLE);
+  await wait(500);
+  check('level below for players: Atlas\'s answer showing the level below shows it through the hole in the players\' picture', red(await colour(350, 350, 'player')) && red(await colour(330, 330, 'player')) && red(await colour(390, 390, 'player')));
+  check('level below for players: and around the hole it is the shown level\'s', !red(await colour(800, 700, 'player')));
+  check('level below for players: the GM\'s own picture is as it was after the players\' draw', red(await colour(350, 350, 'gm')));
+  await shot('level-below-players');
+  // Only the left half of the hole shown (the right half under the lower level's fog, or dark): the right half shows nothing of it, the left does.
+  await answer({ cols: [28, 34], rows: [28, 41] });
+  await wait(300);
+  const left = await colour(320, 330, 'player'), right = await colour(385, 330, 'player');
+  check('level below for players: where the answer does not show the level (fog, darkness) the hole shows nothing of it', red(left) && !red(right), JSON.stringify({ left, right }));
+  check('level below for players: and the GM still has all of it', red(await colour(385, 330, 'gm')));
+  // A tilted camera sees the lower floor under the hole's right half at an angle: the cut is by the floor's own place, so it stays hidden.
+  await tool(() => { const { board } = window.boardTest; board.camera.goal.pitch = 1.0; board.camera.snap(); board.wake(true); });
+  await wait(300);
+  // Red pixels of the lower floor (the shown floor is blue) to the right of the line the cells shown end at (x 350 of the lower floor), and left of it.
+  const oblique = await tool(() => {
+    const { board, project } = window.boardTest;
+    board.showFor('player', true);
+    board.renderer.render(board.scene, board.view);
+    const canvas = board.renderer.domElement, rect = canvas.getBoundingClientRect();
+    const edge = project(352, 330, -140);
+    const bx = Math.round((edge.x - rect.left) * canvas.width / rect.width);
+    const gl = board.renderer.getContext();
+    const px = new Uint8Array(canvas.width * canvas.height * 4);
+    gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    let leftRed = 0, rightRed = 0;
+    const box = { x0: 1e9, x1: -1, y0: 1e9, y1: -1, sample: null };
+    for (let i = 0; i < px.length; i += 4) {
+      if (!(px[i] > 100 && px[i] > px[i + 1] + 60 && px[i] > px[i + 2] + 60)) continue;
+      const x = (i / 4) % canvas.width, y = Math.floor(i / 4 / canvas.width);
+      if (x > bx + 3) { rightRed++; box.x0 = Math.min(box.x0, x); box.x1 = Math.max(box.x1, x); box.y0 = Math.min(box.y0, y); box.y1 = Math.max(box.y1, y); box.sample ??= [px[i], px[i + 1], px[i + 2]]; } else if (x < bx - 3) leftRed++;
+    }
+    board.showFor('gm');
+    return { leftRed, rightRed, bx, box, size: [canvas.width, canvas.height] };
+  });
+  check('level below for players: a tilted camera shows nothing of the lower floor beyond the cells shown, either', oblique.leftRed > 20 && oblique.rightRed === 0, JSON.stringify(oblique));
+  await tool(() => { const { board } = window.boardTest; board.camera.goal.pitch = 1.5; board.camera.snap(); board.wake(true); });
+  // A level the answer does not list shows nothing; so does an answer with no levels below at all, and a pending one.
+  await answer({ ...WHOLE, unlisted: true });
+  await wait(300);
+  check('level below for players: a level the answer does not list shows nothing', !red(await colour(350, 350, 'player')) && red(await colour(350, 350, 'gm')));
+  await answer({ ...WHOLE, omit: true });
+  await wait(300);
+  check('level below for players: an answer with no part for the levels below shows nothing of them', !red(await colour(350, 350, 'player')));
+  await answer(WHOLE, 'pending');
+  await wait(300);
+  check('level below for players: a pending answer shows nothing', !red(await colour(350, 350, 'player')));
+  // Tokens: the one below stands there for the GM; players have it only where Atlas perceives it.
+  await answer({ ...WHOLE, tokens: [] });
+  await wait(300);
+  const hiddenToken = await passes('player');
+  check('level below for players: a token of the level below that Atlas does not show them is not drawn, and the GM\'s draw has it back', hiddenToken.visible === true && hiddenToken.seen === false && (await piece()) === true, JSON.stringify(hiddenToken));
+  await answer({ ...WHOLE, tokens: ['low'] });
+  await wait(300);
+  const shownToken = await passes('player');
+  check('level below for players: the token Atlas shows them is drawn', shownToken.visible === true && shownToken.seen === true, JSON.stringify(shownToken));
+  // The session view (the GM's board in the players' look) is held back the same way.
+  await answer({ cols: [28, 34], rows: [28, 41], tokens: [] });
+  await tool(() => { const { board } = window.boardTest; board.sessionView = true; board.wake(true); });
+  await wait(500);
+  const session = { left: await tool(() => { const { board } = window.boardTest; board.showFor('player'); const v = board.layerViews.get('atlas-level:ground'); const r = { visible: v.object3d.visible, token: v.tokens.get('low').piece.object3d.visible }; board.showFor('gm'); return r; }) };
+  check('level below for players: the session view is held back as the window is (the layer drawn, its token not)', session.left.visible === true && session.left.token === false, JSON.stringify(session));
+  await tool(() => { const { board } = window.boardTest; board.sessionView = false; board.showFor('gm'); });
+  // No opening: no cut made for a player, nothing held back.
+  await tool(() => { const { pinStore } = window.boardTest; pinStore.setState({ objects: { ...pinStore.getState().objects, levelSurfaces: {} } }); });
+  await wait(500);
+  const none = await tool(() => { const { board } = window.boardTest; return { cuts: board.openingCuts.size, read: board.openingsRead, held: [...board.layerViews.values()].some((v) => v.holdsBack) }; });
+  check('level below for players: with no opening there is no cut and nothing held back', none.cuts === 0 && none.read === null && !none.held, JSON.stringify(none));
+  // Cost: the board's own work per frame with a level below shown to players is the same as without.
+  const turn = (cpu) => tool((cpu) => new Promise((resolve) => {
+    const { board } = window.boardTest;
+    const draw = board.renderer.render, tilt = board.tilt?.render;
+    if (cpu) { board.renderer.render = () => {}; if (board.tilt) board.tilt.render = () => {}; }
+    const times = [];
+    let last = performance.now(), n = 0;
+    const step = () => {
+      const now = performance.now();
+      times.push(now - last); last = now;
+      board.camera.goal.yaw += 0.03; board.camera.snap(); board.wake();
+      if (++n < 160) requestAnimationFrame(step);
+      else { board.renderer.render = draw; if (board.tilt) board.tilt.render = tilt; const t = times.slice(10).sort((a, b) => a - b); resolve({ median: t[Math.floor(t.length / 2)] }); }
+    };
+    requestAnimationFrame(step);
+  }), cpu);
+  await turn(true);
+  const off = await turn(true);
+  await tool(() => { const { pinStore } = window.boardTest; pinStore.setState({ objects: { ...pinStore.getState().objects, levelSurfaces: { o1: { id: 'o1', kind: 'level-surface', level: 'upper', open: true, polygon: [{ x: 280, y: 280 }, { x: 420, y: 280 }, { x: 420, y: 420 }, { x: 280, y: 420 }] } } } }); });
+  await answer(WHOLE);
+  await wait(700);
+  await turn(true);
+  const on = await turn(true);
+  console.log('LEVEL BELOW PLAYERS FRAME TIME', JSON.stringify({ off, on }));
+  check('level below for players cost: turning the camera with a level below held back for players costs within 2 ms of none (median, the board\'s own work per frame)', on.median - off.median <= 2, JSON.stringify({ off, on }));
+  await tool(() => { const { board } = window.boardTest; board.setAtlasSight({ kind: 'unlit' }, null); board.setStack([]); });
+});
+
 // ── A player's board: the openings Connect sends cut the floor (nothing is drawn below) ────────────────────────────────
 playerFeature('player openings', async ({ page }) => {
   await prepare(page);

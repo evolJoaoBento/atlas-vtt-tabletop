@@ -13,30 +13,82 @@ import { sameMask, type OpeningMask } from './levelOpenings';
  */
 export class OpeningCut {
   private texture: THREE.DataTexture | null = null;
+  /** What players are shown of the floor, where it is not what the GM sees (a level below: `setPlayer`); drawn by `useFor(true)`. */
+  private playerTexture: THREE.DataTexture | null = null;
+  private playerFrame: THREE.Vector4 | null = null;
   /** The mask's corner and one over its size, in world units (x, z): the shader finds a texel by them. */
   readonly frame = { value: new THREE.Vector4() };
   readonly mask = { value: null as THREE.DataTexture | null };
+  private readonly gmFrame = new THREE.Vector4();
   /** The mask it holds, so the same one again is not uploaded again. */
   private held: OpeningMask | null = null;
+  private heldPlayer: OpeningMask | null = null;
+  private forPlayer = false;
 
-  set(source: OpeningMask): void {
-    if (this.held && sameMask(this.held, source)) return;
-    this.held = source;
+  private static make(source: OpeningMask): THREE.DataTexture {
     const texture = new THREE.DataTexture(source.data, source.columns, source.rows, THREE.RedFormat, THREE.UnsignedByteType);
     texture.minFilter = THREE.NearestFilter;
     texture.magFilter = THREE.NearestFilter;
     texture.unpackAlignment = 1;
     texture.needsUpdate = true;
+    return texture;
+  }
+
+  set(source: OpeningMask): void {
+    if (this.held && sameMask(this.held, source)) return;
+    this.held = source;
     this.texture?.dispose();
-    this.texture = texture;
-    this.mask.value = texture;
-    this.frame.value.set(source.x, source.y, 1 / source.width, 1 / source.height);
+    this.texture = OpeningCut.make(source);
+    this.gmFrame.set(source.x, source.y, 1 / source.width, 1 / source.height);
+    this.bind();
+  }
+
+  /**
+   * The cut players see (null: the GM's again): a second mask on the same floor, swapped in with `useFor(true)` while the players' picture is
+   * drawn. Swapping costs a pointer, not an upload, so the one scene can be drawn for both in a frame.
+   */
+  setPlayer(source: OpeningMask | null): void {
+    if (source === null) {
+      if (!this.heldPlayer) return;
+      this.heldPlayer = null;
+      this.playerTexture?.dispose();
+      this.playerTexture = null;
+      this.playerFrame = null;
+    } else {
+      if (this.heldPlayer && sameMask(this.heldPlayer, source)) return;
+      this.heldPlayer = source;
+      this.playerTexture?.dispose();
+      this.playerTexture = OpeningCut.make(source);
+      this.playerFrame = new THREE.Vector4(source.x, source.y, 1 / source.width, 1 / source.height);
+    }
+    this.bind();
+  }
+
+  /** Which cut the next draw reads: the players' (where it has one) or the GM's. */
+  useFor(player: boolean): void {
+    if (player === this.forPlayer) return;
+    this.forPlayer = player;
+    this.bind();
+  }
+
+  get hasPlayer(): boolean {
+    return this.heldPlayer !== null;
+  }
+
+  private bind(): void {
+    const player = this.forPlayer && this.playerTexture !== null && this.playerFrame !== null;
+    this.mask.value = player ? this.playerTexture : this.texture;
+    this.frame.value.copy(player ? this.playerFrame! : this.gmFrame);
   }
 
   dispose(): void {
     this.texture?.dispose();
+    this.playerTexture?.dispose();
     this.texture = null;
+    this.playerTexture = null;
     this.held = null;
+    this.heldPlayer = null;
+    this.playerFrame = null;
   }
 }
 

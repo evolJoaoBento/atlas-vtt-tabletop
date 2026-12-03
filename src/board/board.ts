@@ -74,7 +74,7 @@ import { LayerRuler } from './layerRuler';
 import { PlacementGizmo, type GizmoPart } from './placementGizmo';
 import { carryView, isNoPlacement, NO_PLACEMENT, snapTurn, turnAbout, turnStep, wrapTurn, type Placement } from './layerPlacement';
 import { ElevationLayerView, type ElevationLayerData, type ElevationLayerShape } from './elevationLayer';
-import { pictureNumber, readOpenings, type LevelPicture, type OpeningMask, type OpeningsRead } from './levelOpenings';
+import { pictureNumber, playerMaskOf, readOpenings, type LevelPicture, type OpeningMask, type OpeningsRead } from './levelOpenings';
 import { OpeningCut } from './openingCut';
 import { ShapeEditor } from './shapeEditor';
 import { DEFAULT_GROUND, fogRange, planeReach, readGround, type GroundSettings } from './ground';
@@ -882,6 +882,8 @@ export class Board {
   private readonly openingCuts = new Map<string, OpeningCut>();
   /** The layers below the level shown that none of its openings shows: not drawn while it has openings (Atlas's `showsBelow`, `sees`, two levels). */
   private closedLayers: ReadonlySet<string> = new Set();
+  /** What the levels below were last held back from players by (`applyBelowSight`): Atlas's answer, the openings and the layers. */
+  private belowFrom: { below: unknown; read: OpeningsRead | null; layers: string } | null = null;
   /**
    * What players are shown of the lit scene, as Atlas works it out (`setAtlasSight`, fusion 4D): the keys
    * `t:<token id>` and `p:<prop id>` of what stands in their sight, or null while the scene is unlit (nothing is
@@ -1594,6 +1596,7 @@ export class Board {
     this.atlasPov = pov ?? UNLIT;
     this.sightRevision++;
     this.syncExplored();
+    this.applyBelowSight();
     this.wake(true);
   }
 
@@ -1685,13 +1688,32 @@ export class Board {
       target.update(shownOf(mask.cells), { cols, rows, size: cellSize, startX: 0, startY: 0 }, this.size, veilHeight);
     };
     this.veilSight.setColor(map.lighting.unexploredColor);
-    veil(this.veilSight, sightMask, (cells) => (players.kind === 'ready' ? this.liftedCells(cells, players.live) : null) ?? cells.shown);
+    veil(this.veilSight, sightMask, (cells) => this.withBelowCells((players.kind === 'ready' ? this.liftedCells(cells, players.live) : null) ?? cells.shown, cells, players));
     veil(this.veilPov, povMask);
     const differs = (a: Set<string> | null, b: Set<string> | null): boolean => (a === null) !== (b === null) || (a !== null && b !== null && (a.size !== b.size || [...a].some((item) => !b.has(item))));
     const changed = differs(seen, this.sight) || differs(from, this.povSight);
     this.sight = seen;
     this.povSight = from;
     return changed;
+  }
+
+  /**
+   * `shown` with the cells lifted where Atlas shows players a level below through an opening: its picture there is the level's own (its
+   * sight, light and fog), whatever the shown level sees at that place. A fresh array, or `shown` itself where nothing lifts.
+   */
+  private withBelowCells(shown: Uint8Array, cells: SightCells, players: BoardSight): Uint8Array {
+    if (players.kind !== 'ready' || !players.below || players.below.levels.size === 0 || !this.openingsRead) return shown;
+    let out = shown;
+    for (const [id, level] of players.below.levels) {
+      if (level.cellSize !== cells.cellSize || level.cols !== cells.cols || level.rows !== cells.rows) continue;
+      if (!this.openingsRead.below.some((one) => one.id === id)) continue;
+      for (let i = 0; i < level.shown.length; i++) {
+        if (level.shown[i] !== 1 || out[i] === 1) continue;
+        if (out === shown) out = shown.slice();
+        out[i] = 1;
+      }
+    }
+    return out;
   }
 
   /**
@@ -6165,7 +6187,48 @@ export class Board {
     if (changed) {
       for (const [key, view] of this.layerViews) view.object3d.visible = this.host.layerHidden?.(key) !== true && !closed.has(key);
     }
+    this.belowFrom = null;
+    this.applyBelowSight();
+    // The veil lifts where a level below shows through an opening: it follows the openings.
+    this.sightKey = '';
     this.wake(true);
+  }
+
+  /**
+   * Holds the levels below back from players: through the shown level's openings they see a level's floor, shapes and liquids only on the
+   * cells Atlas's below perception shows them (the reader's answer: in the level's sight and light, not under its fog), and of what stands
+   * on it the tokens Atlas shows them and the props on shown ground. A level the answer does not list shows nothing. Nothing is made while
+   * there is no opening or no level below drawn, and a layer with no answer is whole for the GM as before.
+   */
+  private applyBelowSight(): void {
+    const read = this.openingsRead;
+    const sight = this.atlasSight;
+    const below = sight.kind === 'ready' ? sight.below : undefined;
+    const layers = [...this.layerViews.keys(), ...this.parked.keys()].join('|');
+    const from = this.belowFrom;
+    if (from && from.below === below && from.read === read && from.layers === layers) return;
+    if (!from && !read && !below) return;
+    this.belowFrom = { below, read, layers };
+    for (const [key, view] of [...this.layerViews, ...this.parked]) {
+      const id = key.startsWith(LEVEL_KEY) ? key.slice(LEVEL_KEY.length) : null;
+      const entry = id !== null && below ? below.levels.get(id) : undefined;
+      const through = id !== null ? read?.below.find((one) => one.id === id) : undefined;
+      let cut = this.openingCuts.get(key);
+      if (!entry || !through || !entry.shown.includes(1)) {
+        view.setPlayerSight(null);
+        if (cut && !through?.mask) { view.setOpenings(null); cut.dispose(); this.openingCuts.delete(key); } else cut?.setPlayer(null);
+        continue;
+      }
+      if (!cut) {
+        cut = new OpeningCut();
+        cut.set({ x: 0, y: 0, width: Math.max(1, this.size.width), height: Math.max(1, this.size.height), columns: 1, rows: 1, data: new Uint8Array(1) });
+        this.openingCuts.set(key, cut);
+        view.setOpenings(cut);
+      }
+      cut.setPlayer(playerMaskOf(entry, through.mask));
+      const tokens = below!.tokens;
+      view.setPlayerSight({ tokens, allowed: (x, z) => cellShown(entry, x, z) });
+    }
   }
 
   /**
@@ -8153,8 +8216,14 @@ export class Board {
     // The GM's own board in session view keeps the scenes stacked on it, as a player's board does.
     const ownBoard = !gm && (this.audience === 'player' || !window);
     const sighted = !revealed && ((gm && this.povSight !== null) || (ownBoard && this.sight !== null));
+    // The GM's board in the players' look (the window, the session view) shows a level below only through an opening and only what Atlas's
+    // below perception shows players (`applyBelowSight`); a scene with no lighting has no such answer and keeps what it showed.
+    const held = !gm && !revealed && this.audience === 'gm' && this.atlasSight.kind !== 'unlit';
     for (const [key, view] of this.layerViews) {
-      view.setVisible((gm || ownBoard) && !this.closedLayers.has(key));
+      const level = key.startsWith(LEVEL_KEY) && view.elevation < 0;
+      const gated = held && level;
+      view.setVisible(gated ? view.holdsBack && !this.closedLayers.has(key) : (gm || ownBoard) && !this.closedLayers.has(key));
+      view.showFor(gated ? 'player' : 'gm');
       view.setBlackout(sighted && view.elevation > 0);
     }
   }

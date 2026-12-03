@@ -134,3 +134,26 @@ export function sameMask(a: OpeningMask | null, b: OpeningMask | null): boolean 
   if (!a || !b) return false;
   return a.x === b.x && a.y === b.y && a.columns === b.columns && a.rows === b.rows && a.width === b.width && a.height === b.height && a.data.length === b.data.length && a.data.every((value, index) => value === b.data[index]);
 }
+
+/**
+ * The cut players see of a level shown through an opening (`atlasSight.ts`'s `below`): open (255) wherever its ground is not shown to them
+ * and wherever the level's own floor is open (`own`, sampled at the cell's centre), standing (0) on the cells that show. The mask reaches a
+ * whole map's width beyond the map each way, all of it open, so nothing of the level shows outside the cells the reader answered for.
+ */
+export function playerMaskOf(cells: { cellSize: number; cols: number; rows: number; shown: Uint8Array }, own: OpeningMask | null): OpeningMask {
+  const { cellSize, cols, rows } = cells;
+  const columns = cols * 3;
+  const data = new Uint8Array(columns * rows * 3).fill(255);
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < cols; col++) {
+      let open = cells.shown[row * cols + col] !== 1;
+      if (!open && own) {
+        const tx = Math.floor(((col + 0.5) * cellSize - own.x) / own.width * own.columns);
+        const ty = Math.floor(((row + 0.5) * cellSize - own.y) / own.height * own.rows);
+        if (tx >= 0 && ty >= 0 && tx < own.columns && ty < own.rows && own.data[ty * own.columns + tx]! > 0) open = true;
+      }
+      data[(row + rows) * columns + col + cols] = open ? 255 : 0;
+    }
+  }
+  return { x: -cols * cellSize, y: -rows * cellSize, width: columns * cellSize, height: rows * 3 * cellSize, columns, rows: rows * 3, data };
+}

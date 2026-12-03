@@ -65,6 +65,12 @@ export interface ElevationLayerData {
   style(tokenId: string): TokenStyle;
 }
 
+/** What players are shown of a level seen through an opening: its tokens, and where its ground shows (world points). */
+export interface LayerSight {
+  tokens: ReadonlySet<string>;
+  allowed(x: number, z: number): boolean;
+}
+
 /** What a layer takes from the board it is drawn in. */
 export interface ElevationLayerHost {
   wallLook: WallLookup['look'];
@@ -675,9 +681,47 @@ export class ElevationLayerView {
     this.host.wake();
   }
 
-  /** Only the GM sees a layer. */
+  /** Only the GM sees a layer, unless a player's picture shows it through an opening (`setPlayerSight`). */
   setVisible(visible: boolean): void {
     this.object3d.visible = visible;
+  }
+
+  /**
+   * What a player is shown of this level through an opening, as Atlas's below perception answers (`atlasSight.ts`'s `below`; null: nothing
+   * is held back, as the GM sees it). While it is held the player's draw shows the floor, shapes and liquids only where the cut says,
+   * the tokens Atlas shows players and the props standing on shown ground, and no walls; `showFor` puts the GM's draw back.
+   */
+  setPlayerSight(sight: LayerSight | null): void {
+    this.playerSight = sight;
+    this.host.wake();
+  }
+
+  private playerSight: LayerSight | null = null;
+
+  /** Whether players are shown some of it (`setPlayerSight` was given what they see). */
+  get holdsBack(): boolean {
+    return this.playerSight !== null;
+  }
+  /** What the last `showFor` hid, so the GM's draw puts it back (and a layer never held back does no work). */
+  private held = false;
+  private readonly spot = new THREE.Vector3();
+
+  /** Shows the layer as `viewer` sees it, for the next draw: the GM everything, a player what `setPlayerSight` leaves. */
+  showFor(viewer: 'gm' | 'player'): void {
+    const sight = viewer === 'player' ? this.playerSight : null;
+    this.cut?.useFor(sight !== null);
+    if (sight === null && !this.held) return;
+    this.held = sight !== null;
+    this.walls.object3d.visible = sight === null;
+    this.rig.show(sight === null ? 'gm' : 'player');
+    for (const [id, entry] of this.tokens) entry.piece.object3d.visible = sight === null || sight.tokens.has(id);
+    if (this.props.size === 0) return;
+    if (sight) this.object3d.updateWorldMatrix(true, false);
+    for (const piece of this.props.values()) {
+      if (!sight) { piece.object3d.visible = true; continue; }
+      this.spot.set(piece.object3d.position.x, 0, piece.object3d.position.z).applyMatrix4(this.object3d.matrixWorld);
+      piece.object3d.visible = sight.allowed(this.spot.x, this.spot.z);
+    }
   }
 
   /** Lets go of the lamps' shadow maps (see `LightRig.releaseShadows`). */
