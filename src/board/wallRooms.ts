@@ -7,8 +7,9 @@
  * nothing else: a stroke is one `editWalls` write, so one undo step. What the board adds is where the pointer lands (the floor
  * point it is handed) and the preview of the shape (`RoomsPreview`, drawn by the board on the floor).
  *
- * The bucket is not here: it pours over the map's art, which the board cannot read (Atlas has it behind an experimental
- * switch too, and leaves it out while that is off).
+ * The bucket (Atlas's experimental `roomBucket`) is a brush stroke that pours on release instead of carving its trail
+ * (`wallBucket.ts`), unless Alt turns it into its brush alone; the tool's view hands the shape over as `bucket` only where the
+ * switch is on and the map's art can be read.
  */
 import { strokePolygons } from '../atlasPort/app/lighting/exploredEdits';
 import { roomDoor } from '../atlasPort/app/lighting/roomDoor';
@@ -18,6 +19,7 @@ import { wallSpaces } from '../atlasPort/app/lighting/wallSpaces';
 import { levelObjects } from '../atlasPort/app/levels/levelObjects';
 import { closesDraft } from '../atlasPort/app/pixi/areas/areaGeometry';
 import { wallEndReach } from '../atlasPort/app/pixi/lighting/wallEnds';
+import { DEFAULT_CELL } from '../atlasPort/app/pixi/lighting/roomBucket';
 import { roomSizesOf } from '../atlasPort/app/stores/roomsSlice';
 import { AxisLock } from '../atlasPort/app/tools/axisLock';
 import { pulled } from '../atlasPort/app/tools/stabilizer';
@@ -25,6 +27,7 @@ import { ShapeStroke } from '../atlasPort/app/tools/shapeStroke';
 import { switchApplies } from '../atlasPort/app/types/toolSwitches';
 import { wallList } from '../atlasPort/app/vision/wallList';
 import type { Point, RoomsPreview } from './wallPick';
+import { BoardBucket, type BucketHost, type BucketTrail } from './wallBucket';
 
 /** Atlas's store as far as the Rooms mode reads and writes it. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -45,6 +48,8 @@ export interface RoomsHost {
   zoom(): number;
   /** What is under way changed: the preview is made again. */
   changed(): void;
+  /** The bucket's side of the board (the picture it pours over, the notice, reduced motion); absent where the board has none. */
+  bucket?: Omit<BucketHost, 'floor' | 'carve' | 'changed'> & { reduced(): boolean };
 }
 
 export class BoardRooms {
@@ -61,8 +66,17 @@ export class BoardRooms {
   private door: { from: Point; secret: boolean } | null = null;
   /** The stroke under way fills rock back in. */
   private filling = false;
+  /** Alt was held at the last press or move: the bucket pours nothing, its brush alone does the opposite. */
+  private altHeld = false;
+  /** The bucket, made at the first pour. */
+  private bucket: BoardBucket | null = null;
 
   constructor(private readonly host: RoomsHost) {}
+
+  /** The shape chosen is the bucket and Alt does not hold it back: a stroke's release pours. */
+  private get pours(): boolean {
+    return this.host.state().roomTool.shape === 'bucket' && !this.altHeld && !!this.host.bucket;
+  }
 
   /** A shape, a polygon's corners or a door is under way: the presses until it ends are the mode's own. */
   get busy(): boolean {
@@ -88,23 +102,26 @@ export class BoardRooms {
       return;
     }
     this.filling = (roomTool.action === 'fill') !== keys.alt;
+    this.altHeld = keys.alt;
     if (shape === 'polygon') {
       if (closesDraft(this.draft, point, this.host.zoom())) this.closeDraft();
       else this.draft.push(at);
     } else {
-      this.stroke.mode = shape;
+      // A bucket is dragged like a brush: it pours from every point of the path on release, and carves the brush's trail too.
+      this.stroke.mode = shape === 'bucket' ? 'brush' : shape;
       this.stroke.brushRadius = roomSizesOf(state).brushSize;
       this.stroke.begin(at);
       this.brush = at;
       this.lead = null;
       this.axisLock.reset();
-      if (shape === 'brush') this.pointer = at;
+      if (this.stroke.mode === 'brush') this.pointer = at;
     }
     this.host.changed();
   }
 
   pointerMove(point: Point, keys: RoomKeys): void {
     const brushing = this.stroke.mode === 'brush' && this.stroke.active;
+    if (this.stroke.active) this.altHeld = keys.alt;
     this.pointer = brushing ? this.follow(point, keys.shift) : this.snapped(point, keys.shift);
     this.takeAlt(keys.alt);
     if (this.stroke.active) this.stroke.extend(this.stroke.mode === 'rectangle' || brushing ? this.pointer : point);
@@ -124,7 +141,8 @@ export class BoardRooms {
     // The stroke ended where the brush trailed to; the brush goes back under the pointer.
     this.brush = null;
     this.lead = null;
-    if (shape) this.apply(areaOf(strokePolygons(shape)));
+    if (shape && this.pours && shape.type === 'brush') this.pour(shape);
+    else if (shape) this.apply(areaOf(strokePolygons(shape)));
     this.host.changed();
   }
 
@@ -152,6 +170,8 @@ export class BoardRooms {
   }
 
   stop(): void {
+    // A pour still spreading is carved at once, and one not answered yet is dropped (Atlas's `RoomEditor.stop`).
+    this.bucket?.settle();
     this.door = null;
     this.stroke.cancel();
     this.brush = null;
@@ -195,6 +215,28 @@ export class BoardRooms {
     state.editWalls(remove, add);
   }
 
+  /** Pours the bucket along a finished stroke at the scene's sizes: carved or filled once the water has reached its walls, one edit. */
+  private pour(trail: BucketTrail): void {
+    const state = this.host.state();
+    const options = { radius: roomSizesOf(state).bucketRadius, cell: state.grid?.size ?? DEFAULT_CELL, sensitivity: state.roomTool.bucketSensitivity };
+    this.bucketOf().pour(trail, this.filling, options).catch((error: unknown) => console.error('[Tabletop] The bucket failed:', error));
+  }
+
+  private bucketOf(): BoardBucket {
+    const side = this.host.bucket!;
+    return this.bucket ??= new BoardBucket({
+      ...side,
+      floor: () => wallSpaces(wallsOf(this.host.state())),
+      carve: (area, filling) => this.apply(area, filling),
+      changed: () => this.host.changed(),
+    }, side.reduced);
+  }
+
+  destroy(): void {
+    this.bucket?.destroy();
+    this.bucket = null;
+  }
+
   /** Carves `area` or fills it in, as one edit of the level's walls and one undo step. */
   private apply(area: RoomArea, filling = this.filling): void {
     if (area.length === 0) return;
@@ -213,7 +255,7 @@ export class BoardRooms {
     const state = this.host.state();
     const { grid, roomTool } = state;
     // The brush takes Shift for a straight stroke (`AxisLock`), never the grid.
-    const freehand = roomTool.action !== 'door' && shapeOf(roomTool) === 'brush';
+    const freehand = roomTool.action !== 'door' && ['brush', 'bucket'].includes(shapeOf(roomTool));
     if (!switchApplies(state as never, 'roomSnap', shift) || freehand || !grid || grid.type !== 'square' || !(grid.size > 0)) return point;
     const snap = (v: number, offset: number): number => Math.round((v - offset) / grid.size) * grid.size + offset;
     return { x: snap(point.x, grid.offsetX), y: snap(point.y, grid.offsetY) };
@@ -234,6 +276,7 @@ export class BoardRooms {
   /** Alt held or not while nothing is under way: what the next stroke does. A stroke keeps what its press chose. */
   private takeAlt(alt: boolean): void {
     if (this.stroke.active || this.draft.length > 0) return;
+    this.altHeld = alt;
     this.filling = (this.host.state().roomTool.action === 'fill') !== alt;
   }
 
@@ -252,10 +295,16 @@ export class BoardRooms {
     const door = roomTool.action === 'door';
     const out: RoomsPreview = { filling: this.filling, polygon: null, line: [], dots: [], trail: null, ring: null, lead: this.lead };
     let any = false;
-    if (!door && this.pointer && shape === 'brush') {
-      out.ring = { at: this.pointer, radius: this.stroke.active ? this.stroke.brushRadius : roomSizesOf(state).brushSize };
+    if (!door && this.pointer && (shape === 'brush' || shape === 'bucket')) {
+      const pours = this.pours;
+      const sizes = roomSizesOf(state);
+      // The brush's ring, or the reach of the bucket about to be poured with the brush's ring inside it.
+      out.ring = { at: this.pointer, radius: pours ? sizes.bucketRadius : this.stroke.active ? this.stroke.brushRadius : sizes.brushSize };
+      if (pours) out.inner = sizes.brushSize;
       any = true;
     }
+    const water = this.bucket?.water ?? null;
+    if (water) { out.water = water; any = true; }
     if (!door && this.draft.length > 0) {
       out.dots = [...this.draft];
       out.line = this.pointer ? [...this.draft, this.pointer] : [...this.draft];
@@ -283,7 +332,7 @@ export class BoardRooms {
 /** The walls of the level the state shows, by id. */
 const wallsOf = (state: RoomsState): Record<string, any> => (levelObjects(state as never) as { walls?: Record<string, any> }).walls ?? {};
 
-/** The shape a stroke has: the bucket (which the board has not) is the rectangle, as Atlas's bar does while the bucket is off. */
-function shapeOf(roomTool: { shape: string }): 'rectangle' | 'polygon' | 'lasso' | 'brush' {
-  return roomTool.shape === 'polygon' || roomTool.shape === 'lasso' || roomTool.shape === 'brush' ? roomTool.shape : 'rectangle';
+/** The shape a stroke has (the tool's view makes the bucket a rectangle where the board cannot pour one). */
+function shapeOf(roomTool: { shape: string }): 'rectangle' | 'polygon' | 'lasso' | 'brush' | 'bucket' {
+  return roomTool.shape === 'polygon' || roomTool.shape === 'lasso' || roomTool.shape === 'brush' || roomTool.shape === 'bucket' ? roomTool.shape : 'rectangle';
 }

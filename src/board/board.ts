@@ -74,6 +74,7 @@ import { LayerRuler } from './layerRuler';
 import { PlacementGizmo, type GizmoPart } from './placementGizmo';
 import { carryView, isNoPlacement, NO_PLACEMENT, snapTurn, turnAbout, turnStep, wrapTurn, type Placement } from './layerPlacement';
 import { ElevationLayerView, type ElevationLayerData, type ElevationLayerShape } from './elevationLayer';
+import type { BucketPicture } from './wallBucket';
 import { pictureNumber, playerMaskOf, readOpenings, type LevelPicture, type OpeningMask, type OpeningsRead } from './levelOpenings';
 import { OpeningCut } from './openingCut';
 import { ShapeEditor } from './shapeEditor';
@@ -165,7 +166,8 @@ import { ArViewers, isViewerPose, type ViewerPose } from './arViewers';
 import { groupLabel, TABLE_SQUARES_MM, type SavedArTable } from '../arTable';
 import { MATERIAL_DRAG_TYPE, MATERIAL_TEXT_PREFIX, materialDrag, type LoadedMaterial } from '../materials';
 import { Impacts } from './impact';
-import { opaqueAt } from './alphaSample';
+import { artAlphaOf, opaqueAt } from './alphaSample';
+import { outlinesWithHoles, ringPoints } from '../atlasPort/app/lighting/rooms';
 import { CinemaOverlay } from '../cutscene/cinemaOverlay';
 import { drivenView, type CinematicDriver, type Heading } from '../cutscene/drivenView';
 import { enterLeave } from '../cutscene/timeline';
@@ -6254,17 +6256,33 @@ export class Board {
     this.explored.setOpenings(cut);
   }
 
+  /** The picture of the map shown (the level shown, or the scene's one map); null where it is not loaded or is a video. */
+  private shownPicture(): LevelPicture | null {
+    const map = this.map;
+    if (!map) return null;
+    const texture = (this.surface?.imageMaterial as THREE.MeshStandardMaterial | undefined)?.map ?? null;
+    const picture = texture?.image as (CanvasImageSource & { width: number; height: number }) | undefined;
+    const size = mapImageSize(texture);
+    return picture && size && !this.video ? { picture, size, stretch: map.grid.mapStretch ?? null } : null;
+  }
+
   /** A level's map picture as the stack reads it (`levelOpenings.ts`): the shown level's, or a layer's; null where it is not loaded. */
   private levelPicture(id: string): LevelPicture | null {
     const map = this.map;
     if (!map) return null;
-    if (id === map.level) {
-      const texture = (this.surface?.imageMaterial as THREE.MeshStandardMaterial | undefined)?.map ?? null;
-      const picture = texture?.image as (CanvasImageSource & { width: number; height: number }) | undefined;
-      const size = mapImageSize(texture);
-      return picture && size && !this.video ? { picture, size, stretch: map.grid.mapStretch ?? null } : null;
-    }
+    if (id === map.level) return this.shownPicture();
     return (this.layerViews.get(LEVEL_KEY + id) ?? this.parked.get(LEVEL_KEY + id))?.levelPicture() ?? null;
+  }
+
+  /**
+   * The shown level's picture for the Rooms bucket (`wallBucket.ts`): the picture the openings read, with a number that tells another
+   * picture was put up; null where there is none or its art cannot be read (the overview the openings read is made once and kept).
+   */
+  bucketPicture(): BucketPicture | null {
+    const map = this.map;
+    const found = map ? this.shownPicture() : null;
+    if (!found || artAlphaOf(found.picture) === null) return null;
+    return { found, key: String(pictureNumber(found.picture)) };
   }
 
   /** Gives a floor its cut (or takes it away, and lets the mask go), keeping the same cut while the floor has one. */
@@ -6728,7 +6746,9 @@ export class Board {
       doc.body.appendChild(this.wallMarksSvg);
     }
     const out = this.wallMarksSvg;
-    const key = this.viewKey();
+    // The bucket's water spreads and fades while the camera stands: its step is part of what the marks were drawn for.
+    const water = marks.rooms?.water;
+    const key = water ? `${this.viewKey()}|${water.radius.toFixed(1)}|${water.alpha.toFixed(2)}` : this.viewKey();
     if (key === this.wallMarksView && out.style.display !== 'none') return;
     this.wallMarksView = key;
     const rect = this.canvas.getBoundingClientRect();
@@ -6822,6 +6842,24 @@ export class Board {
     if (rooms.ring) {
       const rim = around(rooms.ring.at, rooms.ring.radius);
       if (rim.length > 2) out.push(`<polygon data-rooms="ring" points="${list(rim)}" fill="${color}" fill-opacity="0.12" stroke="${color}" stroke-width="2"/>`);
+      // The bucket's inner ring: what is carved whatever the art shows.
+      const inner = rooms.inner !== undefined ? around(rooms.ring.at, rooms.inner) : [];
+      if (inner.length > 2) out.push(`<polygon data-rooms="inner" points="${list(inner)}" fill="none" stroke="${color}" stroke-width="2"/>`);
+    }
+    // The bucket's water: the floor it found, shown only where it has spread so far from the points it was poured at.
+    const water = rooms.water;
+    if (water) {
+      const drops = thinnedTo(water.drops, 120);
+      const clip = drops.map((drop) => `M${list(around(drop, Math.max(0, water.radius)).slice(0, 28)).replace(/ /g, 'L')}Z`).join('');
+      const points = (ring: readonly number[]): { x: number; y: number }[] => Array.from({ length: Math.floor(ring.length / 2) }, (_, i) => ({ x: ring[2 * i]!, y: ring[2 * i + 1]! }));
+      const shape = outlinesWithHoles(water.area as never)
+        .map(({ outline, holes }) => [outline, ...holes].map((ring) => `M${list(spots(points(ringPoints(ring)), true)).replace(/ /g, 'L')}Z`).join(''))
+        .join('');
+      if (clip && shape) {
+        const id = 'atlas-tabletop-water';
+        out.push(`<clipPath id="${id}"><path d="${clip}"/></clipPath>`);
+        out.push(`<path data-rooms="water" d="${shape}" fill-rule="evenodd" fill="${water.filling ? '#ff4444' : accent(this.container)}" fill-opacity="${f(0.35 * water.alpha)}" clip-path="url(#${id})"/>`);
+      }
     }
     if (rooms.lead) {
       const at = project(rooms.lead);

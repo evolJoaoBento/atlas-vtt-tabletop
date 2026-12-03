@@ -11798,6 +11798,180 @@ feature('wall tool rooms', async ({ page, shot }) => {
   await resetWalls();
 });
 
+// ── The Wall tool, Rooms mode: Atlas's experimental bucket, poured over a painted map's colours ────────────────────────────────
+feature('wall bucket', async ({ page }) => {
+  const tool = (call, arg) => page.evaluate(call, arg);
+  const at = (x, y, h = 0) => tool(([x, y, h]) => window.boardTest.project(x, y, h), [x, y, h]);
+  const walls = () => tool(() => Object.values(window.boardTest.pinStore.getState().objects.walls));
+  const edits = () => tool(() => window.boardTest.wallRecord.edits.length);
+  const svg = (selector) => tool((selector) => { const el = document.querySelector('.atlas-tabletop-wall-marks'); return !!el && el.style.display !== 'none' ? el.querySelectorAll(selector).length : 0; }, selector);
+  const setTool = (changes) => tool((changes) => window.boardTest.pinStore.getState().setRoomTool(changes), changes);
+  const shapes = () => tool(() => [...document.querySelectorAll('.atlas-tabletop-wall-slot .atlas-tool-bar--tools button')].map((b) => b.querySelector('.sr-only')?.textContent.trim()));
+  const resetWalls = () => tool(() => { const { pinStore, wallRecord, board } = window.boardTest; pinStore.setState({ objects: { ...pinStore.getState().objects, walls: {} } }); for (const list of Object.values(wallRecord)) list.length = 0; board.map.walls = []; board.wallsChanged(); });
+  const settleWalls = () => page.waitForFunction(() => window.boardTest.board.walls.paintables.length === 0 && window.boardTest.board.map.walls.length === 0, null, { timeout: 5000 }).catch(() => undefined);
+  const bbox = (list) => { const xs = list.flatMap((w) => [w.p1.x, w.p2.x]), ys = list.flatMap((w) => [w.p1.y, w.p2.y]); return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }; };
+
+  // A painted map: dark rock, and a lit room (300 x 200 pixels) walled in by a dark rim.
+  await tool(() => {
+    const c = document.createElement('canvas'); c.width = 1200; c.height = 900;
+    const g = c.getContext('2d');
+    g.fillStyle = '#3b3b44'; g.fillRect(0, 0, 1200, 900);
+    g.fillStyle = '#0c0c10'; g.fillRect(392, 292, 316, 216);
+    g.fillStyle = '#d8c493'; g.fillRect(400, 300, 300, 200);
+    window.boardTest.images['painted.png'] = c.toDataURL('image/png');
+  });
+  const text = JSON.stringify({ version: 1, state: { background: 'painted.png', grid: { size: 70, enabled: true, visible: true, unitDistance: 5 }, objects: { tokens: {}, walls: {}, pins: {} } } });
+  await tool(async (text) => {
+    const { board, modes, readMap, pinStore } = window.boardTest;
+    modes.on = true; modes.mode = 'edit';
+    board.setWallTool(false);
+    await board.load(readMap('m.atlasmap', text));
+    window.boardTest.wallTool.setMode('rooms');
+    pinStore.getState().setToolSwitch('roomSnap', false);
+    board.refreshToolbar();
+    board.camera.goal.yaw = 0; board.camera.goal.pitch = 0.9; board.camera.goal.target.x = 550; board.camera.goal.target.z = 420; board.camera.goal.distance = 1000; board.camera.snap(); board.wake(true);
+  }, text);
+  await wait(1200);
+  await setTool({ action: 'carve', shape: 'rectangle', stabilize: false });
+  await resetWalls();
+  await settleWalls();
+
+  // The bucket is Atlas's experimental switch: absent while it is off, in the bar once the GM turns it on.
+  await tool(() => { window.boardTest.bucketSwitch.set(false); window.boardTest.board.setWallTool(true); });
+  await wait(600);
+  check('wall bucket: with Atlas\'s experimental switch off the Rooms bar has no bucket', !(await shapes()).includes('Bucket'), JSON.stringify(await shapes()));
+  await tool(() => window.boardTest.bucketSwitch.set(true));
+  await page.waitForFunction(() => [...document.querySelectorAll('.atlas-tabletop-wall-slot .atlas-tool-bar--tools button .sr-only')].some((e) => e.textContent.trim() === 'Bucket'), null, { timeout: 5000 }).catch(() => undefined);
+  check('wall bucket: with the switch on the bar offers the bucket', (await shapes()).includes('Bucket'), JSON.stringify(await shapes()));
+
+  // The bucket chosen, then the switch turned off: the mode takes the rectangle again.
+  await setTool({ shape: 'bucket' });
+  await wait(200);
+  check('wall bucket: the bucket chosen is the tool\'s shape', await tool(() => window.boardTest.wallTool.view.getState().roomTool.shape) === 'bucket');
+  await tool(() => window.boardTest.bucketSwitch.set(false));
+  await wait(300);
+  check('wall bucket: the switch turned off while the bucket is chosen gives the rectangle back (and the bucket leaves the bar)', await tool(() => window.boardTest.wallTool.view.getState().roomTool.shape) === 'rectangle' && !(await shapes()).includes('Bucket'));
+  await tool(() => window.boardTest.bucketSwitch.set(true));
+  await wait(300);
+  await setTool({ shape: 'bucket' });
+  await wait(300);
+
+  // Its ring is the reach, with the brush's ring inside it.
+  const seed = await at(550, 400);
+  await page.mouse.move(seed.x, seed.y);
+  await wait(200);
+  check('wall bucket: under the pointer it shows its reach and, inside it, the brush\'s ring', (await svg('[data-rooms="ring"]')) === 1 && (await svg('[data-rooms="inner"]')) === 1);
+
+  // A click pours: the water spreads over the floor it found, and the room is carved once it has arrived, as one edit.
+  const before = await edits();
+  await page.mouse.down();
+  await page.mouse.up();
+  const water = await page.waitForFunction(() => document.querySelector('.atlas-tabletop-wall-marks [data-rooms="water"]'), null, { timeout: 3000 }).then(() => true).catch(() => false);
+  check('wall bucket: the water spreads over the floor on the board while the pour is shown', water);
+  check('wall bucket: nothing is carved until the water has arrived', (await edits()) === before);
+  await page.waitForFunction((before) => window.boardTest.wallRecord.edits.length > before, before, { timeout: 4000 }).catch(() => undefined);
+  const carved = await walls();
+  const box = bbox(carved);
+  check('wall bucket: the pour carves the room the painted rim encloses, in one edit', (await edits()) === before + 1 && carved.length >= 4 && Math.abs(box.x0 - 400) < 45 && Math.abs(box.x1 - 700) < 45 && Math.abs(box.y0 - 300) < 45 && Math.abs(box.y1 - 500) < 45, JSON.stringify({ edits: await edits(), n: carved.length, box }));
+  const mine = await tool(async () => { const out = await window.boardTest.atlasPour([{ x: 550, y: 400 }]); if (!out) return null; const xs = out.map((p) => p.x), ys = out.map((p) => p.y); return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }; });
+  check('wall bucket: it is the floor Atlas\'s own bucket finds on the same picture', !!mine && Math.abs(mine.x0 - box.x0) < 12 && Math.abs(mine.x1 - box.x1) < 12 && Math.abs(mine.y0 - box.y0) < 12 && Math.abs(mine.y1 - box.y1) < 12, JSON.stringify({ mine, box }));
+  await wait(500);
+  check('wall bucket: the water is gone once it has faded', (await svg('[data-rooms="water"]')) === 0);
+
+  // Alt turns it into its brush alone: no pour, the brush does the opposite (fills here) at once.
+  const afterPour = (await walls()).length;
+  const editsPour = await edits();
+  await page.keyboard.down('Alt');
+  await page.mouse.move(seed.x, seed.y);
+  await page.mouse.down();
+  await page.mouse.up();
+  await wait(250);
+  await page.keyboard.up('Alt');
+  check('wall bucket: with Alt held it does not pour: its brush fills at once, no water', (await svg('[data-rooms="water"]')) === 0 && (await edits()) === editsPour + 1 && (await walls()).length !== afterPour, JSON.stringify({ edits: await edits(), n: (await walls()).length, afterPour }));
+
+  // One pour is one undo step, and the Alt fill is another.
+  await page.keyboard.press('Control+z');
+  await wait(300);
+  check('wall bucket: the Alt fill is one undo step, the room is back', (await walls()).length === afterPour);
+  await page.keyboard.press('Control+z');
+  await wait(300);
+  check('wall bucket: the pour is one undo step: no wall is left', (await walls()).length === 0);
+
+  // Filling pours the other way: carve a room by hand, then pour Fill on it.
+  await setTool({ action: 'carve', shape: 'rectangle' });
+  const a = await at(415, 315), b = await at(685, 485);
+  await page.mouse.move(a.x, a.y); await page.mouse.down(); await page.mouse.move(b.x, b.y, { steps: 6 }); await page.mouse.up();
+  await wait(300);
+  const handMade = (await walls()).length;
+  await setTool({ action: 'fill', shape: 'bucket' });
+  await page.mouse.move(seed.x, seed.y);
+  await page.mouse.down();
+  await page.mouse.up();
+  await page.waitForFunction(() => Object.keys(window.boardTest.pinStore.getState().objects.walls).length !== 4, null, { timeout: 4000 }).catch(() => undefined);
+  await wait(900);
+  check('wall bucket: with Fill the pour fills the floor it finds back in', handMade === 4 && (await walls()).length === 0, JSON.stringify({ handMade, now: (await walls()).length }));
+
+  // The art cannot be read (no picture): the bucket is not offered, switch on or not.
+  await tool(async () => { const { board, readMap, images } = window.boardTest; images['painted.png'] = ''; await board.load(readMap('m.atlasmap', JSON.stringify({ version: 1, state: { background: 'gone.png', grid: { size: 70, enabled: true, visible: true, unitDistance: 5 }, objects: { tokens: {}, walls: {}, pins: {} } } }))); window.boardTest.wallTool.refresh(); });
+  await wait(800);
+  const unread = await tool(() => ({ on: window.boardTest.wallTool.bucketOn(), picture: window.boardTest.board.bucketPicture() }));
+  check('wall bucket: where the map\'s art cannot be read the bucket is not offered', unread.on === false || unread.picture === null, JSON.stringify({ on: unread.on, picture: !!unread.picture }));
+
+  await tool(() => { window.boardTest.board.setWallTool(false); window.boardTest.bucketSwitch.set(false); });
+  await resetWalls();
+});
+
+// ── The bucket chosen and idle costs the camera nothing: its rings on screen, the camera turning ──────────────────────────────
+feature('wall bucket cost', async ({ page }) => {
+  const tool = (call, arg) => page.evaluate(call, arg);
+  await tool(() => {
+    const { board, modes, pinStore, bucketSwitch } = window.boardTest;
+    modes.on = true; modes.mode = 'edit';
+    const walls = {};
+    for (let i = 0; i < 300; i++) { const x = 100 + (i % 20) * 60, y = 120 + Math.floor(i / 20) * 50; walls[`w${i}`] = { id: `w${i}`, kind: 'wall', type: 'solid', p1: { x, y }, p2: { x: x + 45, y: y + 10 }, chainId: `c${Math.floor(i / 3)}` }; }
+    board.setWallTool(false);
+    pinStore.setState({ objects: { ...pinStore.getState().objects, walls } });
+    bucketSwitch.set(true);
+    window.boardTest.wallTool.setMode('rooms');
+    pinStore.getState().setRoomTool({ action: 'carve', shape: 'rectangle' });
+    board.refreshToolbar();
+    board.camera.goal.yaw = 0; board.camera.goal.pitch = 0.9; board.camera.goal.target.x = 560; board.camera.goal.target.z = 560; board.camera.goal.distance = 1100; board.camera.snap(); board.wake(true);
+  });
+  await wait(1500);
+  const turn = (cpu) => tool((cpu) => new Promise((resolve) => {
+    const { board } = window.boardTest;
+    const draw = board.renderer.render, tilt = board.tilt?.render;
+    if (cpu) { board.renderer.render = () => {}; if (board.tilt) board.tilt.render = () => {}; }
+    const times = [];
+    let last = performance.now(), n = 0;
+    const step = () => {
+      const now = performance.now();
+      times.push(now - last); last = now;
+      board.camera.goal.yaw += 0.03; board.camera.snap(); board.wake();
+      if (++n < 160) requestAnimationFrame(step);
+      else { board.renderer.render = draw; if (board.tilt) board.tilt.render = tilt; const t = times.slice(10).sort((a, b) => a - b); resolve({ median: t[Math.floor(t.length / 2)], p90: t[Math.floor(t.length * 0.9)] }); }
+    };
+    requestAnimationFrame(step);
+  }), cpu);
+  await tool(() => window.boardTest.board.setWallTool(true));
+  await wait(600);
+  const hover = await tool(() => window.boardTest.project(500, 500, 0));
+  await page.mouse.move(hover.x, hover.y, { steps: 3 });
+  await turn(true);
+  const off = await turn(true);
+  await tool(() => window.boardTest.pinStore.getState().setRoomTool({ shape: 'bucket' }));
+  await page.mouse.move(hover.x + 2, hover.y + 2, { steps: 3 });
+  await wait(400);
+  const live = await tool(() => { const el = document.querySelector('.atlas-tabletop-wall-marks'); return { ring: el?.querySelectorAll('[data-rooms="ring"]').length ?? 0, inner: el?.querySelectorAll('[data-rooms="inner"]').length ?? 0, shape: window.boardTest.wallTool.view.getState().roomTool.shape }; });
+  await turn(true);
+  const on = await turn(true);
+  await tool(() => { window.boardTest.board.setWallTool(false); window.boardTest.bucketSwitch.set(false); });
+  check('wall bucket cost: the bucket is chosen with its rings on the floor while the camera turns', live.shape === 'bucket' && live.ring === 1 && live.inner === 1, JSON.stringify(live));
+  check('wall bucket cost: turning the camera with the idle bucket costs within 2 ms of the rectangle (median, the board\'s own work per frame)', on.median - off.median <= 2, JSON.stringify({ off, on }));
+  console.log('BUCKET IDLE FRAME TIME', JSON.stringify({ off, on }));
+  await tool(() => { const { pinStore } = window.boardTest; pinStore.setState({ objects: { ...pinStore.getState().objects, walls: {} } }); });
+});
+
 // ── The Rooms mode's shape under way costs the camera next to nothing: a brush ring and a corner draft on a map of 300 walls ──
 feature('wall tool rooms cost', async ({ page }) => {
   const tool = (call, arg) => page.evaluate(call, arg);

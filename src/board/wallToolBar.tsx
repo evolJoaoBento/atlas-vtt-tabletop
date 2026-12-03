@@ -3,7 +3,7 @@
  * lighting tool's: the modes (Atlas's `LightingToolBar`, copied piece by piece: its choices, its buttons, its switch), the
  * Snap switch at their end, and after them the bar of the mode's tools (point to point or freehand, the lights to place, Reveal or
  * Forget with the brush, lasso or rectangle of the explored memory). Atlas's bar has six modes, and so has the board's, in Atlas's order
- * (the rooms' bucket, which pours over the map's art, is left out as Atlas leaves it out while its experimental switch is off). It reads and writes the tool's view of Atlas's store
+ * (the rooms' bucket is in the Rooms bar only while Atlas's experimental switch is on and the map's art can be read, as Atlas's is). It reads and writes the tool's view of Atlas's store
  * (`wallTool.ts`). Also mounts Atlas's context menu provider, which Atlas's wall menu opens in, and the popovers of a light and of
  * a light zone (Atlas's own, beside the bulb or the zone's handle).
  */
@@ -70,12 +70,14 @@ function LightTools({ locked }: { locked: string | null }): React.ReactElement {
 function RoomTools({ locked }: { locked: string | null }): React.ReactElement {
   const roomTool = useAtlasStore((state) => state.roomTool);
   const setRoomTool = useAtlasStore((state) => state.setRoomTool);
+  // The bucket is in the bar only where Atlas's experimental switch is on and the map's art can be read (the tool's view says).
+  const bucketOn = useAtlasStore((state) => state.bucketOn === true);
   return (
     <>
       <ChoiceButtons key="action" kind="choice" locked={locked} choices={ROOM_ACTIONS} value={roomTool.action} onChange={(action) => setRoomTool({ action })} />
-      <ChoiceButtons key="shape" kind="choice" locked={locked} choices={ROOM_SHAPES.filter((choice) => choice.value !== 'bucket')} value={roomTool.shape}
+      <ChoiceButtons key="shape" kind="choice" locked={locked} choices={bucketOn ? ROOM_SHAPES : ROOM_SHAPES.filter((choice) => choice.value !== 'bucket')} value={roomTool.shape}
         onChange={(shape) => setRoomTool({ shape })} unavailable={() => (roomTool.action === 'door' ? t('rooms.doorHint') : null)} />
-      <RoomMoreMenu key="more" locked={locked} bucketOn={false} />
+      <RoomMoreMenu key="more" locked={locked} bucketOn={bucketOn} />
     </>
   );
 }

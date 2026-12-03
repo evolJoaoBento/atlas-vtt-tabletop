@@ -9,6 +9,7 @@
  */
 import { ReachPick, pointerReach } from '../atlasPort/app/pixi/utils/pointerReach';
 import type { RingMarks } from './wallRings';
+import type { WaterMark } from './wallBucket';
 
 export interface Point { x: number; y: number }
 
@@ -127,6 +128,10 @@ export interface RoomsPreview {
   ring: { at: Point; radius: number } | null;
   /** The pointer itself while the brush trails behind it on a rope (Stabilization). */
   lead: Point | null;
+  /** The bucket about to pour (not one Alt turned into its brush): its ring is the reach, and the brush's ring inside it what is carved whatever the art shows. */
+  inner?: number;
+  /** The bucket's water spreading over the floor it found (null: none). */
+  water?: WaterMark | null;
 }
 
 /**

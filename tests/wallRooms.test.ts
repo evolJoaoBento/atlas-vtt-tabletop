@@ -152,10 +152,11 @@ test('a door dragged across an opening writes one door wall; Alt makes it secret
   assert.equal(Object.keys(state.objects.walls).length, 2);
 });
 
-test('the bucket is not on the board: its shape draws a rectangle', () => {
+test('a bucket stroke without a bucket to pour (the view hands the shape over only where there is one) is its brush alone', () => {
   const { rooms, writes } = setup({ shape: 'bucket' });
   rect(rooms, { x: 100, y: 100 }, { x: 300, y: 250 });
-  assert.equal(writes[0]!.add.length, 4);
+  assert.equal(writes.length, 1);
+  assert.ok(writes[0]!.add.length > 4);
 });
 
 test('a lost press drops a stroke and changed choices drop a shape; nothing is written', () => {

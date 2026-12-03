@@ -50,6 +50,9 @@ import { OPENING_SPEC } from './wallOpenings';
 import { BoardRings } from './wallRings';
 import { wallSpaces } from '../atlasPort/app/lighting/wallSpaces';
 import { BoardRooms } from './wallRooms';
+import type { BucketPicture } from './wallBucket';
+import { experimentalFeatureOn } from '../atlasPort/app/experimental/experimentalFeatures';
+import { SettingsService } from '../atlasPort/shims/settingsService';
 import { BoardMemoryBrush } from './wallExplored';
 import type { BoardExplored } from './exploredMemory';
 import type { Point3 } from './drawSurface';
@@ -85,6 +88,8 @@ export interface WallToolBoard {
   canvasElement(): HTMLCanvasElement;
   /** Names where the camera is and how it looks. */
   viewKey(): string;
+  /** The picture of the level shown as the Rooms bucket pours over it; null where the art cannot be read (no picture, a video, a tainted one). */
+  bucketPicture(): BucketPicture | null;
 }
 
 export interface WallToolDeps {
@@ -204,6 +209,7 @@ export class BoardWallTool {
   private outsideFor: string | null = null;
   private outsideShown = false;
   private stopWatchingOutside: (() => void) | null = null;
+  private stopSwitches: (() => void) | null = null;
   /** Atlas's note of what points, finger or mouse (`watchInput`), kept while the tool is in hand: its reaches grow under a finger. */
   private stopInput: (() => void) | null = null;
   /**
@@ -304,8 +310,10 @@ export class BoardWallTool {
         closeLightZonePopover: () => this.setPopover({ ...this.popover, zone: null }),
         openLevelSurfacePopover: (id: string) => this.setPopover({ light: null, zone: null, opening: id }),
         closeLevelSurfacePopover: () => this.setPopover({ ...this.popover, opening: null }),
-        // The bucket pours over the map's art, which the board cannot read: its shape is the rectangle here.
-        ...(base.roomTool?.shape === 'bucket' ? { roomTool: { ...base.roomTool, shape: 'rectangle' } } : {}),
+        // The Rooms bucket is offered where Atlas's experimental switch is on and the map's art can be read; the shape is the rectangle
+        // where it is not (Atlas's own bar takes the first shape again when the switch goes off).
+        bucketOn: this.bucketOn(),
+        ...(base.roomTool?.shape === 'bucket' && !this.bucketOn() ? { roomTool: { ...base.roomTool, shape: 'rectangle' } } : {}),
         addObject: (kind: string, data: Record<string, unknown>) => base.addObject(kind, stamped.has(kind) ? placed(data) : kind === 'levelSurfaces' ? onOne(data) : data),
         editWalls: (remove: readonly string[], add: readonly Record<string, unknown>[]) => base.editWalls(remove, add.map(placed)),
         activeTool: this.on ? 'wall' : 'move',
@@ -340,7 +348,17 @@ export class BoardWallTool {
       project: () => this.deps.board()?.projector() ?? null,
       changed: () => this.pushMarks(),
     });
-    this.rooms = new BoardRooms({ state: () => this.view.getState(), zoom: () => this.stand.zoom, changed: () => this.pushMarks() });
+    this.rooms = new BoardRooms({
+      state: () => this.view.getState(),
+      zoom: () => this.stand.zoom,
+      changed: () => this.pushMarks(),
+      bucket: {
+        picture: () => (this.bucketOn() ? this.deps.board()?.bucketPicture() ?? null : null),
+        shown: () => this.mode() === 'rooms',
+        nothingFound: () => this.deps.board()?.notice(t('rooms.bucketFoundNothing')),
+        reduced: () => this.deps.board()?.canvasElement().ownerDocument.defaultView?.matchMedia('(prefers-reduced-motion: reduce)').matches === true,
+      },
+    });
     this.memory = new BoardMemoryBrush({ state: () => this.view.getState(), explored: () => this.deps.explored?.() ?? null, notice: (text) => this.deps.board()?.notice(text), changed: () => this.pushMarks() });
     this.drawing = new WallDrawingSession(this.view as never);
     this.open = openShapeOf(this.view);
@@ -354,6 +372,14 @@ export class BoardWallTool {
     this.rings = new BoardRings({ store: this.view as never, unitDistance: () => deps.unitDistance?.() ?? 5, changed: () => this.pushMarks() });
     this.doors = new DoorPlacement(this.view as never, this.stand as never, this.walls);
     this.listen();
+  }
+
+  /** Whether the Rooms bucket is offered: Atlas's experimental `roomBucket` switch is on, and the shown level's art can be read. */
+  bucketOn(): boolean {
+    const app = this.deps.app();
+    let on = false;
+    try { on = !!app && experimentalFeatureOn(app, 'roomBucket'); } catch { on = false; }
+    return on && this.deps.board()?.bucketPicture() != null;
   }
 
   /** Reads the view again: the board's tool, level or view changed. */
@@ -453,6 +479,8 @@ export class BoardWallTool {
     this.stopWatchingOutside = null;
     this.stopInput?.();
     this.stopInput = null;
+    this.stopSwitches?.();
+    this.stopSwitches = null;
     this.zones?.destroy();
     this.zones = null;
     this.openings?.destroy();
@@ -461,6 +489,9 @@ export class BoardWallTool {
     this.tracked = null;
     if (next) {
       this.syncMode();
+      // The GM switching the bucket on or off in Atlas's settings shows in the bar at once.
+      const app = this.deps.app();
+      this.stopSwitches = (app ? SettingsService.forApp(app as never)?.onChange(() => this.refresh()) : null) ?? null;
       const board = this.deps.board();
       const store = this.deps.store();
       if (board) this.stopInput = watchInput(board.canvasElement().ownerDocument);
