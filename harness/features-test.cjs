@@ -11177,13 +11177,12 @@ feature('draw selection edit', async ({ page, shot }) => {
   const [zig] = await drawings();
   const e0z = extent(zig);
   await click(await at(420, 720));
-  const barSwitch = () => tool(() => { const b = document.querySelectorAll('.atlas-tabletop-draw-selection button')[1]; return b ? { pressed: b.getAttribute('aria-pressed'), state: window.boardTest.pinStore.getState().toolSwitches.drawConstrain ?? false } : null; });
-  const off = await barSwitch();
-  const pressConstrain = () => tool(() => { document.querySelectorAll('.atlas-tabletop-draw-selection button')[1]?.click(); });
+  // Atlas keeps Constrain in the Draw tool's placing menu only (its selection bar has none): the handles read Atlas's `drawConstrain`.
+  const barHasConstrain = await tool(() => [...document.querySelectorAll('.atlas-tabletop-draw-selection button')].some((b) => /constrain/i.test(b.getAttribute('aria-label') ?? '')));
+  const pressConstrain = () => tool(() => { const { pinStore } = window.boardTest; const sw = pinStore.getState().toolSwitches ?? {}; pinStore.setState({ toolSwitches: { ...sw, drawConstrain: !(sw.drawConstrain ?? false) } }); });
   await pressConstrain();
   await wait(200);
-  const on = await barSwitch();
-  check('draw selection edit: the selection bar has Atlas\'s Constrain switch for what has handles, and it writes Atlas\'s drawConstrain', !!off && off.state === false && !!on && on.state === true && on.pressed === 'true', JSON.stringify([off, on]));
+  check('draw selection edit: the selection bar has no Constrain of its own (as in Atlas); the handles read the drawConstrain switch', !barHasConstrain && (await tool(() => window.boardTest.pinStore.getState().toolSwitches.drawConstrain)) === true);
   const cornerOn = await handleAt('corner 1,1');
   await drag([cornerOn, { x: cornerOn.x + 20, y: cornerOn.y + 4 }, { x: cornerOn.x + 60, y: cornerOn.y + 8 }]);
   const constrained = extent((await drawings()).find((d) => d.id === zig.id));

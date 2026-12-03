@@ -599,11 +599,6 @@ export class BoardDrawSelection {
     return switchApplies(this.view.getState() as never, 'drawConstrain', held);
   }
 
-  /** Whether the selection has handles to resize or turn it (what Constrain acts on). */
-  get reshapable(): boolean {
-    return this.reshaping() !== null;
-  }
-
   /** The pointer moved in a handle's drag: the drawings and the frame follow it (the Constrain switch, or Shift: in proportion, or in steps of a turn). */
   dragGrip(clientX: number, clientY: number, shift: boolean): void {
     const grip = this.grip;

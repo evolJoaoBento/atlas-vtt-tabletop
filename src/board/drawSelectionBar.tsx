@@ -7,11 +7,10 @@ import '../atlasPort/installHost';
 import React, { useRef } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import type { App } from 'obsidian';
-import { Ellipsis, Plus, Proportions } from 'lucide-react';
+import { Ellipsis, Plus } from 'lucide-react';
 import { ToolButton } from '../atlasPort/app/packages/components/primitives/ToolButton';
 import { TooltipProvider } from '../atlasPort/app/packages/components/primitives/tooltip';
 import { AtlasUIContext } from '../atlasPort/shims/atlasUI';
-import { toolSwitch } from '../atlasPort/app/types/toolSwitches';
 import { useAtlasStore, ViewStoreProvider } from '../atlasPort/shims/viewStore';
 import { t } from '../atlasPort/shims/i18n';
 import { DrawModeTool } from '../atlasPort/app/packages/components/toolbar/DrawModeTools';
@@ -39,8 +38,6 @@ function Bar({ selection, openMenu }: BarProps): React.ReactElement | null {
   const tools = selectionBarTools(access.selected as never);
   // Atlas's Select more: a press adds a drawing or takes it out, and a box adds what it touches.
   const more = useAtlasStore((state) => (state as { selectMore?: boolean }).selectMore === true);
-  // Atlas's Constrain switch (`drawConstrain`, which its Draw tool's placing menu holds): resizing and turning keep proportions and steps.
-  const constrain = useAtlasStore((state) => toolSwitch(state as never, 'drawConstrain'));
   if (selection.ids.length === 0 || tools.length === 0) return null;
   const at = (): { x: number; y: number } => {
     const rect = ref.current?.getBoundingClientRect();
@@ -50,9 +47,6 @@ function Bar({ selection, openMenu }: BarProps): React.ReactElement | null {
     <div ref={ref} role="toolbar" aria-label={t('draw.selectionBar')} className="atlas-tool-bar atlas-selection-bar">
       <BarSideProvider value="bottom">
         <ToolButton icon={Plus} label={t('selection.selectMore')} isActive={more} pressed={more} tooltipSide="bottom" onClick={() => selection.setSelectMore(!more)} />
-        {selection.reshapable && (
-          <ToolButton icon={Proportions} label={t('toolbar.constrain')} isActive={constrain} pressed={constrain} tooltipSide="bottom" onClick={() => selection.view.getState().setToolSwitch?.('drawConstrain', !constrain)} />
-        )}
         <GroupBreak />
         {tools.map((group, index) => (
           <React.Fragment key={group.join(' ')}>

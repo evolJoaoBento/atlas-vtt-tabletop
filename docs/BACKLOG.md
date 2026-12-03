@@ -12,7 +12,7 @@ opening Atlas's 2D map with the tool chosen).
     across surfaces, see-through ink, selection with the Move tool, its menu and bar, and Atlas's select tool on the board: handles to
     resize, stretch and turn (on the ground, a top, a wall's face or a shut door's leaf, each drag one undo step), the quiet outline of the
     drawing under the pointer, a Line's edge (a click adds a point) and a double click or Delete on a point (removes it), Atlas's
-    Constrain switch on the handles (it lives in Atlas's Draw menu; the selection bar has a toggle for it too), Alt-drag copies, Select
+    Constrain switch on the handles (it lives in Atlas's Draw menu, as in Atlas; Shift turns it around), Alt-drag copies, Select
     more and a Shift-drag box are done; pieces Atlas's 2D eraser cuts from a wall's drawing stay on the wall, and the board and Connect's
     players' boards stand them there): what is left: Connect's 2D player page draws a wall's drawing as Atlas does, a line along the
     wall's foot, and nothing better can be done there (a top-down map has no height to show it at); a piece cut from a wall's drawing
