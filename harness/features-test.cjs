@@ -11169,6 +11169,45 @@ feature('draw selection edit', async ({ page, shot }) => {
   }
   await tool(() => { const { drawSelection, pinStore } = window.boardTest; drawSelection.clear(); pinStore.setState({ objects: { ...pinStore.getState().objects, drawings: {} } }); });
   await wait(200);
+  // ── Part 3: Atlas's Constrain switch applies to the board's resize and turn ──
+  const extent = (d) => ({ w: Math.max(...d.points.map((p) => p.x)) - Math.min(...d.points.map((p) => p.x)), h: Math.max(...d.points.map((p) => p.y)) - Math.min(...d.points.map((p) => p.y)), cx: (Math.max(...d.points.map((p) => p.x)) + Math.min(...d.points.map((p) => p.x))) / 2, cy: (Math.max(...d.points.map((p) => p.y)) + Math.min(...d.points.map((p) => p.y))) / 2 });
+  await tool(() => { window.boardTest.board.setDrawTool(true); });
+  await drag([await at(400, 700), await at(440, 740), await at(500, 700), await at(540, 760)]);
+  await tool(() => window.boardTest.board.setDrawTool(false));
+  const [zig] = await drawings();
+  const e0z = extent(zig);
+  await click(await at(420, 720));
+  const barSwitch = () => tool(() => { const b = document.querySelectorAll('.atlas-tabletop-draw-selection button')[1]; return b ? { pressed: b.getAttribute('aria-pressed'), state: window.boardTest.pinStore.getState().toolSwitches.drawConstrain ?? false } : null; });
+  const off = await barSwitch();
+  const pressConstrain = () => tool(() => { document.querySelectorAll('.atlas-tabletop-draw-selection button')[1]?.click(); });
+  await pressConstrain();
+  await wait(200);
+  const on = await barSwitch();
+  check('draw selection edit: the selection bar has Atlas\'s Constrain switch for what has handles, and it writes Atlas\'s drawConstrain', !!off && off.state === false && !!on && on.state === true && on.pressed === 'true', JSON.stringify([off, on]));
+  const cornerOn = await handleAt('corner 1,1');
+  await drag([cornerOn, { x: cornerOn.x + 20, y: cornerOn.y + 4 }, { x: cornerOn.x + 60, y: cornerOn.y + 8 }]);
+  const constrained = extent((await drawings()).find((d) => d.id === zig.id));
+  check('draw selection edit: with Constrain on a corner drag keeps the drawing\'s proportions', constrained.w > e0z.w * 1.1 && Math.abs(constrained.w / constrained.h - e0z.w / e0z.h) < 0.03, JSON.stringify([e0z, constrained]));
+  await undoKeys();
+  // Shift turns the switch around while it is held: free again.
+  await page.keyboard.down('Shift');
+  const cornerShift = await handleAt('corner 1,1');
+  await drag([cornerShift, { x: cornerShift.x + 20, y: cornerShift.y + 4 }, { x: cornerShift.x + 60, y: cornerShift.y + 8 }]);
+  await page.keyboard.up('Shift');
+  const freed = extent((await drawings()).find((d) => d.id === zig.id));
+  check('draw selection edit: with Constrain on, Shift turns it around: the corner drag is free', Math.abs(freed.w / freed.h - e0z.w / e0z.h) > 0.1, JSON.stringify([e0z, freed]));
+  await undoKeys();
+  // The turn disc steps with Constrain on (Atlas's turn steps), and turns freely with it off.
+  const angleOf = (d) => Math.atan2(d.points[0].y - e0z.cy, d.points[0].x - e0z.cx) * 180 / Math.PI;
+  const turnBy = async (dx, dy) => { const disc = await handleAt('turn'); await drag([disc, { x: disc.x + dx / 2, y: disc.y + dy / 2 }, { x: disc.x + dx, y: disc.y + dy }]); const d = (await drawings()).find((one) => one.id === zig.id); const delta = angleOf(d) - angleOf(zig); await undoKeys(); return ((delta + 540) % 360) - 180; };
+  const steppedDelta = await turnBy(70, 22);
+  await pressConstrain();
+  await wait(200);
+  const freeDelta = await turnBy(70, 22);
+  const step = 15;
+  check('draw selection edit: with Constrain on the turn disc turns in whole steps; with it off the same drag turns freely', Math.abs(steppedDelta / step - Math.round(steppedDelta / step)) < 0.05 && Math.abs(freeDelta / step - Math.round(freeDelta / step)) > 0.05, JSON.stringify([steppedDelta, freeDelta]));
+  await tool(() => { const { drawSelection, pinStore } = window.boardTest; drawSelection.clear(); pinStore.setState({ objects: { ...pinStore.getState().objects, drawings: {} }, toolSwitches: {} }); });
+  await wait(200);
 });
 
 // ── Atlas's Wall tool (W, Shift+W here), Walls mode: chains and strokes on the floor, wall ends, Atlas's wall menu ───────────

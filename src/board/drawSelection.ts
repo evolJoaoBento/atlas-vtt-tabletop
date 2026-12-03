@@ -22,6 +22,7 @@ import { handleAt, handlesOf, mapHandles, type HandleRef } from '../atlasPort/ap
 import { readDrawing } from '../atlasPort/app/annotations/annotationList';
 import { withPointAdded, withPointRemoved } from '../atlasPort/app/annotations/linePoints';
 import { DoubleClick } from '../atlasPort/app/pixi/annotations/DoubleClick';
+import { switchApplies } from '../atlasPort/app/types/toolSwitches';
 import type { MenuEntry } from './atlasMenu';
 import { menuOf } from './atlasMenuRows';
 import type { AnnotationPlace } from '../atlasPort/app/annotations/annotationTypes';
@@ -544,14 +545,24 @@ export class BoardDrawSelection {
     return true;
   }
 
-  /** The pointer moved in a handle's drag: the drawings and the frame follow it (Shift: in proportion, or in steps of a turn). */
+  /** Whether a gesture with `held` (Shift) down constrains: Atlas's Constrain switch (`drawConstrain`), turned around while Shift is held. */
+  constrains(held: boolean): boolean {
+    return switchApplies(this.view.getState() as never, 'drawConstrain', held);
+  }
+
+  /** Whether the selection has handles to resize or turn it (what Constrain acts on). */
+  get reshapable(): boolean {
+    return this.reshaping() !== null;
+  }
+
+  /** The pointer moved in a handle's drag: the drawings and the frame follow it (the Constrain switch, or Shift: in proportion, or in steps of a turn). */
   dragGrip(clientX: number, clientY: number, shift: boolean): void {
     const grip = this.grip;
     const board = this.deps.board();
     if (!grip || !board) return;
     const at = this.planePoint(grip.reshaping.surface, clientX, clientY);
     if (!at) return;
-    const reshape = reshapeBy(grip.reshaping, grip.ref, grip.grabbed, at, shift);
+    const reshape = reshapeBy(grip.reshaping, grip.ref, grip.grabbed, at, this.constrains(shift));
     if (!reshape) return;
     // Paint on a face does not go below the floor: past it the drawings stay where they last were shown.
     const records = reshapedRecords(grip.reshaping, reshape);
