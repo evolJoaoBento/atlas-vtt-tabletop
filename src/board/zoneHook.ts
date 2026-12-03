@@ -72,9 +72,9 @@ export function zoneHookSeen(): number {
 
 /** A material the memory's look reaches: every lit one (whose `diffuseColor` is the albedo) and those that opt in (`memoryLit`: the grid). */
 function memoryEligible(material: THREE.Material): boolean {
-  const m = material as THREE.Material & { isMeshStandardMaterial?: boolean; isMeshLambertMaterial?: boolean; isMeshPhongMaterial?: boolean; isMeshToonMaterial?: boolean; isMeshBasicMaterial?: boolean };
+  const m = material as THREE.Material & { isMeshStandardMaterial?: boolean; isMeshLambertMaterial?: boolean; isMeshPhongMaterial?: boolean; isMeshToonMaterial?: boolean; isMeshBasicMaterial?: boolean; isLineBasicMaterial?: boolean };
   if (material.userData.memorySkip) return false;
-  return !!(m.isMeshStandardMaterial || m.isMeshLambertMaterial || m.isMeshPhongMaterial || m.isMeshToonMaterial || (m.isMeshBasicMaterial && material.userData.memoryLit));
+  return !!(m.isMeshStandardMaterial || m.isMeshLambertMaterial || m.isMeshPhongMaterial || m.isMeshToonMaterial || ((m.isMeshBasicMaterial || m.isLineBasicMaterial) && material.userData.memoryLit));
 }
 
 function eligible(material: THREE.Material): boolean {

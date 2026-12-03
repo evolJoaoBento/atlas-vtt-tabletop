@@ -14739,3 +14739,54 @@ feature('wall look remembered', async ({ page, shot }) => {
   await wait(500);
   check('wall look remembered: in the dark a place seen now but not lit shows the memory, brighter than the dark picture alone', darkWith > darkWithout + 1.5, JSON.stringify({ darkWith, darkWithout, dbg: await tool(() => ({ on: window.boardTest.board.explored.uniforms.uMemOn.value, hooked: window.boardTest.board.memoryHooked(), snap: !!window.boardTest.explored.snapshot })) }));
 });
+
+// ── Wall look parity: the measured areas' bodies lie under the lighting, so zones' light reaches them ───────────────────
+feature('wall look areas', async ({ page, shot }) => {
+  const { tool, square, setZones, luma, lit } = zoneHelpers(page);
+  await lit();
+  await tool(() => window.boardTest.board.receiveTemplates([]));
+  await setZones([]);
+  await wait(1000);
+  const spot = [585, 445, 0];
+  const area = { id: 'wash', owner: 'gm', shape: 'circle', start: { x: 585, y: 445 }, end: { x: 665, y: 445 }, color: '#ffffff', kind: 'area' };
+  const bare = await luma(spot);
+  await tool((area) => window.boardTest.board.receiveTemplates([area]), area);
+  await wait(900);
+  const washed = await luma(spot);
+  await shot('wall-look-areas-lit-scene');
+  check('wall look areas: a kept area washes the ground in a lit scene (the reference)', washed > bare + 8, JSON.stringify({ bare, washed }));
+  const flags = await tool(() => {
+    const { board } = window.boardTest;
+    const group = board.marks.templates.children[0];
+    const mats = group.children.map((c) => ({ line: !!c.isLine, gm: c.userData.gmLine === true, zone: c.material.userData.zoneLit === true, memory: c.material.userData.memoryLit === true, visible: c.visible }));
+    board.showFor('player');
+    const player = group.children.filter((c) => c.isLine && c.visible).length;
+    board.showFor('gm');
+    const gm = group.children.filter((c) => c.isLine && c.visible).length;
+    return { mats, player, gm };
+  });
+  check('wall look areas: the wash and the outline take the zones\' light and the memory; the GM\'s crisp outline stays above the lighting', flags.mats.filter((m) => m.zone && m.memory).length === 2 && flags.mats.filter((m) => m.gm).length === 1 && flags.mats.filter((m) => m.gm).every((m) => !m.zone), JSON.stringify(flags));
+  check('wall look areas: the GM sees the outline twice (lit and crisp), players once (lit)', flags.gm === 2 && flags.player === 1, JSON.stringify(flags));
+  // The same wash in a dark zone is darkened with the ground, not left bright.
+  await setZones([square('z', 375, 235, 825, 685, 0.15)]);
+  await wait(1300);
+  const darkWashed = await luma(spot);
+  await tool(() => window.boardTest.board.receiveTemplates([]));
+  await wait(900);
+  const darkBare = await luma(spot);
+  await shot('wall-look-areas-dark-zone');
+  check('wall look areas: in a dark zone the wash is darkened (its bright add shrinks with the ground)', (darkWashed - darkBare) < (washed - bare) * 0.5, JSON.stringify({ bare, washed, darkBare, darkWashed }));
+  // The measurement being made stands above the lighting: unlit.
+  const draft = await tool(() => {
+    const { board } = window.boardTest;
+    board.marks.setOverlay(null, { shape: 'circle', start: { x: 585, y: 445 }, end: { x: 665, y: 445 }, color: '#ffffff' }, 1, 1);
+    const found = [];
+    board.marks.overlay.traverse((n) => { if (n.material) found.push({ zone: n.material.userData.zoneLit === true, memory: n.material.userData.memoryLit === true }); });
+    board.marks.setOverlay(null, null, 1, 1);
+    return found;
+  });
+  check('wall look areas: the area being made stays unlit, above the lighting', draft.length >= 2 && draft.every((m) => !m.zone && !m.memory), JSON.stringify(draft));
+  await setZones([]);
+  await wait(700);
+  await tool(() => window.boardTest.board.receiveTemplates([]));
+});

@@ -51,6 +51,10 @@ export class BoardMarks {
   private readonly pings: Ping[] = [];
   private readonly lasers = new Map<string, Laser>();
   private templateKey = '';
+  /** The kept areas' outlines the GM sees crisp, above the lighting (Atlas's `gmMarks`): the players' view has the lit outline alone. */
+  private gmLines: THREE.Object3D[] = [];
+  /** Who the templates were last shown for. */
+  private viewer: 'gm' | 'player' = 'gm';
 
   constructor() {
     this.object3d.name = 'marks';
@@ -67,16 +71,23 @@ export class BoardMarks {
     if (key === this.templateKey) return;
     this.templateKey = key;
     clear(this.templates);
+    this.gmLines = [];
     for (const template of list) {
-      const drawn = this.shape(template.shape, template.start, template.end, template.color, coneAngle, template.effect ? 0 : 0.18, template.ruler ? undefined : template.width, cuts.get(template.id));
+      const drawn = this.shape(template.shape, template.start, template.end, template.color, coneAngle, template.effect ? 0 : 0.18, template.ruler ? undefined : template.width, cuts.get(template.id), true);
       drawn.userData.gmOnly = template.gmOnly === true;
       this.templates.add(drawn);
+      for (const child of drawn.children) if (child.userData.gmLine === true) this.gmLines.push(child);
     }
+    for (const line of this.gmLines) line.visible = this.viewer === 'gm';
   }
 
   /** Shows the templates as `viewer` sees them, for the next drawing: what Atlas keeps from its players is the GM's alone. */
   show(viewer: 'gm' | 'player'): void {
     for (const drawn of this.templates.children) drawn.visible = viewer === 'gm' || drawn.userData.gmOnly !== true;
+    if (viewer !== this.viewer) {
+      this.viewer = viewer;
+      for (const line of this.gmLines) line.visible = viewer === 'gm';
+    }
   }
 
   /** The measure or template being dragged, with the measure's distance; nulls clear it. */
@@ -253,18 +264,36 @@ export class BoardMarks {
     return group;
   }
 
-  private shape(shape: TemplateShape | MeasureShape, start: Point, end: Point, color: string, coneAngle: number, fill: number, width?: number, cut?: ReadonlyArray<ReadonlyArray<Point>>): THREE.Group {
+  /**
+   * `lit`: a kept area. Atlas's bodies of measured areas (wash, covered cells, outline) lie under the lighting
+   * (`MAP_LAYER_Z.measureBodies`), so the zones' light and the remembered look reach its wash and its outline as they reach the
+   * ground, and the GM also has the outline crisp above the lighting (`gmMarks`). The measurement being made stands above the
+   * lighting (not `lit`), as Atlas draws it.
+   */
+  private shape(shape: TemplateShape | MeasureShape, start: Point, end: Point, color: string, coneAngle: number, fill: number, width?: number, cut?: ReadonlyArray<ReadonlyArray<Point>>, lit = false): THREE.Group {
     const group = new THREE.Group();
     // What the walls leave of an area: its rings, each an outline of its own.
     const outlines = cut ? cut.filter((ring) => ring.length > 2).map((ring) => ({ points: ring, closed: true })) : [shapeOutline(shape, start, end, coneAngle, width)];
-    for (const { points, closed } of outlines) {
-      const line = closed ? new THREE.LineLoop(flat(points, false), new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.85, depthTest: false }))
-        : new THREE.Line(flat(points, false), new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.85, depthTest: false }));
+    const outline = (points: readonly Point[], closed: boolean): THREE.Line => {
+      const material = new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.85, depthTest: false });
+      const line = closed ? new THREE.LineLoop(flat(points, false), material) : new THREE.Line(flat(points, false), material);
       line.renderOrder = 9;
+      return line;
+    };
+    for (const { points, closed } of outlines) {
+      if (lit) {
+        const crisp = outline(points, closed);
+        crisp.userData.gmLine = true;
+        crisp.visible = this.viewer === 'gm';
+        group.add(crisp);
+      }
+      const line = outline(points, closed);
+      if (lit) { (line.material as THREE.Material).userData.zoneLit = true; (line.material as THREE.Material).userData.memoryLit = true; }
       group.add(line);
       if (closed && points.length >= 3 && fill > 0) {
         const area = new THREE.Shape(points.map((point) => new THREE.Vector2(point.x, point.y)));
         const mesh = new THREE.Mesh(new THREE.ShapeGeometry(area).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: fill, depthWrite: false, side: THREE.DoubleSide }));
+        if (lit) { mesh.material.userData.zoneLit = true; mesh.material.userData.memoryLit = true; }
         mesh.position.y = LIFT;
         mesh.renderOrder = 8;
         group.add(mesh);
