@@ -697,6 +697,7 @@ export class IconPiece {
   constructor(readonly icon: BoardIcon, onReady: () => void, ground = 0) {
     const material = new THREE.MeshBasicMaterial({ transparent: true, opacity: icon.opacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, side: THREE.DoubleSide });
     material.userData.zoneLit = true;
+    material.userData.memoryLit = true;
     const wall = icon.wall;
     // On a wall's top it lies flat at the top's height.
     if (wall?.top) ground = wall.heights[0] ?? 0;
@@ -790,6 +791,7 @@ export class TextPiece {
     });
     const material = new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 });
     material.userData.zoneLit = true;
+    material.userData.memoryLit = true;
     this.object3d = new THREE.Mesh(new THREE.PlaneGeometry(width * label.scale, height * label.scale).rotateX(-Math.PI / 2), material);
     this.object3d.position.set(label.x, 0.6, label.y);
     this.object3d.rotation.y = -THREE.MathUtils.degToRad(label.rotation);
@@ -844,8 +846,9 @@ export class InkPiece {
     const material = new THREE.MeshBasicMaterial({
       color: ink.color, opacity: ink.opacity, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3,
     });
-    // Atlas lights its drawings, stamps and texts under the lighting like the floor: they take the zones' light.
+    // Atlas lights its drawings, stamps and texts under the lighting like the floor: they take the zones' light and the remembered look.
     material.userData.zoneLit = true;
+    material.userData.memoryLit = true;
     // See-through ink is drawn once over each pixel, as Atlas draws it: where the line crosses itself (a pen's scribble,
     // a corner's two caps) it is no darker. Each such line marks the pixels it drew in the stencil with a number of its
     // own (2 to 255; 1 is the pieces' and dice's outlines) and draws nowhere already marked with it.
@@ -866,6 +869,7 @@ export class InkPiece {
         color: ink.color, opacity: ink.opacity * (ink.fill === 'soft' ? 0.25 : 1), transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3,
       });
       paint.userData.zoneLit = true;
+      paint.userData.memoryLit = true;
       const fill = new THREE.Mesh(shape, paint);
       fill.name = 'fill';
       fill.renderOrder = this.object3d.renderOrder - 0.5e-4;

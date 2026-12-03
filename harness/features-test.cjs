@@ -14474,3 +14474,94 @@ feature('wall look openings', async ({ page, shot }) => {
   check('wall look openings: no shader failed to compile with the cut on stamps, texts and the sea', shaderErrors.length === 0, shaderErrors.join(' | '));
   await tool(() => { const { groundState, board } = window.boardTest; groundState.value = { ...groundState.value, mode: 'board' }; board.refresh(); });
 });
+
+// ── Wall look parity: the remembered look reaches drawings, stamps, texts and water, and fills in what the light lacks ──────
+feature('wall look remembered', async ({ page, shot }) => {
+  const tool = (call, arg) => page.evaluate(call, arg);
+  const luma = async (map) => {
+    const p = await tool(([x, y]) => window.boardTest.project(x, y, 0), map);
+    const buf = await page.screenshot({ clip: { x: Math.round(p.x) - 2, y: Math.round(p.y) - 2, width: 4, height: 4 } });
+    return tool(async (b64) => { const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode(); const c = document.createElement('canvas'); c.width = 4; c.height = 4; const g = c.getContext('2d'); g.drawImage(img, 0, 0); const d = g.getImageData(0, 0, 4, 4).data; let t = 0; for (let i = 0; i < d.length; i += 4) t += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]; return t / 16; }, buf.toString('base64'));
+  };
+  const hero = await tool(() => { const { board } = window.boardTest; const at = board.tokens.get('hero').at; return { x: at.x, y: at.y }; });
+  const mem = [hero.x + 210, hero.y], lit = [hero.x + 40, hero.y], inkAt = [hero.x + 210, hero.y + 90], textAt = [hero.x + 210, hero.y - 90];
+  await tool(([hx, hy, ink, text]) => {
+    const { board, modes, gmViewSwitch, pinStore } = window.boardTest;
+    modes.on = true; modes.mode = 'play'; board.setWallTool(false);
+    pinStore.setState({ lighting: { enabled: true, ambient: 0.9 }, exploredMask: null, exploredEdits: 0 });
+    board.map.lighting = { ...board.map.lighting, enabled: true, ambient: 0.9 };
+    board.toolbar.actions.setAmbient(0.9, true);
+    board.refreshToolbar();
+    board.map.inks = [{ id: 'k1', points: [{ x: ink[0] - 60, y: ink[1] }, { x: ink[0] + 60, y: ink[1] }], color: '#e0e0e0', width: 30, opacity: 1, closed: false, fill: null, holes: [], hidden: false, rank: 0, layer: 'map' }];
+    board.map.texts = [{ id: 'x1', x: text[0], y: text[1], text: 'MMM', fontSize: 40, fontFamily: 'Arial', color: '#c0c0c0', backgroundColor: '#c0c0c0', padding: 14, borderRadius: 0, opacity: 1, align: 'center', bold: false, italic: false, rotation: 0, scale: 1 }];
+    board.map.icons = [];
+    board.annotationsChanged();
+    board.camera.goal.yaw = 0; board.camera.goal.pitch = 1.25; board.camera.goal.target.x = hx; board.camera.goal.target.z = hy; board.camera.goal.distance = 900; board.camera.snap();
+    board.setAtlasSight({ kind: 'unlit' }, null);
+    gmViewSwitch.on = false; board.gmViewChanged();
+    board.wake(true);
+  }, [hero.x, hero.y, inkAt, textAt]);
+  await wait(900);
+  const rect = { x: hero.x - 260, y: hero.y - 260, width: 520, height: 520 };
+  const sight = () => tool(([hx, hy, radius, rect]) => {
+    const { board } = window.boardTest;
+    const cell = 25, W = board.size.width, H = board.size.height;
+    const cols = Math.ceil(W / cell), rows = Math.ceil(H / cell);
+    const grid = (shows) => { const shown = new Uint8Array(cols * rows); for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) shown[r * cols + c] = shows((c + 0.5) * cell, (r + 0.5) * cell) ? 1 : 0; return { cellSize: cell, cols, rows, shown }; };
+    const live = (x, y) => Math.hypot(x - hx, y - hy) < radius;
+    const explored = (x, y) => x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height;
+    const cells = grid((x, y) => live(x, y) || explored(x, y));
+    const seenAt = (x, y) => { const c = Math.floor(x / cell), r = Math.floor(y / cell); return x >= 0 && y >= 0 && c < cols && r < rows && cells.shown[r * cols + c] === 1; };
+    board.setAtlasSight({ kind: 'ready', seen: new Set(['hero']), cells, live: grid(live), seenAt }, null);
+    board.wake(true);
+  }, [hero.x, hero.y, 130, rect]);
+  await tool(async ({ rect }) => {
+    const { board, pinStore } = window.boardTest;
+    const size = board.mapSize;
+    const canvas = document.createElement('canvas'); canvas.width = Math.ceil(size.width / 2); canvas.height = Math.ceil(size.height / 2);
+    const g = canvas.getContext('2d'); g.fillStyle = '#fff';
+    g.fillRect(rect.x / 2, rect.y / 2, rect.width / 2, rect.height / 2);
+    pinStore.setState({ exploredMask: canvas.toDataURL('image/png') });
+  }, { rect });
+  await page.waitForFunction(() => window.boardTest.explored.snapshot !== null, null, { timeout: 5000 }).catch(() => undefined);
+  await sight();
+  await wait(900);
+  const seeAll = async () => ({ ground: await luma(mem), ink: await luma(inkAt), text: await luma(textAt), lit: await luma(lit) });
+  const withMemory = await seeAll();
+  await shot('wall-look-remembered');
+  await tool(() => window.boardTest.board.setExplored(null));
+  await wait(700);
+  const without = await seeAll();
+  await tool(() => { const { board, explored } = window.boardTest; board.setExplored(explored.snapshot); });
+  await wait(700);
+  const r = (k) => withMemory[k] / without[k];
+  check('wall look remembered: the ground no token sees now shows dim (the reference)', r('ground') < 0.55, JSON.stringify({ withMemory, without }));
+  check('wall look remembered: a drawing in a remembered place is as dim as the ground', r('ink') < 0.55 && r('ink') < r('ground') * 1.3 + 0.05, JSON.stringify({ withMemory, without }));
+  check('wall look remembered: a text in a remembered place is as dim as the ground', r('text') < 0.55 && r('text') < r('ground') * 1.3 + 0.05, JSON.stringify({ withMemory, without }));
+  check('wall look remembered: what a token sees now is as it was (a lit scene has nothing lacking)', Math.abs(withMemory.lit - without.lit) < 6, JSON.stringify({ withMemory, without }));
+  // Water over remembered ground: the ground seen through it is remembered once.
+  await tool(() => { const a = window.boardTest.board.toolbarActions(); a.setWaterTool('fill'); a.setWaterFill(100); });
+  const box = await tool(() => { const r = window.boardTest.board.canvas.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+  await page.mouse.click(box.x, box.y);
+  await wait(900);
+  await tool(() => window.boardTest.board.toolbarActions().setWaterTool(null));
+  await sight();
+  await wait(900);
+  const wetWith = await luma(mem);
+  await tool(() => window.boardTest.board.setExplored(null));
+  await wait(700);
+  const wetWithout = await luma(mem);
+  await tool(() => { const { board, explored } = window.boardTest; board.setExplored(explored.snapshot); });
+  await wait(500);
+  check('wall look remembered: wet remembered ground is about as dim as dry (the ground seen through the water is remembered once)', wetWith / wetWithout < 0.6 && wetWith / wetWithout > r('ground') * 0.5, JSON.stringify({ wetWith, wetWithout, dry: r('ground'), dbg: await tool(() => ({ on: window.boardTest.board.explored.uniforms.uMemOn.value, hooked: window.boardTest.board.memoryHooked(), snap: !!window.boardTest.explored.snapshot, liq: window.boardTest.board.liquids.size })) }));
+  // In a dark scene the place a token sees but no light shows takes the memory's brightness (Atlas's `lacking`), never darker.
+  await tool(() => { const { board } = window.boardTest; board.map.lighting = { ...board.map.lighting, ambient: 0.04 }; board.toolbar.actions.setAmbient(0.04, true); });
+  await wait(900);
+  const darkWith = await luma([hero.x - 10, hero.y + 100]);
+  await tool(() => window.boardTest.board.setExplored(null));
+  await wait(700);
+  const darkWithout = await luma([hero.x - 10, hero.y + 100]);
+  await tool(() => { const { board, explored } = window.boardTest; board.setExplored(explored.snapshot); });
+  await wait(500);
+  check('wall look remembered: in the dark a place seen now but not lit shows the memory, brighter than the dark picture alone', darkWith > darkWithout + 1.5, JSON.stringify({ darkWith, darkWithout, dbg: await tool(() => ({ on: window.boardTest.board.explored.uniforms.uMemOn.value, hooked: window.boardTest.board.memoryHooked(), snap: !!window.boardTest.explored.snapshot })) }));
+});

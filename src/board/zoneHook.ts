@@ -128,10 +128,15 @@ const memorySet = `
     if (memUv.x >= 0.0 && memUv.y >= 0.0 && memUv.x <= 1.0 && memUv.y <= 1.0) {
       float memExplored = texture2D(uMemTex, memUv).r;
       float memSeen = texture2D(uMemLive, memUv * uMemMap.zw).r;
-      float memShare = memExplored * (1.0 - memSeen);
-      if (memShare > 0.003) {
+      if (memExplored > 0.003) {
         float memGrey = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
-        gl_FragColor.rgb = mix(gl_FragColor.rgb, linearToOutputTexel(vec4(vec3(memGrey * ${MEMORY_SHOWN}) * uMemTint, 1.0)).rgb, memShare);
+        vec3 memNow = gl_FragColor.rgb;
+        vec3 memShown = linearToOutputTexel(vec4(vec3(memGrey * ${MEMORY_SHOWN}) * uMemTint, 1.0)).rgb;
+        // Out of sight the pixel is the memory. In sight the memory makes up what the live picture lacks of the memory's own brightness
+        // (the lacking of Atlas's composite): nothing where the picture is as bright, all of it in the dark, so a light fades into the memory beneath it.
+        float memLacking = max(dot(memShown - memNow, vec3(0.2126, 0.7152, 0.0722)), 0.0) / max(dot(memShown, vec3(0.2126, 0.7152, 0.0722)), 1e-5);
+        vec3 memLit = mix(mix(memNow, memShown, memExplored), memNow + memShown * (memExplored * memLacking), memSeen);
+${THROUGH_MIX('gl_FragColor.rgb', 'memLit')}
       }
     }
   }`;
