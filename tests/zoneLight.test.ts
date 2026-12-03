@@ -105,7 +105,7 @@ test('zone map: a wall stops the soft edge within its capsule, ends included, as
 
 // ── Atlas's ambientLift: ambient light raised where a sense perceives dim light as bright ───────────────────────────────
 
-/** A texel's multiplier: the byte's sRGB decode, times the picture's top. */
+/** A texel's added ambient light over the scene's: the byte's sRGB decode, times the picture's top. */
 const liftAt = (data: NonNullable<ReturnType<typeof buildZoneMap>>, x: number, y: number, channel = 1): number => {
   const byte = at(data, data.lift!, x, y, channel) / 255;
   const linear = byte <= 0.04045 ? byte / 12.92 : ((byte + 0.055) / 1.055) ** 2.4;
@@ -126,26 +126,26 @@ test('ambient lift: a bright scene with no dim zone lifts nothing; a dim zone in
   assert.equal(buildZoneMap({ ...base, zones: [square(100, 100, 200, 0.05)] })!.lift, null);
   const data = buildZoneMap({ ...base, zones: [square(100, 100, 200, 0.4)] })!;
   assert.ok(data.lift);
-  assert.ok(Math.abs(liftAt(data, 200, 200) - (0.75 / 0.4) * 1) < 0.15, `inside ${liftAt(data, 200, 200)}`);
-  // Out of the zone the scene's light is bright: nothing lifts.
-  assert.ok(Math.abs(liftAt(data, 100 - softOf(70) - 4, 200) - 1) < 0.05);
+  assert.ok(Math.abs(liftAt(data, 200, 200) - (0.75 - 0.4) / 0.9) < 0.05, `inside ${liftAt(data, 200, 200)}`);
+  // Out of the zone the scene's light is bright: nothing is added.
+  assert.ok(Math.abs(liftAt(data, 100 - softOf(70) - 4, 200)) < 0.03);
 });
 
 test('ambient lift: a dim scene is lifted outside its zones, a dark zone in it is not, a soft edge between', () => {
   const data = buildZoneMap({ ...base, scene: { ambient: 0.4 }, zones: [square(100, 100, 200, 0.1)] })!;
   assert.ok(data.lift);
-  assert.ok(Math.abs(liftAt(data, 200, 200) - 1) < 0.05, `dark zone ${liftAt(data, 200, 200)}`);
-  assert.ok(Math.abs(liftAt(data, 100 - softOf(70) - 6, 200) - 0.75 / 0.4) < 0.15, `scene ${liftAt(data, 100 - softOf(70) - 6, 200)}`);
+  assert.ok(Math.abs(liftAt(data, 200, 200)) < 0.03, `dark zone ${liftAt(data, 200, 200)}`);
+  assert.ok(Math.abs(liftAt(data, 100 - softOf(70) - 6, 200) - (0.75 / 0.4 - 1)) < 0.1, `scene ${liftAt(data, 100 - softOf(70) - 6, 200)}`);
   const edge = liftAt(data, 300 + softOf(70) / 2, 200);
-  assert.ok(edge > 1.05 && edge < 0.75 / 0.4, `edge ${edge}`);
+  assert.ok(edge > 0.05 && edge < 0.75 / 0.4 - 1, `edge ${edge}`);
 });
 
 test('ambient lift: a brighter zone in a dim scene keeps its own light while the scene around it is raised', () => {
   const data = buildZoneMap({ ...base, scene: { ambient: 0.4 }, zones: [square(100, 100, 200, 0.9)] })!;
   assert.ok(data.lift);
   // Inside: the zone's 0.9 is bright, so given 0.9 and lifted 0.9. Outside: 0.4 lifted to 0.75.
-  assert.ok(Math.abs(liftAt(data, 200, 200) - 1) < 0.05);
-  assert.ok(Math.abs(liftAt(data, 100 - softOf(70) - 6, 200) - 0.75 / 0.4) < 0.15);
+  assert.ok(Math.abs(liftAt(data, 200, 200)) < 0.03);
+  assert.ok(Math.abs(liftAt(data, 100 - softOf(70) - 6, 200) - (0.75 / 0.4 - 1)) < 0.1);
 });
 
 test('ambient lift: the lift\'s reach is read from the sight regions of senses that see dim light as bright, one per polygon', () => {

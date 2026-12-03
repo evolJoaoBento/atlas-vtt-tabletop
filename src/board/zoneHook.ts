@@ -144,21 +144,33 @@ uniform float uLiftOn;
 /** The most the lift picture holds: `LIFT_MAX` of `zoneMap.ts`. */
 const LIFT_MAX = '8.0';
 /**
- * Atlas's `ambientLift`: where a sense perceives dim light as bright (the picture's byte, its sight alpha), the light the pixel has is
- * raised by the lifted ambient light over the given one (the scene's own multiplier, or the zones' picture's where they lie), as the
- * composite mixes the lit pixel and the one lit as bright by that alpha. Worked on the lit pixel, as the zones' light is.
+ * Atlas's `ambientLift`: where a sense perceives dim light as bright (the picture's byte, its sight alpha), the ambient light is raised to the
+ * lifted one, as the composite mixes the lit pixel and the one lit as bright by that alpha. Only the ambient light is raised: the lamps' light
+ * stays as it is. What the pixel gains is its albedo (`diffuseColor`) lit by the added ambient light, worked in linear light and converted once.
+ * The added light is the scene's ambient light's share the picture holds (`uLiftBase` outside the zones' frame), times what the board's own
+ * ambient light is here: the hemisphere's and the sun's (the board has one of each), which the board sets to the scene's ambient level, and not the lamps (the point
+ * and spot lights); a material three does not light (a drawing, a stamp, a mark) has the scene's light as its colour, so it gains its colour.
  */
-const liftSet = `
+const liftSet = (lit: boolean): string => `
   if (uLiftOn > 0.5) {
     vec2 liftUv = vZoneAt / uLiftMap.xy;
     if (liftUv.x >= 0.0 && liftUv.y >= 0.0 && liftUv.x <= 1.0 && liftUv.y <= 1.0) {
       float liftSeen = texture2D(uLiftTex, liftUv).r;
       if (liftSeen > 0.003) {
-        vec3 liftBy = vec3(uLiftBase);
+        vec3 liftAdds = vec3(uLiftBase);
         vec2 liftZone = (vZoneAt - uLiftFrame.xy) * uLiftFrame.zw;
-        if (uLiftFrame.z > 0.0 && liftZone.x >= 0.0 && liftZone.y >= 0.0 && liftZone.x <= 1.0 && liftZone.y <= 1.0) liftBy = texture2D(uLiftK, liftZone).rgb * ${LIFT_MAX};
+        if (uLiftFrame.z > 0.0 && liftZone.x >= 0.0 && liftZone.y >= 0.0 && liftZone.x <= 1.0 && liftZone.y <= 1.0) liftAdds = texture2D(uLiftK, liftZone).rgb * ${LIFT_MAX};
+${lit ? `        vec3 liftAmbient = vec3(0.0);
+#if NUM_HEMI_LIGHTS > 0
+        liftAmbient += getHemisphereLightIrradiance(hemisphereLights[0], normal);
+#endif
+#if NUM_DIR_LIGHTS > 0
+        liftAmbient += saturate(dot(normal, directionalLights[0].direction)) * directionalLights[0].color;
+#endif
+        vec3 liftGain = diffuseColor.rgb * RECIPROCAL_PI * liftAmbient * liftAdds * liftSeen;` : `        vec3 liftGain = diffuseColor.rgb * liftAdds * liftSeen;`}
         vec3 liftNow = gl_FragColor.rgb;
-        vec3 liftLit = liftNow * linearToOutputTexel(vec4(mix(vec3(1.0), liftBy, liftSeen), 1.0)).rgb;
+        vec3 liftOut = liftNow * (liftNow * (liftNow * 0.305306011 + 0.682171111) + 0.012522878);
+        vec3 liftLit = linearToOutputTexel(vec4(liftOut + liftGain, 1.0)).rgb;
 ${THROUGH_MIX('gl_FragColor.rgb', 'liftLit')}
       }
     }
@@ -213,7 +225,7 @@ function addChunk(material: THREE.Material, shader: THREE.WebGLProgramParameters
   if (addLift) {
     Object.assign(shader.uniforms, lift);
     head += LIFT_HEAD;
-    set += liftSet;
+    set += liftSet(!(material as THREE.Material & { isMeshBasicMaterial?: boolean }).isMeshBasicMaterial && !(material as THREE.Material & { isLineBasicMaterial?: boolean }).isLineBasicMaterial);
   }
   if (addMemory) {
     Object.assign(shader.uniforms, memory);

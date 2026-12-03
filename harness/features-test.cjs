@@ -14801,6 +14801,7 @@ feature('wall look lift', async ({ page, shot }) => {
   const setLift = (players, gm) => tool(([players, gm]) => { const { board } = window.boardTest; board.setLiftShapes({ players, gm }); board.wake(true); }, [players, gm]);
   const ambient = (value) => tool((value) => { const { board } = window.boardTest; board.map.lighting = { ...board.map.lighting, enabled: true, ambient: value }; board.toolbar.actions.setAmbient(value, true); board.wake(true); }, value);
   const info = () => tool(() => window.boardTest.board.liftInfo());
+  const lin = (v) => (v / 255) ** 2.2;
   const look = async () => ({ a: await luma(A), b: await luma(B), c: await luma(C) });
   const sessionView = (on) => tool((on) => { const { board, gmViewSwitch } = window.boardTest; board.setAtlasSight({ kind: 'unlit' }, null); gmViewSwitch.on = !on; board.gmViewChanged(); board.wake(true); }, on);
 
@@ -14816,7 +14817,7 @@ feature('wall look lift', async ({ page, shot }) => {
   const gmView = await look();
   const held = await info();
   await shot('wall-look-lift-gm');
-  check('wall look lift: the GM\'s picture lifts the ground where the GM\'s sight has a sense that sees dim light as bright, and only there', gmView.a > ref.a * 1.3 && Math.abs(gmView.b - ref.b) < 3 && Math.abs(gmView.c - ref.c) < 3, JSON.stringify({ ref, gmView }));
+  check('wall look lift: the GM\'s picture lifts the ground where the GM\'s sight has a sense that sees dim light as bright, and only there', Math.abs(lin(gmView.a) / lin(ref.a) / 1.875 - 1) < 0.1 && Math.abs(gmView.b - ref.b) < 3 && Math.abs(gmView.c - ref.c) < 3, JSON.stringify({ ref, gmView }));
   check('wall look lift: the lift is held while a picture of where and a multiplier exist (the scene\'s 0.75 / 0.4)', held.held === true && held.gm === true && held.players === true && Math.abs(held.base - 1.875) < 1e-6 && held.hooked === true, JSON.stringify(held));
   await sessionView(true);
   await wait(1100);
@@ -14843,7 +14844,8 @@ feature('wall look lift', async ({ page, shot }) => {
   await wait(900);
   const zonedBare = await look();
   await shot('wall-look-lift-zone');
-  check('wall look lift: a dim zone in a bright scene is lifted where the sense is (the zone\'s own 0.75 / 0.4), the scene around it is not', zoned.a > zonedBare.a * 1.2 && Math.abs(zoned.c - zonedBare.c) < 3 && Math.abs(wide.a - zonedBare.a) > 5, JSON.stringify({ wide, zoned, zonedBare }));
+  const ratioZ = lin(zoned.a) / lin(zonedBare.a), toScene = lin(zoned.a) / lin(wide.a);
+  check('wall look lift: a dim zone in a bright scene is lifted by the ratio Atlas gives (0.75 / 0.4 in linear light, within 8 percent) and reaches 0.75 / 0.9 of the light of the scene itself; the scene around it is not', Math.abs(ratioZ / (0.75 / 0.4) - 1) < 0.08 && Math.abs(toScene / (0.75 / 0.9) - 1) < 0.08 && Math.abs(zoned.c - zonedBare.c) < 3, JSON.stringify({ wide, zoned, zonedBare, ratioZ, toScene }));
   // Nothing held again.
   await setLift([], []);
   await wait(900);
@@ -14900,6 +14902,25 @@ feature('wall look lift cone', async ({ page, shot }) => {
   const shares = await tool(() => { const { board } = window.boardTest; return { ahead: board.liftAt('gm', 585, 445), side: board.liftAt('gm', 470, 640), behind: board.liftAt('gm', 250, 445), far: board.liftAt('gm', 40, 40) }; });
   check('wall look lift cone: the picture of a sense with a vision cone is whole ahead of its viewer, nothing at its sides and behind', shares.ahead > 0.95 && shares.side < 0.05 && shares.behind < 0.05 && shares.far === 0, JSON.stringify(shares));
   check('wall look lift cone: a sense with a vision cone lifts in front of its viewer and not behind', cone.a > coneRef.a * 1.2 && Math.abs(cone.b - coneRef.b) < 3 && Math.abs(cone.c - coneRef.c) < 3, JSON.stringify({ coneRef, cone }));
+});
+
+feature('wall look lift lamp', async ({ page, shot }) => {
+  const { tool, luma, lit } = zoneHelpers(page);
+  await lit();
+  const lin = (v) => (v / 255) ** 2.2;
+  const L = [585, 445, 0], F = [250, 445, 0];
+  await tool(() => { const { board, pinStore } = window.boardTest; board.map.lighting = { ...board.map.lighting, enabled: true, ambient: 0.4 }; board.toolbar.actions.setAmbient(0.4, true); pinStore.setState({ objects: { ...pinStore.getState().objects, lights: { lamp: { id: 'lamp', kind: 'light', x: 585, y: 445, emission: { bright: 10, dim: 20, color: '#ffffff', intensity: 1, animation: 'none', kind: 'torch' } } } } }); board.wake(true); });
+  await wait(2000);
+  const ref = { l: await luma(L), f: await luma(F) };
+  const big = { polygon: [{ x: 100, y: 100 }, { x: 1000, y: 100 }, { x: 1000, y: 800 }, { x: 100, y: 800 }], origin: { x: 550, y: 450 }, radius: 99999 };
+  await tool((big) => { const { board } = window.boardTest; board.setLiftShapes({ players: [], gm: [big] }); board.wake(true); }, big);
+  await wait(2500);
+  const on = { l: await luma(L), f: await luma(F) };
+  await shot('wall-look-lift-lamp');
+  const rf = lin(on.f) / lin(ref.f), rl = lin(on.l) / lin(ref.l);
+  check('wall look lift lamp: the lamp is on the ground (its pixel is brighter than the bare ground)', ref.l > ref.f * 1.3, JSON.stringify({ ref }));
+  check('wall look lift lamp: ground without a lamp is lifted by Atlas\'s ratio (0.75 / 0.4, within 10 percent)', Math.abs(rf / 1.875 - 1) < 0.1, JSON.stringify({ ref, on, rf }));
+  check('wall look lift lamp: a lamp-lit pixel gains only the ambient light\'s lift, not a multiple of the lamp\'s own light', rl > 1.01 && rl < 1 + (rf - 1) * 0.6, JSON.stringify({ ref, on, rl, rf }));
 });
 
 feature('wall look lift cost', async ({ page }) => {

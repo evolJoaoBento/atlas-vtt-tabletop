@@ -43,7 +43,7 @@ export function thresholdsOf(lighting: Pick<SceneLight, 'litThreshold' | 'bright
   return { ...(lighting.litThreshold !== undefined && { litThreshold: lighting.litThreshold }), ...(lighting.brightThreshold !== undefined && { brightThreshold: lighting.brightThreshold }) };
 }
 
-/** The most the lift picture holds (a ratio of lifted to given light): it is stored as that over this, in an sRGB byte. */
+/** The most the lift picture holds (the added ambient light over the scene's): it is stored as that over this, in an sRGB byte. */
 export const LIFT_MAX = 8;
 export interface WallLine { p1: Point; p2: Point }
 
@@ -77,8 +77,9 @@ export interface ZoneMapData {
   /** RGBA bytes, `cols` by `rows`, row 0 at `y0`. */
   mul: Uint8Array; add: Uint8Array; wall: Uint8Array;
   /**
-   * What a pixel's light is multiplied by where a sense perceives dim light as bright (`ambientLift`): the lifted ambient light there (a
-   * zone's raised by its own level, the scene's by the scene's) over the one given, as a share of `LIFT_MAX`; null where nothing lifts.
+   * How much ambient light a sense that perceives dim light as bright adds to a pixel, as a share of the scene's own ambient light (`ambientLift`):
+   * the lifted ambient light there (a zone's raised by its own level, the scene's by its own) less the one given, over the scene's, as a share of
+   * `LIFT_MAX`. Null where nothing lifts. The materials add it to the ambient part of their light alone (lamps are not touched).
    */
   lift: Uint8Array | null;
   /** How many zones changed the light. */
@@ -276,12 +277,12 @@ export function buildZoneMap(input: ZoneMapInput): ZoneMapData | null {
     if (wallSet[g]) for (let c = 0; c < 3; c++) wall[g * 4 + c] = Math.round(encode(wallRatio[g * 3 + c]!) * 255);
     const a = cover[g]!;
     if (lift) {
-      // Raised over given light, channel by channel: the zones' premultiplied light and the scene's where they do not reach.
+      // What the lift adds, channel by channel: the zones' premultiplied light and the scene's where they do not reach, raised and as given.
       for (let c = 0; c < 3; c++) {
         const given = light[g * 3 + c]! + base[c]! * (1 - a);
         const up = raised![g * 3 + c]! + base[c]! * sceneLift * (1 - a);
-        const ratio = given > 1e-6 ? Math.min(LIFT_MAX, Math.max(1, up / given)) : 1;
-        lift[g * 4 + c] = Math.round(encode(ratio / LIFT_MAX) * 255);
+        const added = Math.min(LIFT_MAX, Math.max(0, (up - given) / Math.max(base[c]!, 1e-3)));
+        lift[g * 4 + c] = Math.round(encode(added / LIFT_MAX) * 255);
       }
       lift[g * 4 + 3] = 255;
     }

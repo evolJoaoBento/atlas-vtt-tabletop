@@ -111,7 +111,7 @@ export class ZoneLight {
     this.lift.uLiftMap.value.set(map.width, map.height, 0, 0);
     this.showLift(this.viewer, true);
     this.base = base;
-    this.lift.uLiftBase.value = base;
+    this.lift.uLiftBase.value = Math.max(0, base - 1);
     this.liftSet = true;
     for (const renderer of this.renderers) setLiftLit(renderer, this.lifting);
   }
@@ -121,7 +121,7 @@ export class ZoneLight {
     if (base === this.base && this.liftSet) return;
     this.liftSet = true;
     this.base = base;
-    this.lift.uLiftBase.value = base;
+    this.lift.uLiftBase.value = Math.max(0, base - 1);
     for (const renderer of this.renderers) setLiftLit(renderer, this.lifting);
   }
   private liftSet = false;
