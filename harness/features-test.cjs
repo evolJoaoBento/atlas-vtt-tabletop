@@ -12242,6 +12242,79 @@ feature('wall tool lights', async ({ page, shot }) => {
   await reset();
 });
 
+feature('wall tool lights other tools', async ({ page }) => {
+  const tool = (call, arg) => page.evaluate(call, arg);
+  const at = (x, y, h = 0) => tool(([x, y, h]) => window.boardTest.project(x, y, h), [x, y, h]);
+  const light = () => tool(() => Object.values(window.boardTest.pinStore.getState().objects.lights)[0]);
+  const bulb = (id) => tool((id) => window.boardTest.board.lightPoint(id), id);
+  const key = async (name) => { await page.keyboard.press(name); await wait(250); };
+  const click = async (p) => { await page.mouse.click(p.x, p.y); await wait(250); };
+  const gone = () => page.waitForFunction(() => !document.querySelector('.atlas-tabletop-wall-popovers .atlas-light-popover'), null, { timeout: 5000 }).then(() => true, () => false);
+  const popover = () => tool(() => !!document.querySelector('.atlas-tabletop-wall-popovers .atlas-light-popover'));
+  const drag = async (from, to) => {
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2, { steps: 4 });
+    await page.mouse.move(to.x, to.y, { steps: 4 });
+    await page.mouse.up();
+    await wait(300);
+  };
+  await tool(() => { const { board, modes, pinStore } = window.boardTest; modes.on = true; modes.mode = 'edit'; board.setWallTool(false); pinStore.setState({ lighting: { enabled: true, ambient: 0.9 }, objects: { ...pinStore.getState().objects, walls: {}, lights: {}, lightZones: {} } }); board.map.walls = []; board.map.lights = []; board.wallsChanged(); board.lightsChanged(); board.refreshToolbar(); board.camera.goal.yaw = 0; board.camera.goal.pitch = 0.9; board.camera.goal.target.x = 560; board.camera.goal.target.z = 640; board.camera.goal.distance = 1500; board.camera.snap(); board.wake(true); });
+  await wait(500);
+  const id = await tool(() => window.boardTest.pinStore.getState().addObject('lights', { x: 560, y: 640, emission: { bright: 10, dim: 20, color: '#ffcc88', intensity: 1, animation: 'none', kind: 'torch' } }));
+  await wait(500);
+  let b = await bulb(id);
+  await click(b);
+  check('wall tool lights other tools: with the Move tool in hand a click on a bulb opens the light popover', (await popover()) && !(await tool(() => window.boardTest.board.wallToolActive)));
+  const info = await tool(() => window.boardTest.board.wallMarksInfo());
+  const rings = await tool(() => window.boardTest.board.wallRingsInfo());
+  check('wall tool lights other tools: the open light shows its rings and is marked, no wall marks beside them', !!info && info.walls === 0 && info.lights === 1 && !!rings && rings.handles.length === 2, JSON.stringify([info, rings]));
+  await key('Escape');
+  check('wall tool lights other tools: Escape closes it and its marks go', (await gone()) && (await tool(() => window.boardTest.board.wallMarksInfo())) === null && (await tool(() => window.boardTest.board.wallRingsInfo())) === null);
+  // A drag moves the light with the Move tool: one undo step.
+  b = await bulb(id);
+  const to = await at(640, 700);
+  await drag(b, to);
+  const moved = await light();
+  check('wall tool lights other tools: with the Move tool a drag moves the light, and opens no popover', Math.abs(moved.x - 560) > 20 && !(await popover()), JSON.stringify(moved));
+  await key('Control+z');
+  const back = await light();
+  check('wall tool lights other tools: one undo puts it back', Math.abs(back.x - 560) < 2 && Math.abs(back.y - 640) < 2, JSON.stringify(back));
+  // A ring handle of the open light resizes its range.
+  b = await bulb(id);
+  await click(b);
+  const handles = await tool(() => window.boardTest.board.wallRingsInfo()?.handles ?? []);
+  const bright = handles.find((h) => h.handle === 'bright');
+  const from = bright ? await at(bright.at.x, bright.at.y) : null;
+  if (from) await drag(from, { x: from.x + 40, y: from.y });
+  const grown = await light();
+  check('wall tool lights other tools: the open light\'s handle resizes its range', !!from && grown.emission.bright > 10 && (await popover()), JSON.stringify(grown.emission));
+  // A press elsewhere closes the popover and goes on; the Draw tool then draws nothing from a press on a bulb.
+  const away = await at(300, 560);
+  const dbg = await tool((p) => ({ rings: window.boardTest.board.wallRingsInfo(), pop: window.boardTest.wallTool.view.getState().lightPopover, editing: window.boardTest.board.editing, sv: window.boardTest.board.sessionView, at: window.boardTest.board.lightAt(p.x, p.y) }), away);
+  await click(away);
+  const closedAt = await tool(() => ({ lights: window.boardTest.board.wallMarksInfo(), open: window.boardTest.wallTool.lightsOpen, active: window.boardTest.board.wallToolActive }));
+  check('wall tool lights other tools: a press elsewhere closes the popover', await gone(), JSON.stringify([closedAt, dbg]));
+  await tool(() => window.boardTest.board.setDrawTool(true));
+  await wait(300);
+  b = await bulb(id);
+  const before = await light();
+  await drag(b, await at(500, 760));
+  const after = await light();
+  check('wall tool lights other tools: with the Draw tool a drag on a bulb moves nothing and a click opens the popover', Math.abs(after.x - before.x) < 0.5 && Math.abs(after.y - before.y) < 0.5, JSON.stringify([before, after]));
+  await click(b);
+  check('wall tool lights other tools: with the Draw tool a click on a bulb opens the popover', await popover());
+  await key('Escape');
+  await gone();
+  await tool(() => window.boardTest.board.setDrawTool(false));
+  // Without Atlas's lighting the markers are not shown, and a press on a bulb is not the light's.
+  await tool(() => window.boardTest.pinStore.setState({ lighting: { enabled: false, ambient: 0.9 } }));
+  b = await bulb(id);
+  await click(b);
+  check('wall tool lights other tools: with Atlas\'s lighting off a click on a bulb opens nothing', !(await popover()));
+  await tool(() => window.boardTest.pinStore.setState({ lighting: { enabled: true, ambient: 0.9 } }));
+});
+
 feature('wall tool lights cost', async ({ page }) => {
   const tool = (call, arg) => page.evaluate(call, arg);
   await tool(() => {

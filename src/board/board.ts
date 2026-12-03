@@ -4668,6 +4668,12 @@ export class Board {
       this.playerDown(event);
       return;
     }
+    // A light's bulb or the handles of an open light's rings take the press from any tool but the Wall tool (Atlas's map pointer gives lights to every
+    // tool; the Move and Select tools drag them); a press elsewhere closes the popover and goes on.
+    if (event.button === 0 && this.audience === 'gm' && !this.wallToolOn && this.editing && !this.sessionView && this.host.wallTool?.lightsDown(x, y, this.tools.tool === 'move' && !this.drawToolOn && !this.pinToolOn && !this.fogTool?.on && !this.waterTool, event.ctrlKey || event.metaKey) === true) {
+      this.press = { kind: 'wall' };
+      return;
+    }
     // Atlas's Draw tool: a press draws on the surface under it (the ground, a raised shape, a wall), whatever lies there.
     if (event.button === 0 && this.drawToolOn && !this.sessionView && this.host.drawTool?.down(x, y, { x, y }, { shift: event.shiftKey, alt: event.altKey })) {
       this.press = { kind: 'draw' };
@@ -5248,6 +5254,7 @@ export class Board {
     if (this.audience === 'gm' && key === 'escape' && this.drawToolOn) { this.setDrawTool(false); return true; }
     // Escape drops the wall chain or the door under way, then the walls selected; with nothing under way it puts the Wall tool down.
     if (this.audience === 'gm' && this.wallToolOn && this.host.wallTool?.key(event)) { event.preventDefault(); return true; }
+    if (this.audience === 'gm' && !this.wallToolOn && this.host.wallTool?.lightsKey(event)) { event.preventDefault(); return true; }
     if (this.audience === 'gm' && key === 'escape' && this.wallToolOn) { this.setWallTool(false); return true; }
     // Escape puts Atlas's Note Pin tool down (its picker, while open, takes Escape itself).
     if (this.audience === 'gm' && key === 'escape' && this.pinToolOn) { this.setPinTool(false); return true; }
@@ -5408,6 +5415,9 @@ export class Board {
       this.host.drawTool?.move(event.clientX, event.clientY, { x: event.clientX, y: event.clientY }, { shift: event.shiftKey, alt: event.altKey });
     }
     if (press?.kind === 'draw') return;
+    if (!this.wallToolOn && this.editing && this.audience === 'gm' && (press?.kind === 'wall' || (!press && this.host.wallTool?.lightsOpen === true))) {
+      this.host.wallTool?.move(event.clientX, event.clientY, { shift: event.shiftKey, ctrl: event.ctrlKey || event.metaKey, alt: event.altKey });
+    }
     if (this.wallToolOn && this.editing && (!press || press.kind === 'wall' || (press.kind === 'camera' && !press.moved))) {
       this.host.wallTool?.move(event.clientX, event.clientY, { shift: event.shiftKey, ctrl: event.ctrlKey || event.metaKey, alt: event.altKey });
     }

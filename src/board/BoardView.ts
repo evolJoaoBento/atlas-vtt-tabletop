@@ -2391,6 +2391,7 @@ export class BoardView extends ItemView {
       explored: () => this.exploredOf(),
       unitDistance: () => this.unitDistance(),
       changed: () => this.board?.refreshToolbar(),
+      lightingOn: () => this.map?.lighting.enabled === true,
     });
     return this.wallTool;
   }

@@ -39,6 +39,8 @@ interface Gesture {
   light: NonNullable<ReturnType<typeof readLight>>;
   dragging: boolean;
   moved: boolean;
+  /** A drag moves the light (the Wall, Move and Select tools); with another tool a press only opens its popover. */
+  moves: boolean;
 }
 
 export class BoardLights {
@@ -62,12 +64,12 @@ export class BoardLights {
   }
 
   /** A press on the bulb of `id` at `client`, with the floor under the pointer (`floor`, null where it meets none). */
-  press(id: string, client: Point, floor: Point | null, add: boolean): boolean {
+  press(id: string, client: Point, floor: Point | null, add: boolean, how: { select?: boolean; moves?: boolean } = {}): boolean {
     this.cancel();
     const light = this.read(id);
     if (!light) return false;
-    this.deps.select(id, add);
-    this.gesture = { id, start: { x: client.x, y: client.y }, origin: { x: light.x, y: light.y }, grabbed: floor && { ...floor }, light, dragging: false, moved: false };
+    if (how.select !== false) this.deps.select(id, add);
+    this.gesture = { id, start: { x: client.x, y: client.y }, origin: { x: light.x, y: light.y }, grabbed: floor && { ...floor }, light, dragging: false, moved: false, moves: how.moves !== false };
     return true;
   }
 
@@ -78,7 +80,7 @@ export class BoardLights {
       if (!dragBegun(gesture.start, client)) return;
       gesture.moved = true;
       // An area light stays on its surface, and a press that cannot move anything opens nothing on release.
-      if (gesture.light.area) return;
+      if (gesture.light.area || !gesture.moves) return;
       gesture.dragging = true;
       beginHistoryTransaction(this.deps.store as never);
     }

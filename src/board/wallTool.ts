@@ -99,6 +99,8 @@ export interface WallToolDeps {
   unitDistance?(): number;
   /** The tool was put down or taken up from within: the board follows. */
   changed(): void;
+  /** Whether Atlas's lighting is on in the scene: its light markers then take a press with any tool. */
+  lightingOn?(): boolean;
 }
 
 /** Keys held with the pointer. */
@@ -192,6 +194,12 @@ export class BoardWallTool {
   private openings: BoardZones | null = null;
   /** The lights selected, a new list each time the selection changes. */
   private selectedLights: readonly string[] = [];
+  /** The light's marks with another tool in hand (`outsideMarks`): the walls' empty list and the lights are kept, so the board sees no change. */
+  private readonly outsideWalls: ReturnType<typeof markOf>[] = [];
+  private outsideLights: readonly string[] = [];
+  private outsideFor: string | null = null;
+  private outsideShown = false;
+  private stopWatchingOutside: (() => void) | null = null;
   private readonly rooms: BoardRooms;
   private readonly memory: BoardMemoryBrush;
   private readonly events = new EventEmitter();
@@ -346,7 +354,16 @@ export class BoardWallTool {
     if (next.light === this.popover.light && next.zone === this.popover.zone && next.opening === this.popover.opening) return;
     if (this.rings.held && this.rings.lightId !== next.light) this.rings.cancel();
     this.popover = next;
+    this.watchOutside();
     this.refresh();
+  }
+
+  /** With another tool in hand, an open light's popover closes when its light is taken away (an undo, Atlas's own map). */
+  private watchOutside(): void {
+    const wanted = !this.on && this.popover.light !== null;
+    if (!wanted) { this.stopWatchingOutside?.(); this.stopWatchingOutside = null; return; }
+    if (this.stopWatchingOutside) return;
+    this.stopWatchingOutside = this.deps.store()?.subscribe(() => { if (this.popover.light !== null) { this.checkPopovers(); this.pushMarks(); } }) ?? null;
   }
 
   /** The popovers of a light or a zone that is gone (taken off, or put back by an undo) close. */
@@ -386,7 +403,18 @@ export class BoardWallTool {
       this.rooms.stop();
       this.memory.stop();
     }
+    if (!this.on && !this.deps.gmView()) this.dropOutside();
     this.refresh();
+  }
+
+  /** A light held or opened with another tool in hand goes: the players' look shows, or the map is another. */
+  private dropOutside(): void {
+    this.lights.cancel();
+    this.rings.cancel();
+    this.rings.setHovered(null);
+    this.deps.board()?.ringCursor(null);
+    this.pressed = false;
+    if (this.popover.light !== null) this.setPopover({ ...this.popover, light: null });
   }
 
   /** Whether the running Atlas has a Wall tool to drive: its store's tool choices and wall actions. */
@@ -403,6 +431,8 @@ export class BoardWallTool {
     this.on = next;
     this.stopWatching?.();
     this.stopWatching = null;
+    this.stopWatchingOutside?.();
+    this.stopWatchingOutside = null;
     this.zones?.destroy();
     this.zones = null;
     this.openings?.destroy();
@@ -615,7 +645,7 @@ export class BoardWallTool {
 
   /** The pointer moved. */
   move(clientX: number, clientY: number, keys: WallKeys): void {
-    if (this.mode() === null) return;
+    if (this.mode() === null) { if (!this.on) this.lightsMove(clientX, clientY, keys.alt); return; }
     const point = this.aim(clientX, clientY);
     if (!point) return;
     if (this.mode() === 'rooms') { this.rooms.pointerMove(point, { alt: keys.alt, shift: keys.shift }); return; }
@@ -641,7 +671,7 @@ export class BoardWallTool {
 
   /** The button came up: a wall end clicked in place starts a chain there, joined to it; pressed and dragged, it moved. */
   up(): void {
-    if (this.mode() === null) return;
+    if (this.mode() === null) { if (!this.on) this.lightsUp(); return; }
     this.pressBeganChain = false;
     this.pressed = false;
     if (this.mode() === 'rooms') { this.rooms.pointerUp(); return; }
@@ -838,7 +868,7 @@ export class BoardWallTool {
   /** The map is another now: nothing of the old one's chain, selection or marks is kept. */
   reset(): void {
     if (this.on) this.stop();
-    else this.forget();
+    else { this.forget(); this.dropOutside(); }
   }
 
   // ── What the board draws ───────────────────────────────────────────────────
@@ -846,7 +876,8 @@ export class BoardWallTool {
   /** Every wall of the level shown, the selection, and what is being drawn; null while the tool is put down. */
   marks(): WallMarks | null {
     // The players' look has no marks of the GM's.
-    if (!this.on || !this.deps.gmView()) return null;
+    if (!this.deps.gmView()) return null;
+    if (!this.on) return this.outsideMarks();
     // The walls' marks are made again only where the walls or the selection changed: the board builds its 3D marks from this list.
     const list = this.levelWalls();
     if (this.markedFrom !== list || this.markedSelection !== this.stand.selected) {
@@ -872,8 +903,85 @@ export class BoardWallTool {
   }
 
   private pushMarks(): void {
-    if (!this.on) return;
+    if (!this.on && !this.outside()) { if (this.outsideShown) { this.outsideShown = false; this.deps.board()?.showWallMarks(null); } return; }
+    if (!this.on) this.outsideShown = true;
     this.deps.board()?.showWallMarks(this.marks());
+  }
+
+  // ── Lights with any tool ───────────────────────────────────────────────────
+
+  /** A light's popover or a press on a bulb is open with another tool in hand (Atlas's `LightInteraction`, whatever the tool). */
+  private outside(): boolean {
+    return !this.on && (this.popover.light !== null || this.lights.held || this.rings.held);
+  }
+
+  /** The tool is down, a light's popover is open: the light, its rings and nothing of the walls (an empty list that stays the same). */
+  private outsideMarks(): WallMarks | null {
+    if (!this.outside()) return null;
+    const light = this.popover.light;
+    if (this.outsideFor !== light) { this.outsideFor = light; this.outsideLights = light === null ? [] : [light]; }
+    return {
+      walls: this.outsideWalls, anchor: null, cursor: null, stroke: [], door: null, rooms: null,
+      lights: this.outsideLights, rock: null, rings: light !== null ? this.rings.marks(light) : null, zones: null, zoneDraft: null,
+    };
+  }
+
+  /** Whether a press on a light's bulb is the light's with the tool in hand (the tool is down, the board shows the GM's look in Edit mode, Atlas's lighting is on). */
+  private takesLights(): boolean {
+    return !this.on && this.deps.gmView() && this.deps.lightingOn?.() === true && this.modeAvailable('place-light') && !!this.deps.store();
+  }
+
+  /** Whether a light's popover is open with the tool down (the board asks the pointer's moves of it only then). */
+  get lightsOpen(): boolean {
+    return !this.on && (this.popover.light !== null || this.lights.held || this.rings.held);
+  }
+
+  /**
+   * A left press with another tool in hand: a ring handle of the open light, then a light's bulb (a click opens its popover, a drag moves it
+   * with the Move or Select tool), as Atlas's map pointer gives lights to every tool. Elsewhere the press closes the popover and the
+   * tool goes on with it (false). Ctrl on a bulb stays the board's height gesture.
+   */
+  lightsDown(clientX: number, clientY: number, moves: boolean, ctrl: boolean): boolean {
+    const board = this.deps.board();
+    if (!board || !this.takesLights()) return false;
+    const point = this.aim(clientX, clientY);
+    const light = this.popover.light;
+    const ring = light !== null && point ? this.rings.pick(light, { x: clientX, y: clientY }, board.projector()) : null;
+    if (ring && light !== null && point && this.rings.press(light, ring, point)) { this.pushMarks(); return true; }
+    const bulb = ctrl ? null : board.lightAt(clientX, clientY);
+    if (bulb && point && this.lights.press(bulb, { x: clientX, y: clientY }, point, false, { select: false, moves })) { this.pushMarks(); return true; }
+    if (light !== null) this.view.getState().closeLightPopover();
+    return false;
+  }
+
+  /** The pointer moved with another tool in hand: a ring handle or a bulb held follows it; else the open light's handles lift under it. */
+  lightsMove(clientX: number, clientY: number, alt: boolean): void {
+    const board = this.deps.board();
+    if (!board || this.on) return;
+    const point = this.aim(clientX, clientY);
+    if (this.rings.held) { if (point) this.rings.move(point, this.placesFreely(alt)); return; }
+    if (this.lights.held) { this.lights.move({ x: clientX, y: clientY }, point); return; }
+    const light = this.popover.light;
+    const handle = light !== null ? this.rings.pick(light, { x: clientX, y: clientY }, board.projector()) : null;
+    this.rings.setHovered(handle);
+    board.ringCursor(handle && light !== null ? this.rings.cursor(light, handle) : null);
+  }
+
+  /** The button came up on a light of another tool. */
+  private lightsUp(): void {
+    this.pressed = false;
+    if (this.rings.held) this.rings.up();
+    else if (this.lights.held) this.lights.up();
+  }
+
+  /** Escape with another tool in hand: a light being dragged goes back, else its popover closes. */
+  lightsKey(event: { key: string }): boolean {
+    if (this.on || event.key !== 'Escape' || !this.lightsOpen) return false;
+    if (this.rings.held) this.rings.cancel();
+    else if (this.lights.held) this.lights.cancel();
+    else this.view.getState().closeLightPopover();
+    this.pushMarks();
+    return true;
   }
 
   // ── Atlas's WallEditor, on the board ───────────────────────────────────────
@@ -1011,6 +1119,8 @@ export class BoardWallTool {
     this.stop();
     this.stopWatching?.();
     this.stopWatching = null;
+    this.stopWatchingOutside?.();
+    this.stopWatchingOutside = null;
     this.walls.destroy();
     this.listeners.clear();
   }

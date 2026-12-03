@@ -1014,6 +1014,7 @@ async function main(): Promise<void> {
     level: () => pinLevel.board,
     explored: () => explored,
     changed: () => pinBoard?.refreshToolbar(),
+    lightingOn: () => pinStore.getState().lighting?.enabled === true,
   });
   host.wallTool = wallTool;
   host.wallBars = (slot) => { new BoardWallBars(slot, pinApp as never, wallTool); };
