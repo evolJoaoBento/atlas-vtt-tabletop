@@ -22,7 +22,7 @@ import { handlesOf, mapHandles, type HandleRef } from '../atlasPort/app/annotati
 import { readDrawing } from '../atlasPort/app/annotations/annotationList';
 import type { MenuEntry } from './atlasMenu';
 import { menuOf } from './atlasMenuRows';
-import { frameOfExtra, readDrawExtra, toFrame, type Point, type Point3, type WallFrame } from './drawSurface';
+import { alongOf, frameOfExtra, readDrawExtra, toFrame, type Point, type Point3, type WallFrame } from './drawSurface';
 import {
   fromPlane, gripAt, liftWithin, lowestOf, planarOf, reshapedRecords, reshapeBy, reshapingOf, surfaceOf, toPlane,
   type HandlesView, type Placed, type Reshape, type Reshaping, type Surface,
@@ -342,22 +342,29 @@ export class BoardDrawSelection {
     const store = this.deps.store();
     if (!store) return;
     const places: Record<string, { points: Point[] }> = {};
-    const lifts: Record<string, { heights: number[]; holes?: number[][] }> = {};
+    const extras: Record<string, Record<string, unknown>> = {};
     for (const [id, up] of Object.entries(this.moves(face))) {
       const record = this.record(id)!;
-      places[id] = { points: record.points.map((point: Point) => ({ x: point.x + dx, y: point.y + dy })) };
+      const points = record.points.map((point: Point) => ({ x: point.x + dx, y: point.y + dy }));
+      places[id] = { points };
       const extra = readDrawExtra(record);
-      // `moves` has kept `up` above the floor, so the drawing keeps its shape; `max` guards rounding.
-      if (up !== 0 && extra) lifts[id] = { heights: extra.heights.map((h) => Math.max(0, h + up)), ...(extra.holes && { holes: extra.holes.map((ring) => ring.map((h) => Math.max(0, h + up))) }) };
+      if (!extra) continue;
+      // The extra beside the points: `moves` has kept `up` above the floor, so the drawing keeps its shape (`max` guards
+      // rounding); the places along the face follow the move; and an extra Atlas's eraser left stale is written whole again.
+      extras[id] = {
+        heights: up !== 0 ? extra.heights.map((h) => Math.max(0, h + up)) : extra.heights,
+        ...(extra.holes && { holes: up !== 0 ? extra.holes.map((ring) => ring.map((h) => Math.max(0, h + up))) : extra.holes }),
+        ...(!extra.top && { along: points.map((point: Point) => alongOf(point, extra.normal)) }),
+      };
     }
     if (Object.keys(places).length === 0) return;
     store.getState().placeAnnotations?.(places);
-    if (Object.keys(lifts).length > 0) {
+    if (Object.keys(extras).length > 0) {
       store.setState((state: AtlasDrawState) => {
         const drawings = { ...(state.objects?.drawings ?? {}) };
-        for (const [id, lift] of Object.entries(lifts)) {
+        for (const [id, extra] of Object.entries(extras)) {
           const drawing = drawings[id];
-          if (drawing?.tabletop) drawings[id] = { ...drawing, tabletop: { ...drawing.tabletop, ...lift } };
+          if (drawing?.tabletop) drawings[id] = { ...drawing, tabletop: { ...drawing.tabletop, ...extra } };
         }
         return { objects: { ...state.objects, drawings } };
       });

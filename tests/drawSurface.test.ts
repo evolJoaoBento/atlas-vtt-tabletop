@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { drawingInFrame, drawingOnWall, fromFrame, onSameFace, readDrawExtra, toFrame, wallFrame, withoutExtra } from '../src/board/drawSurface';
+import { annotationIndex } from '../src/atlasPort/app/annotations/annotationHit';
+import { annotationList } from '../src/atlasPort/app/annotations/annotationList';
+import { sweepChange } from '../src/atlasPort/app/annotations/eraseSweep';
+import { alongOf, drawingInFrame, drawingOnWall, fromFrame, onSameFace, readDrawExtra, toFrame, wallFrame, withoutExtra } from '../src/board/drawSurface';
 import { cutFiner, inkTriangles3d } from '../src/board/ink3d';
 import { readMap } from '../src/board/mapModel';
 
@@ -33,8 +36,9 @@ test('a drawing made in a face is taken to the map with its heights, and read ba
   inFrame.points.forEach((point, index) => assert.ok(close(point.x, made.points[index]!.x, 1e-6) && close(point.y, made.points[index]!.y, 1e-6)));
 });
 
-test("an extra that no longer fits its points (Atlas's eraser cut the drawing) is no extra: the drawing is read on the ground", () => {
-  const record = { points: [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 2, y: 0 }], tabletop: { heights: [1, 2], normal: { x: 0, y: 1 } } };
+test("an extra that no longer fits its points and cannot be made to is no extra: the drawing is read on the ground", () => {
+  // Its points are off the face the extra names (the drawing was turned or moved in Atlas's 2D map).
+  const record = { points: [{ x: 0, y: 0 }, { x: 1, y: 5 }, { x: 2, y: 9 }], tabletop: { heights: [1, 2], normal: { x: 0, y: 1 } } };
   assert.equal(readDrawExtra(record), null);
   assert.equal(readDrawExtra({ points: [{ x: 0, y: 0 }], tabletop: { heights: [1], normal: { x: 0, y: 0 } } }), null);
   assert.equal(readDrawExtra({ points: [{ x: 0, y: 0 }], tabletop: { heights: ['1'], normal: { x: 0, y: 1 } } }), null);
@@ -108,4 +112,82 @@ test("a stroke along the foot of a raised edge lies on its own ground: its width
   let high = -Infinity;
   for (let i = 1; i < across.line.length; i += 3) high = Math.max(high, across.line[i]!);
   assert.equal(high, 100.5);
+});
+
+/** What Atlas's own eraser (its 2D map's) leaves of the wall drawings `drawings`, swept at `at` (a place on the map) with `radius`. */
+function erased(drawings: Record<string, Record<string, unknown>>, at: { x: number; y: number }, radius: number): Record<string, unknown>[] {
+  const list = annotationList({ drawings, texts: {} } as never);
+  const change = sweepChange(annotationIndex(list), { points: [at], radius }, false);
+  assert.ok(change && change.removed.length > 0, 'the sweep reached the drawing');
+  return change.added as unknown as Record<string, unknown>[];
+}
+
+/** A pen stroke on a wall at y = 100 looking down the map: along the wall (x) and up it, as (u, h). */
+function wallStroke(path: readonly (readonly [number, number])[]): Record<string, unknown> {
+  const frame = wallFrame({ x: 0, y: 100 }, { x: 0, y: 1 })!;
+  return drawingOnWall({ type: 'pen', color: '#ffffff', width: 4, opacity: 1, points: path.map(([u, h]) => ({ x: u, y: -h })) }, frame) as unknown as Record<string, unknown>;
+}
+
+const heightsOf = (piece: Record<string, unknown>): number[] | undefined => readDrawExtra(piece)?.heights.map((h) => Math.round(h * 1000) / 1000);
+
+test("Atlas's 2D eraser cuts a wall drawing into pieces; each keeps its heights on the wall, the cut ends between the original's", () => {
+  // Along the wall 0, 40, 80, 120, at heights 10, 50, 20, 60.
+  const original = wallStroke([[0, 10], [40, 50], [80, 20], [120, 60]]);
+  assert.equal(readDrawExtra(original)?.heights.length, 4);
+  // Swept at 60 along, reach 5 (+ half the line's width 2): the middle segment loses 53 to 67.
+  const pieces = erased({ s: original }, { x: 60, y: 100 }, 5);
+  assert.equal(pieces.length, 2);
+  for (const piece of pieces) assert.notEqual((piece.points as unknown[]).length, ((piece.tabletop as { heights: number[] }).heights).length, 'the heights Atlas left are the original\'s, and no longer fit');
+  const [first, second] = pieces.map(heightsOf);
+  assert.ok(first && second, 'both pieces are still on the wall');
+  // First: the points 0 and 40, then the cut at u = 53 on the segment 40 to 80 (a third of the way: 50 down to 20).
+  assert.equal(first!.length, 3);
+  assert.deepEqual(first!.slice(0, 2), [10, 50]);
+  assert.ok(Math.abs(first![2]! - (50 - 30 * ((53 - 40) / 40))) < 0.05, `cut end at ${first![2]}`);
+  // Second: the cut at u = 67, the points 80 and 120.
+  assert.equal(second!.length, 3);
+  assert.ok(Math.abs(second![0]! - (50 - 30 * ((67 - 40) / 40))) < 0.05, `cut end at ${second![0]}`);
+  assert.deepEqual(second!.slice(1), [20, 60]);
+  // The board writes such a piece whole the next time it moves (its heights now fit its points).
+  for (const piece of pieces) assert.equal(readDrawExtra(piece)!.normal.y, 1);
+});
+
+test('a stroke that goes back over the same stretch of the wall at other heights gets each piece the heights it had', () => {
+  // Right along the wall at 20, up, then back left at 60: in 2D the two runs lie on each other.
+  const original = wallStroke([[0, 20], [100, 20], [100, 60], [0, 60]]);
+  const pieces = erased({ s: original }, { x: 50, y: 100 }, 3);
+  // The sweep reaches both runs at u = 50: the stroke falls into three pieces (the right of 50 stays in one, between its two runs).
+  const all = pieces.map(heightsOf);
+  assert.ok(all.every((heights) => heights !== undefined), 'every piece stays on the wall');
+  const bottomRun = all.find((heights) => heights!.length >= 2 && heights![0] === 20);
+  const topRun = all.find((heights) => heights![heights!.length - 1] === 60);
+  assert.ok(bottomRun && topRun);
+  // A piece that begins at the start of the stroke is at height 20 all along its first run; one that ends at its end is at 60.
+  assert.ok(bottomRun!.slice(0, 2).every((h) => h === 20));
+  assert.ok(topRun!.slice(-2).every((h) => h === 60));
+});
+
+test('a piece of a drawing written before `along` was kept has the mean of its heights, still on the wall', () => {
+  const original = wallStroke([[0, 10], [40, 50], [80, 20], [120, 60]]);
+  const { along: _along, ...rest } = original.tabletop as Record<string, unknown>;
+  const pieces = erased({ s: { ...original, tabletop: rest } }, { x: 60, y: 100 }, 5);
+  for (const piece of pieces) assert.ok(heightsOf(piece)?.every((h) => Math.abs(h - 35) < 1e-9), JSON.stringify(heightsOf(piece)));
+});
+
+test('points that left the wall (a drawing turned in the 2D map) are on the ground, not repaired onto the wall', () => {
+  const original = wallStroke([[0, 10], [40, 50]]);
+  const turned = { ...original, points: [{ x: 0, y: 100 }, { x: 40, y: 140 }, { x: 80, y: 180 }] };
+  assert.equal(readDrawExtra(turned), null);
+  // A drawing whose heights simply no longer fit, with nothing to say where its points were: kept on the wall at their mean.
+  const flat = readDrawExtra({ points: [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 2, y: 0 }], tabletop: { heights: [1, 2], normal: { x: 0, y: 1 } } });
+  assert.deepEqual(flat?.heights, [1.5, 1.5, 1.5]);
+});
+
+test('a drawing made on a wall keeps where its points lie along the wall, written beside the heights', () => {
+  const original = wallStroke([[10, 10], [40, 50]]);
+  const { along } = original.tabletop as { along: number[] };
+  assert.equal(along.length, 2);
+  // The wall faces down the map, so along it runs to the right: the points' x.
+  assert.ok(Math.abs(along[0]! - 10) < 1e-9 && Math.abs(along[1]! - 40) < 1e-9);
+  assert.equal(alongOf({ x: 10, y: 100 }, { x: 0, y: 1 }), 10);
 });

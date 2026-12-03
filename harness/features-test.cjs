@@ -10924,6 +10924,34 @@ feature('draw selection', async ({ page, shot }) => {
       const restored = (await drawings()).find((d) => d.id === painted.id);
       check('draw selection: a wall drawing\'s handle drag is one undo step', Math.abs(reach(restored) - reach(start)) < 0.01, String(reach(restored)));
     } else check('draw selection: a wall drawing shows its handles', false, JSON.stringify(wallNames));
+    // Atlas's 2D eraser cuts a wall's drawing into pieces that keep the original's extra (its heights no longer fit): the board
+    // keeps each piece on the wall, at the heights its points had.
+    const cut = await tool((id) => {
+      const { board, pinStore } = window.boardTest;
+      const state = pinStore.getState();
+      const record = state.objects.drawings[id];
+      const n = record.tabletop.normal;
+      const along = { x: n.y, y: -n.x };
+      const at = (u) => ({ x: record.points[0].x + along.x * u, y: record.points[0].y + along.y * u });
+      const u0 = record.points[0].x * along.x + record.points[0].y * along.y;
+      const original = { ...record, points: [at(0), at(40), at(80)], tabletop: { ...record.tabletop, heights: [20, 60, 30], along: [u0, u0 + 40, u0 + 80] } };
+      // What Atlas's eraser leaves (every field of the record kept, new points): the first 20 and the last 20 along the original's first and last segments.
+      const first = { ...original, points: [at(0), at(20)] };
+      const second = { ...original, points: [at(50), at(80)] };
+      const { id: _a, ...a } = first; const { id: _b, ...b } = second;
+      const drawings = { ...state.objects.drawings }; delete drawings[id];
+      drawings.pieceA = { ...a, id: 'pieceA' }; drawings.pieceB = { ...b, id: 'pieceB' };
+      pinStore.setState({ objects: { ...state.objects, drawings } });
+      board.annotationsChanged();
+      return ['pieceA', 'pieceB'].map((name) => {
+        const piece = board.inks.find((one) => one.ink.id === name);
+        if (!piece) return null;
+        piece.object3d.geometry.computeBoundingBox();
+        return { heights: piece.ink.wall?.heights.map((h) => Math.round(h * 100) / 100) ?? null, minY: piece.object3d.geometry.boundingBox.min.y };
+      });
+
+    }, painted.id);
+    check('draw selection: pieces the 2D eraser of Atlas cut from a wall drawing stay on the wall at the heights their points had', !!cut[0] && !!cut[1] && JSON.stringify(cut[0].heights) === '[20,40]' && JSON.stringify(cut[1].heights) === '[52.5,30]' && cut[0].minY > 10 && cut[1].minY > 10, JSON.stringify(cut));
     await tool(() => { window.boardTest.drawSelection.clear(); const { pinStore } = window.boardTest; pinStore.setState({ objects: { ...pinStore.getState().objects, drawings: {} } }); });
     // A wall's top: a stamp lies flat on it, at its height.
     const top = await tool((p) => {

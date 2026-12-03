@@ -157,6 +157,6 @@ test("a player's board stands a drawing the GM painted on a wall in it, and draw
   } }), null);
   const spray = map.inks.find((ink) => ink.id === 'spray')!;
   assert.deepEqual([spray.dash, spray.ends, spray.wall], ['dashed', 'end', { heights: [5, 40], normal: { x: 0, y: 1 } }]);
-  assert.equal(map.inks.find((ink) => ink.id === 'odd')!.wall, undefined, 'heights that do not fit its points: on the ground');
+  assert.deepEqual(map.inks.find((ink) => ink.id === 'odd')!.wall, { heights: [5, 5], normal: { x: 0, y: 1 } }, 'heights that do not fit its points, still in its face: kept on the wall, at their mean');
   assert.deepEqual(map.icons[0]!.wall, { heights: [30], normal: { x: 0, y: 1 } });
 });
