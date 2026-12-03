@@ -1,0 +1,161 @@
+/**
+ * How the light of Atlas's zones reaches everything the board lights (tokens, minis, walls, props, the ground): one chunk added to the end of
+ * the fragment shader of every lit material, which reads the zone picture (`zoneMap.ts`) by where the pixel lies on the map and multiplies
+ * and adds what the zones say (`zoneLight.ts` owns the picture and its uniforms).
+ *
+ * The chunk is added by a hook on `Material.prototype.onBeforeCompile` and `customProgramCacheKey`, so a material needs no care at its
+ * making and one that sets its own hook (the ground's untiling, a downed token's grey, a wall's parallax and cutaway) is chained, not replaced:
+ * the property stays what it was set to, and what three reads is that with the zone chunk after it. While no board has a zone the hook
+ * changes nothing at all: no chunk, the key as it was, so no shader, texture or sample is paid for. When the first zone comes (or the last
+ * goes) every material made so far is compiled again once (`needsUpdate`), the ones made after come with the right shader.
+ */
+import * as THREE from 'three';
+
+/** The picture and the frame that places it on the map, shared by reference with every shader the chunk is added to. */
+export interface ZoneUniforms {
+  uZoneMul: { value: THREE.Texture };
+  uZoneAdd: { value: THREE.Texture };
+  uZoneWall: { value: THREE.Texture };
+  /** The picture's corner (x, z) and one over its size, in map pixels. */
+  uZoneFrame: { value: THREE.Vector4 };
+}
+
+type Before = (shader: THREE.WebGLProgramParametersWithUniforms, renderer: THREE.WebGLRenderer) => void;
+type Key = () => string;
+
+/** The boards' renderers that show zone light, and the uniforms each reads. */
+const shown = new Map<THREE.WebGLRenderer, ZoneUniforms>();
+/** The renderers whose board has a zone now: while there is one, every lit material carries the chunk. */
+const lit = new Set<THREE.WebGLRenderer>();
+const known = new Set<WeakRef<THREE.Material>>();
+const refs = new WeakMap<THREE.Material, WeakRef<THREE.Material>>();
+const own = new WeakMap<THREE.Material, { before?: Before; key?: Key }>();
+let installed = false;
+
+const proto = THREE.Material.prototype as unknown as { onBeforeCompile: Before; customProgramCacheKey: Key };
+const baseBefore = proto.onBeforeCompile;
+const baseKey = proto.customProgramCacheKey;
+
+/** Whether the zone chunk is on the materials now. */
+export const zoneHookOn = (): boolean => lit.size > 0;
+
+/** How many materials the hook has seen compile (the harness: none while no zone has ever been lit). */
+export function zoneHookSeen(): number {
+  let n = 0;
+  for (const ref of known) { if (ref.deref()) n++; else known.delete(ref); }
+  return n;
+}
+
+function eligible(material: THREE.Material): boolean {
+  const m = material as THREE.Material & { isMeshStandardMaterial?: boolean; isMeshLambertMaterial?: boolean; isMeshPhongMaterial?: boolean; isMeshToonMaterial?: boolean };
+  if (material.userData.zoneSkip) return false;
+  return !!(m.isMeshStandardMaterial || m.isMeshLambertMaterial || m.isMeshPhongMaterial || m.isMeshToonMaterial || material.userData.zoneLit);
+}
+
+const VERTEX_HEAD = 'varying vec2 vZoneAt;\n';
+const VERTEX_SET = `
+  { vec4 zoneP = vec4(transformed, 1.0);
+#ifdef USE_INSTANCING
+    zoneP = instanceMatrix * zoneP;
+#endif
+    vZoneAt = (modelMatrix * zoneP).xz; }`;
+const FRAGMENT_HEAD = `uniform sampler2D uZoneMul;
+uniform sampler2D uZoneAdd;
+uniform sampler2D uZoneWall;
+uniform vec4 uZoneFrame;
+varying vec2 vZoneAt;
+`;
+const fragmentSet = (wall: boolean): string => `
+  { vec2 zoneUv = (vZoneAt - uZoneFrame.xy) * uZoneFrame.zw;
+    if (zoneUv.x >= 0.0 && zoneUv.y >= 0.0 && zoneUv.x <= 1.0 && zoneUv.y <= 1.0) {
+      vec3 zoneMul = texture2D(uZoneMul, zoneUv).rgb;
+${wall ? '      zoneMul = min(zoneMul, texture2D(uZoneWall, zoneUv).rgb);\n' : ''}      vec3 zoneAdd = texture2D(uZoneAdd, zoneUv).rgb;
+      gl_FragColor.rgb = gl_FragColor.rgb * linearToOutputTexel(vec4(zoneMul, 1.0)).rgb + linearToOutputTexel(vec4(zoneAdd, 1.0)).rgb;
+    } }`;
+
+function addChunk(material: THREE.Material, shader: THREE.WebGLProgramParametersWithUniforms, renderer: THREE.WebGLRenderer): void {
+  const uniforms = shown.get(renderer);
+  if (!uniforms || !eligible(material)) return;
+  // Chained hooks (a copy that kept the hooked read) add it once.
+  if (shader.fragmentShader.includes('uZoneFrame')) return;
+  if (!shader.vertexShader.includes('#include <project_vertex>') || !shader.fragmentShader.includes('#include <dithering_fragment>')) return;
+  Object.assign(shader.uniforms, uniforms);
+  shader.vertexShader = (VERTEX_HEAD + shader.vertexShader).replace('#include <project_vertex>', `#include <project_vertex>${VERTEX_SET}`);
+  shader.fragmentShader = (FRAGMENT_HEAD + shader.fragmentShader).replace('#include <dithering_fragment>', `#include <dithering_fragment>${fragmentSet(!!material.userData.zoneWall)}`);
+}
+
+function install(): void {
+  if (installed) return;
+  installed = true;
+  Object.defineProperty(THREE.Material.prototype, 'onBeforeCompile', {
+    configurable: true,
+    get(this: THREE.Material): Before {
+      const mine = own.get(this)?.before ?? baseBefore;
+      if (!zoneHookOn()) return mine;
+      const material = this;
+      const wrapped: Before = function (shader, renderer) {
+        mine.call(material, shader, renderer);
+        if (zoneHookOn()) addChunk(material, shader, renderer);
+      };
+      // What a hook set on the material (a flag the code reads back) and what three keys the program by when the material gave no key of its own.
+      Object.assign(wrapped, mine);
+      wrapped.toString = () => mine.toString();
+      return wrapped;
+    },
+    set(this: THREE.Material, fn: Before) {
+      const entry = own.get(this) ?? {};
+      entry.before = fn;
+      own.set(this, entry);
+    },
+  });
+  Object.defineProperty(THREE.Material.prototype, 'customProgramCacheKey', {
+    configurable: true,
+    get(this: THREE.Material): Key {
+      const mine = own.get(this)?.key ?? baseKey;
+      const material = this;
+      return function () {
+        let ref = refs.get(material);
+        if (!ref) { ref = new WeakRef(material); refs.set(material, ref); known.add(ref); }
+        const key = mine.call(material);
+        return zoneHookOn() && eligible(material) ? `${key}|zone${material.userData.zoneWall ? '-wall' : ''}` : key;
+      };
+    },
+    set(this: THREE.Material, fn: Key) {
+      const entry = own.get(this) ?? {};
+      entry.key = fn;
+      own.set(this, entry);
+    },
+  });
+}
+
+/** Every material the hook has seen compile is compiled again (the chunk came or went). */
+function recompile(): void {
+  for (const ref of known) {
+    const material = ref.deref();
+    if (material) material.needsUpdate = true; else known.delete(ref);
+  }
+}
+
+/** A board's renderer shows zone light read from `uniforms`. */
+export function attachZoneRenderer(renderer: THREE.WebGLRenderer, uniforms: ZoneUniforms): void {
+  // Installed with the first board, so every material that compiles after is known and can be compiled again when the first zone comes.
+  install();
+  shown.set(renderer, uniforms);
+}
+
+export function detachZoneRenderer(renderer: THREE.WebGLRenderer): void {
+  shown.delete(renderer);
+  if (lit.delete(renderer) && lit.size === 0) recompile();
+}
+
+/** The board of this renderer has a zone (or has none now): the chunk goes onto every lit material (or off), once. */
+export function setZoneLit(renderer: THREE.WebGLRenderer, on: boolean): void {
+  if (on === lit.has(renderer)) return;
+  if (on) {
+    lit.add(renderer);
+    if (lit.size === 1) recompile();
+  } else {
+    lit.delete(renderer);
+    if (lit.size === 0) recompile();
+  }
+}

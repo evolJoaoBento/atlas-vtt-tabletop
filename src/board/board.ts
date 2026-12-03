@@ -139,6 +139,7 @@ import { WallSet } from './wallPieces';
 import { LightRig } from './lightRig';
 import { DarknessLayer } from './darkness';
 import { ZoneLight } from './zoneLight';
+import { zoneHookOn } from './zoneHook';
 import { BoardMarks } from './marks';
 import { AreaVolumes, areaVolumeOf, markShape, type AreaVolume } from './areaVolume';
 import { ringsOf, type WallsLook } from './areaCuts';
@@ -944,7 +945,7 @@ export class Board {
   /** The lights changed (the Wall tool, an undo): stood again in the next frame, as the walls are. */
   private lightsDirty = false;
   private zonesDirty = false;
-  /** Atlas's light zones laid over the ground (`zoneLight.ts`). */
+  /** Atlas's light zones, as the picture every lit material reads (`zoneLight.ts`). */
   private readonly zoneLight = new ZoneLight();
   private wallDot: THREE.Texture | null = null;
   /** The map's walls changed (the Wall tool, an undo): stood again in the next frame, however many changes came before it. */
@@ -1389,7 +1390,7 @@ export class Board {
     });
     this.toolbar.setHidden(this.audience === 'player');
     this.tools.eraseAny = this.audience === 'gm';
-    this.scene.add(this.zoneLight.object3d, this.darkness.object3d, this.marks.object3d, this.areas.object3d, this.measureHandles.object3d, this.groupMarks.object3d, this.activeMarks.object3d, this.viewers.object3d, this.tableOutlines);
+    this.scene.add(this.darkness.object3d, this.marks.object3d, this.areas.object3d, this.measureHandles.object3d, this.groupMarks.object3d, this.activeMarks.object3d, this.viewers.object3d, this.tableOutlines);
     this.tableOutlines.name = 'ar-table';
     this.groupBar = new GroupBar(container, { rotate: (delta) => this.rotateGroup(delta), hp: (delta) => this.changeGroupHp(delta), clear: () => this.clearGroup() });
     this.controls = new ResourceControls(container, {
@@ -1402,6 +1403,7 @@ export class Board {
     this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: quality.antialias, powerPreference: 'high-performance', stencil: true, alpha: true });
     // Opaque as ever outside augmented reality: a see-through canvas would let the pane show through what blends.
     this.renderer.setClearColor(0x000000, 1);
+    this.zoneLight.attach(this.renderer);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     setLook(this.renderer, this.quality.painted);
     this.renderer.shadowMap.enabled = true;
@@ -3702,6 +3704,8 @@ export class Board {
     });
     // Doors built again: the paint on them is hung on their new hinges.
     this.hangDoorPaint();
+    // The walls end the soft edge of a zone's light: laid again with the next frame.
+    if (map.zones?.length) this.zonesDirty = true;
   }
 
   /** A wall's height as it stands now, in squares: its own, else the fog's (half for a low wall). */
@@ -3952,8 +3956,13 @@ export class Board {
   private applyZones(ambient = this.ambientShown ?? this.host.ambient()): void {
     const map = this.map;
     if (!map) return;
-    const lit = map.lighting.enabled && !!map.zones?.length;
-    this.zoneLight.update(lit ? map.zones! : [], { ambient, ambientColor: this.tintShown ?? this.host.tint() });
+    if (!map.lighting.enabled || !map.zones?.length) { this.zoneLight.update(null); return; }
+    // The walls that stop light end a zone's soft edge; a dark zone lies on the walls as far as their own thickness.
+    const walls = map.walls.filter((wall) => (wall.type === 'solid' || wall.closed) && wall.blocks !== 'sight' && wall.blocks !== 'movement');
+    this.zoneLight.update({
+      zones: map.zones, scene: { ambient, ambientColor: this.tintShown ?? this.host.tint() }, cell: map.grid.size, walls,
+      wallReach: Math.max(this.host.wallThickness() * map.grid.size * 0.75, map.grid.size * 0.1),
+    });
   }
 
   /** The map's light zones were read again (the Wall tool, Atlas, an undo): laid in the next frame, all the changes before it as one. */
@@ -3963,9 +3972,14 @@ export class Board {
     this.wake(true);
   }
 
-  /** How many sheets of zone light lie over the ground (for the harness). */
+  /** How many zones change the board's light (for the harness). */
   zoneSheets(): number {
     return this.zoneLight.sheets;
+  }
+
+  /** The zones' light as it is held (for the harness): the zones in effect, the pictures on the card, whether lit materials carry the chunk. */
+  zoneInfo(): { zones: number; pictures: number; hooked: boolean } {
+    return { zones: this.zoneLight.sheets, pictures: this.zoneLight.pictures, hooked: zoneHookOn() };
   }
 
   /** The door under a point of the screen. */
@@ -4169,12 +4183,15 @@ export class Board {
     if (material) return material;
     material = new THREE.MeshStandardMaterial({ color: path ? 0xffffff : door ? PLAIN_DOOR : PLAIN_WALL, roughness: 0.9, metalness: 0 });
     addCutaway(material, this.cutaway);
+    // A wall takes the darker of a zone's light and the one it throws on the walls it ends at (`zoneMap.ts`).
+    material.userData.zoneWall = true;
     this.wallMaterials.set(key, material);
     if (path) {
       const made = material;
       void this.loads.track(this.host.readMaterial(path), 2).then((loaded) => {
         if (this.disposed || !loaded) { if (!loaded) made.color.set(PLAIN_WALL); return; }
         loaded.apply(made);
+        made.userData.zoneWall = true;
         // A material's own shader (parallax) replaces the cut: put it back.
         addCutaway(made, this.cutaway);
         made.needsUpdate = true;
@@ -7608,6 +7625,7 @@ export class Board {
     resize.observe(container);
     renderer.setSize(Math.max(1, container.clientWidth), Math.max(1, container.clientHeight), false);
     this.player = { container, canvas, renderer, view, resize, frozen: null, shadowsDirty: true, blind: false, tilt: null };
+    this.zoneLight.attach(renderer);
     doc.addEventListener('visibilitychange', this.playersVisibility);
     this.reissueLoops();
     this.toolbar.refresh();
@@ -7636,6 +7654,7 @@ export class Board {
       this.shadowsDirty = true;
       this.wake(true);
     }
+    this.zoneLight.detach(player.renderer);
     player.renderer.dispose();
     player.renderer.forceContextLoss();
     player.canvas.remove();
@@ -10445,6 +10464,7 @@ export class Board {
       this.wallRings?.removeFromParent();
       this.wallDot?.dispose();
       this.inkSelectionBar?.dispose();
+      this.zoneLight.dispose();
       this.renderer.dispose();
       this.renderer.forceContextLoss();
       this.canvas.remove();

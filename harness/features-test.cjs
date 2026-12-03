@@ -12233,7 +12233,7 @@ feature('wall tool zones light', async ({ page }) => {
   await tool(() => { const { board, modes } = window.boardTest; modes.on = true; modes.mode = 'edit'; board.setWallTool(false); board.map.lighting = { ...board.map.lighting, enabled: true, ambient: 0.9 }; board.toolbar.actions.setAmbient(0.9, true); board.camera.goal.yaw = 0; board.camera.goal.pitch = 0.9; board.camera.goal.target.x = 560; board.camera.goal.target.z = 560; board.camera.goal.distance = 1100; board.camera.snap(); board.wake(true); });
   await setZones([]);
   await wait(900);
-  const inside = [400, 400], outside = [900, 900], overlap = [450, 400];
+  const inside = [330, 400], outside = [900, 900], overlap = [450, 400];
   const base = { inside: await luma(inside), outside: await luma(outside), overlap: await luma(overlap) };
   await setZones([square('a', 400, 400, 120, 0.15)]);
   await wait(900);
@@ -12302,6 +12302,163 @@ feature('wall tool zones light cost', async ({ page }) => {
   check('wall tool zones light cost: 64 zones lie over the ground as sheets', sheets >= 60, String(sheets));
   check('wall tool zones light cost: turning the camera with 64 zones lit costs within 2 ms of none (median, the board own work per frame)', on.median - off.median <= 2, JSON.stringify({ off, on }));
   console.log('ZONES LIGHT FRAME TIME', JSON.stringify({ off, on, offFull, onFull, built: Date.now() - t0 }));
+});
+
+// ── Light zones reach what stands in them, have a soft edge, and darken the walls they end at ───────────────────────────
+const zoneHelpers = (page) => {
+  const tool = (call, arg) => page.evaluate(call, arg);
+  const square = (id, x0, y0, x1, y1, ambient) => ({ id, kind: 'light-zone', ambient, polygon: [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }] });
+  const setZones = (list) => tool((list) => { const { board } = window.boardTest; board.map.zones = list; board.zonesChanged(); }, list);
+  const luma = async ([x, y, h = 0]) => {
+    const p = await tool(([x, y, h]) => window.boardTest.project(x, y, h), [x, y, h]);
+    const buf = await page.screenshot({ clip: { x: Math.round(p.x) - 2, y: Math.round(p.y) - 2, width: 4, height: 4 } });
+    return tool(async (b64) => { const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode(); const c = document.createElement('canvas'); c.width = 4; c.height = 4; const g = c.getContext('2d'); g.drawImage(img, 0, 0); const d = g.getImageData(0, 0, 4, 4).data; let t = 0; for (let i = 0; i < d.length; i += 4) t += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]; return t / 16; }, buf.toString('base64'));
+  };
+  const lit = () => tool(() => { const { board, modes } = window.boardTest; modes.on = true; modes.mode = 'edit'; board.setWallTool(false); board.map.lighting = { ...board.map.lighting, enabled: true, ambient: 0.9 }; board.toolbar.actions.setAmbient(0.9, true); board.camera.goal.yaw = 0; board.camera.goal.pitch = 0.9; board.camera.goal.target.x = 560; board.camera.goal.target.z = 560; board.camera.goal.distance = 1100; board.camera.snap(); board.wake(true); });
+  /** The camera over the room at the bottom of the map, its wall 'e' (x = 665) in the middle of the picture. */
+  const aim = (x = 665, z = 910) => tool(([x, z]) => { const { board } = window.boardTest; board.camera.goal.target.x = x; board.camera.goal.target.z = z; board.camera.goal.distance = 450; board.camera.snap(); board.wake(true); }, [x, z]);
+  return { tool, square, setZones, luma, lit, aim };
+};
+
+feature('wall tool zones light things', async ({ page, shot }) => {
+  const { tool, square, setZones, luma, lit, aim } = zoneHelpers(page);
+  await lit();
+  await setZones([]);
+  await wait(900);
+  const token = [525, 385, 30], ground = [585, 445, 0], wallAt = [665, 910, 40];
+  const base = { token: await luma(token), ground: await luma(ground) };
+  const none = await tool(() => window.boardTest.board.zoneInfo());
+  check('wall tool zones light things: with no zone nothing is held: no picture, no chunk on the materials', none.zones === 0 && none.pictures === 0 && none.hooked === false, JSON.stringify(none));
+  // A zone over the goblin and one over the wall: what stands in them is lit as the ground is.
+  await setZones([square('t', 375, 235, 675, 535, 0.15)]);
+  await wait(1200);
+  const dark = { token: await luma(token), ground: await luma(ground) };
+  const held = await tool(() => window.boardTest.board.zoneInfo());
+  const ratio = (k) => dark[k] / base[k];
+  await shot('zone-light-things');
+  check('wall tool zones light things: a zone holds three pictures and puts the chunk on the materials', held.zones === 1 && held.pictures === 3 && held.hooked === true, JSON.stringify(held));
+  check('wall tool zones light things: the ground in the zone is darker', ratio('ground') < 0.7, JSON.stringify({ base, dark }));
+  check('wall tool zones light things: a token standing in the zone is darkened as the ground is', ratio('token') < 0.75 && Math.abs(ratio('token') - ratio('ground')) < 0.25, JSON.stringify({ base, dark }));
+  const programs = await tool(() => window.boardTest.board.renderer.info.programs.filter((p) => /zone/.test(p.cacheKey)).length);
+  check('wall tool zones light things: the lit materials compiled with the zone chunk', programs > 0, String(programs));
+  // A wall standing well inside a zone (the room's east wall, the camera over it).
+  await setZones([]);
+  await aim();
+  await wait(1000);
+  const wallBase = await luma(wallAt);
+  await setZones([square('w', 560, 800, 800, 1020, 0.15)]);
+  await wait(1200);
+  const wallDark = await luma(wallAt);
+  check('wall tool zones light things: a wall standing in the zone is darkened', wallDark / wallBase < 0.75 && wallBase > 40, JSON.stringify({ wallBase, wallDark }));
+  await aim(560, 560);
+  await wait(600);
+  // A zone with the scene's own light over the token puts the scene's light back on it.
+  await setZones([square('t', 375, 235, 675, 535, 0.15), square('u', 475, 335, 575, 435, 0.9)]);
+  await wait(1200);
+  const back = await luma(token);
+  check('wall tool zones light things: a later zone with the scene\'s light gives the token the scene\'s light back', Math.abs(back / base.token - 1) < 0.12, JSON.stringify({ base: base.token, back }));
+  // Brighter than the scene lightens what stands in it.
+  await tool(() => { const { board } = window.boardTest; board.map.lighting = { ...board.map.lighting, ambient: 0.3 }; board.toolbar.actions.setAmbient(0.3, true); });
+  await setZones([]);
+  await wait(1000);
+  const dim = await luma(token);
+  await setZones([square('t', 375, 235, 675, 535, 1)]);
+  await wait(1200);
+  const bright = await luma(token);
+  check('wall tool zones light things: a zone brighter than the scene lightens the token in it', bright > dim + 6, JSON.stringify({ dim, bright }));
+  await tool(() => { const { board } = window.boardTest; board.map.lighting = { ...board.map.lighting, ambient: 0.9 }; board.toolbar.actions.setAmbient(0.9, true); });
+  await setZones([]);
+  await wait(1000);
+  const gone = await tool(() => window.boardTest.board.zoneInfo());
+  check('wall tool zones light things: the last zone gone, the pictures and the chunk go too', gone.zones === 0 && gone.pictures === 0 && gone.hooked === false, JSON.stringify(gone));
+});
+
+feature('wall tool zones light edge', async ({ page, shot }) => {
+  const { tool, square, setZones, luma, lit } = zoneHelpers(page);
+  await lit();
+  await setZones([]);
+  await wait(900);
+  // Atlas's soft edge: half a cell (35 px of the 70 px grid) past the outline, a smoothstep, and none inside.
+  const edge = 675, along = [edge - 20, edge + 4, edge + 17, edge + 30, edge + 48].map((x) => [x, 300, 0]);
+  const base = [];
+  for (const p of along) base.push(await luma(p));
+  await setZones([square('z', 375, 235, edge, 535, 0.15)]);
+  await wait(1200);
+  const r = [];
+  for (let i = 0; i < along.length; i++) r.push((await luma(along[i])) / base[i]);
+  await shot('zone-light-edge');
+  check('wall tool zones light edge: inside the outline the zone has its full light', r[0] < 0.7, JSON.stringify(r));
+  check('wall tool zones light edge: past the outline the light rises gradually over half a cell', r[1] < r[2] - 0.04 && r[2] < r[3] - 0.04 && r[1] > r[0] + 0.02, JSON.stringify(r));
+  check('wall tool zones light edge: past half a cell it is the scene\'s again', Math.abs(r[4] - 1) < 0.06, JSON.stringify(r));
+  // A wall on the outline stops the soft edge: the far side of the wall is not touched by the feather.
+  await tool(() => { const { board } = window.boardTest; board.map.walls = [...board.map.walls, { id: 'edgewall', type: 'solid', p1: { x: 675, y: 200 }, p2: { x: 675, y: 560 }, direction: null, closed: true, locked: false, blocks: null, limited: false, chain: null }]; board.zonesChanged(); });
+  await wait(1200);
+  const walled = (await luma([edge + 17, 300, 0])) / base[2];
+  check('wall tool zones light edge: a wall on the outline stops the soft edge (the far side keeps the scene\'s light)', walled > r[2] + 0.04, JSON.stringify({ walled, soft: r[2] }));
+  await tool(() => { const { board } = window.boardTest; board.map.walls = board.map.walls.filter((w) => w.id !== 'edgewall'); board.zonesChanged(); });
+  await setZones([]);
+});
+
+feature('wall tool zones light walls', async ({ page, shot }) => {
+  const { tool, square, setZones, luma, lit, aim } = zoneHelpers(page);
+  await lit();
+  await aim();
+  await setZones([]);
+  await wait(900);
+  // The wall 'e' stands at x = 665: a dark zone ends at it, on its west side. Both faces of a wall a dark zone ends at are dark (Atlas draws the zone onto the walls up to their thickness past the outline).
+  const faces = [[669, 910, 40], [661, 910, 40], [665, 910, 40]];
+  const base = [];
+  for (const p of faces) base.push(await luma(p));
+  await setZones([square('d', 400, 700, 665, 1100, 0.1)]);
+  await wait(1200);
+  const withWall = [];
+  for (let i = 0; i < faces.length; i++) withWall.push((await luma(faces[i])) / base[i]);
+  await shot('zone-light-walls');
+  check('wall tool zones light walls: a wall a dark zone ends at is dark', Math.min(...withWall) < 0.6, JSON.stringify({ base, withWall }));
+  // Without the walls' own picture the face outside the outline keeps the scene's light (the soft edge stops at the wall).
+  await tool(() => { const { board } = window.boardTest; for (const material of board.wallMaterials.values()) { material.userData.zoneWall = false; material.needsUpdate = true; } board.wake(true); });
+  await wait(900);
+  const without = [];
+  for (let i = 0; i < faces.length; i++) without.push((await luma(faces[i])) / base[i]);
+  check('wall tool zones light walls: with the walls\' own picture the wall is darker than without it (the face outside the outline)', Math.max(...withWall.map((v, i) => without[i] - v)) > 0.12, JSON.stringify({ withWall, without }));
+  await tool(() => { const { board } = window.boardTest; for (const material of board.wallMaterials.values()) { material.userData.zoneWall = true; material.needsUpdate = true; } });
+  await setZones([]);
+});
+
+// The cost of zones that light what stands in them: the rebuild, the frame with the picture read by every lit material, and nothing without a zone.
+feature('wall tool zones light things cost', async ({ page }) => {
+  const { tool, lit } = zoneHelpers(page);
+  const setZones = (n, level = 0.1) => tool(([n, level]) => {
+    const { board } = window.boardTest; const zones = [];
+    for (let i = 0; i < n; i++) { const x = 80 + (i % 16) * 60, y = 300 + Math.floor(i / 16) * 70; zones.push({ id: `z${i}`, kind: 'light-zone', ambient: level + (i % 5) * 0.05, polygon: Array.from({ length: 12 }, (_, k) => ({ x: x + Math.cos((k / 12) * 6.283) * 35, y: y + Math.sin((k / 12) * 6.283) * 35 })) }); }
+    board.map.zones = zones; board.zonesChanged();
+  }, [n, level]);
+  await lit();
+  await setZones(0);
+  await wait(1200);
+  const turn = () => tool(() => new Promise((resolve) => {
+    const { board } = window.boardTest; const times = []; let last = performance.now(), n = 0;
+    const step = () => { const now = performance.now(); times.push(now - last); last = now; board.camera.goal.yaw += 0.03; board.camera.snap(); board.wake(); if (++n < 120) requestAnimationFrame(step); else { const t = times.slice(10).sort((a, b) => a - b); resolve({ median: t[Math.floor(t.length / 2)], p90: t[Math.floor(t.length * 0.9)] }); } };
+    requestAnimationFrame(step);
+  }));
+  await turn();
+  const off = await turn();
+  const none = await tool(() => window.boardTest.board.zoneInfo());
+  // The rebuild of 64 zones: the picture worked out and laid, timed where the board does it.
+  await setZones(64, 0.1);
+  const rebuild = await tool(() => { const { board } = window.boardTest; const t = performance.now(); board.applyZones(); return performance.now() - t; });
+  await wait(900);
+  await turn();
+  const on = await turn();
+  const held = await tool(() => window.boardTest.board.zoneInfo());
+  await setZones(0);
+  await wait(900);
+  const after = await tool(() => window.boardTest.board.zoneInfo());
+  check('light zones things cost: no zone, nothing held', none.zones === 0 && none.pictures === 0 && none.hooked === false, JSON.stringify(none));
+  check('light zones things cost: 64 zones are worked out in under 200 ms', held.zones >= 60 && rebuild < 200, JSON.stringify({ held, rebuild }));
+  check('light zones things cost: the whole frame (the card reading the picture in every lit material) stays within 40% of none', on.median <= off.median * 1.4 + 3, JSON.stringify({ off, on }));
+  check('light zones things cost: the last zone gone, nothing held again', after.zones === 0 && after.pictures === 0 && after.hooked === false, JSON.stringify(after));
+  console.log('LIGHT ZONES THINGS FRAME TIME', JSON.stringify({ off, on, rebuild }));
 });
 
 // ── The Wall tool's Lights mode, the open light's range rings and beam handle (Atlas's LightRangeRings) ──────────────────
