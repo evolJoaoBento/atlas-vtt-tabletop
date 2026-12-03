@@ -12915,6 +12915,11 @@ feature('level openings rest', async ({ page, shot }) => {
   check('level openings rest: and the liquid whole', wetBack.every((x) => !x), JSON.stringify(wetBack));
   check('level openings rest: no shader failed to compile with the cut on shapes, drawings and liquid', shaderErrors.length === 0, shaderErrors.join(' | '));
 
+  // The elevator's menu opens where the pointer was let go: the board remembers it.
+  await page.mouse.click(box.x + 37, box.y + 21);
+  const place = await tool(() => window.boardTest.board.lastPointerPlace());
+  check('level openings rest: the board remembers where the pointer was let go, where a drop's elevator menu opens', !!place && Math.abs(place.x - (box.x + 37)) < 1.5 && Math.abs(place.y - (box.y + 21)) < 1.5, JSON.stringify({ place, box }));
+
   // Cost: no cut in the scene's materials while there is no opening (no copies, no patched shader), and turning the camera with one costs the same as without.
   const turn = (cpu) => tool((cpu) => new Promise((resolve) => {
     const { board } = window.boardTest;

@@ -76,7 +76,7 @@ import { extrasOf, readLightHeight, readWallExtra, type RecordExtras, type WallE
 import { planExtrasMove } from './extrasMigration';
 import { brushGlows, givenUpText, legacyWaterMove, LIQUID_LIMITS, readLiquids, restyledLiquids, strokeLiquids, waterSourceOf, type LiquidMasks, type LiquidMotions, type OutlineReport, type WaterSource } from './liquids';
 import { LIQUID_DEFAULTS, LIQUID_KINDS, readWaterMotion, WaterMask, type LiquidKind, type SavedWaterMask, type WaterMotion } from './water';
-import { MeasureFullError, NotHeldError, type TokenChange } from './tokenWriter';
+import { MeasureFullError, NotHeldError, type ElevatorAsk, type TokenChange } from './tokenWriter';
 import type { FogHost, FogSwitchId } from './fogTool';
 import { HOST_BAR_LABELS, hostBar, mapName } from './hostBar';
 import { migrationWalls, roomsAwaitAtlas, roomWallMoves } from './roomWallMigration';
@@ -1104,29 +1104,57 @@ export class BoardView extends ItemView {
     if (!path || !map) return;
     const selected = [...((tabViewOf(this.app, path)?.view.atlasStore.getState() as { selectedIds?: string[] } | undefined)?.selectedIds ?? [])];
     const art = (level: string, point: { x: number; y: number }): boolean | null => board?.floorGround(level, point.x, point.y) ?? null;
-    this.services.writer.drop(path, moves, art).then((moved) => {
-      if (moved.length === 0 || this.closed || path !== this.path) return;
-      const [first] = moved;
-      if (moved.length === 1 && moves.length === 1 && selected.length === 1 && selected[0] === first!.id) {
-        void this.switchLevel(first!.to).then(() => {
-          const store = tabViewOf(this.app, path)?.view.atlasStore.getState() as { setSelection?: (ids: string[]) => void } | undefined;
-          store?.setSelection?.([first!.id]);
-        });
-        return;
+    // Tokens put down in an elevator (stairs that offer several levels): Atlas asks which level, where the pointer was let go.
+    const ask: ElevatorAsk = (choice, take, done) => {
+      const at = board?.lastPointerPlace();
+      if (!at) return false;
+      const levels = map.levels;
+      const here = levels.findIndex((level) => level.id === map.level);
+      const menu = new Menu();
+      for (const id of [...choice.targets].reverse()) {
+        const index = levels.findIndex((level) => level.id === id);
+        if (index < 0) continue;
+        const up = index > here;
+        const name = levelName(levels, id);
+        menu.addItem((item) => item.setTitle(up ? `Up to ${name}` : `Down to ${name}`).setIcon(up ? 'arrow-up' : 'arrow-down').onClick(() => {
+          take(id);
+          this.followDropped(path, map, choice.tokenIds.map((tokenId) => ({ id: tokenId, to: id, stairs: true })), choice.tokenIds.map((tokenId) => ({ id: tokenId })), selected);
+        }));
       }
-      const byLevel = new Map<string, { fell: number; took: number }>();
-      for (const { to, stairs } of moved) {
-        if (to === map.level) continue;
-        const counts = byLevel.get(to) ?? { fell: 0, took: 0 };
-        counts[stairs ? 'took' : 'fell']++;
-        byLevel.set(to, counts);
-      }
-      for (const [level, { fell, took }] of byLevel) {
-        const name = levelName(map.levels, level);
-        if (took > 0) new Notice(`Tabletop: ${took === 1 ? 'a token' : `${took} tokens`} took the stairs to ${name}.`);
-        if (fell > 0) new Notice(`Tabletop: ${fell === 1 ? 'a token' : `${fell} tokens`} fell through an opening to ${name}.`);
-      }
-    }).catch((error: unknown) => this.unsaved('move', error));
+      menu.addItem((item) => item.setTitle(`Stay on ${levelName(levels, map.level ?? levels[0]?.id ?? '')}`).setIcon('x').onClick(() => undefined));
+      menu.onHide(done);
+      menu.showAtPosition(at);
+      return true;
+    };
+    this.services.writer.drop(path, moves, art, ask).then((moved) => this.followDropped(path, map, moved, moves, selected)).catch((error: unknown) => this.unsaved('move', error));
+  }
+
+  /**
+   * After tokens went to another level (a fall, stairs, an elevator's pick): where the token dragged was the only one selected, the board
+   * follows it to its level and keeps it selected; otherwise the GM is told which tokens left the level shown, and for where.
+   */
+  private followDropped(path: string, map: BoardMap, moved: ReadonlyArray<{ id: string; to: string; stairs: boolean }>, moves: ReadonlyArray<{ id: string }>, selected: readonly string[]): void {
+    if (moved.length === 0 || this.closed || path !== this.path) return;
+    const [first] = moved;
+    if (moved.length === 1 && moves.length === 1 && selected.length === 1 && selected[0] === first!.id) {
+      void this.switchLevel(first!.to).then(() => {
+        const store = tabViewOf(this.app, path)?.view.atlasStore.getState() as { setSelection?: (ids: string[]) => void } | undefined;
+        store?.setSelection?.([first!.id]);
+      });
+      return;
+    }
+    const byLevel = new Map<string, { fell: number; took: number }>();
+    for (const { to, stairs } of moved) {
+      if (to === map.level) continue;
+      const counts = byLevel.get(to) ?? { fell: 0, took: 0 };
+      counts[stairs ? 'took' : 'fell']++;
+      byLevel.set(to, counts);
+    }
+    for (const [level, { fell, took }] of byLevel) {
+      const name = levelName(map.levels, level);
+      if (took > 0) new Notice(`Tabletop: ${took === 1 ? 'a token' : `${took} tokens`} took the stairs to ${name}.`);
+      if (fell > 0) new Notice(`Tabletop: ${fell === 1 ? 'a token' : `${fell} tokens`} fell through an opening to ${name}.`);
+    }
   }
 
   private stackRead = 0;

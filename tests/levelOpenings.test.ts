@@ -125,3 +125,57 @@ test("the view's picture of a level counts: where a level's map is see-through (
   const art = (level: string, point: { x: number; y: number }): boolean | null => (level === 'upper' && point.x === 700 ? false : null);
   assert.equal((await writer.drop('m.atlasmap', [{ id: 't', x: 700, y: 700 }], art)).length, 1);
 });
+
+// ── An elevator: Atlas's `linkChoice` through the writer ─────────────────────────────────────────────────────────
+
+function elevator() {
+  const log: string[] = [];
+  const sceneLevels = [{ id: 'ground' }, { id: 'mid' }, { id: 'top' }];
+  const lift = { id: 'lift', kind: 'level-link', levels: 'all', polygon: [{ x: 200, y: 200 }, { x: 400, y: 200 }, { x: 400, y: 400 }, { x: 200, y: 400 }] };
+  const atlas = fakeAtlas('m.atlasmap', { t: { id: 't', x: 0, y: 0, level: 'mid' } }, {
+    levels: sceneLevels,
+    dropTokens: (places: Array<{ id: string; x: number; y: number }>) => { log.push('drop'); for (const { id, x, y } of places) Object.assign((atlas.state as never as { objects: { tokens: Record<string, Record<string, unknown>> } }).objects.tokens[id]!, { x, y }); },
+    moveTokensToLevel: (ids: string[], level: string) => { log.push(`pick ${level}`); for (const id of ids) atlas.state.objects.tokens[id]!.level = level; },
+  });
+  (atlas.state as unknown as { objects: Record<string, unknown> }).objects.levelLinks = { lift };
+  (atlas.view.atlasStore as unknown as { temporal: unknown }).temporal = {
+    getState: () => ({ transaction: <T>(fn: () => T): T => { log.push('begin'); const result = fn(); log.push('end'); return result; }, beginTransaction: () => log.push('begin'), endTransaction: () => log.push('end') }),
+  };
+  return { atlas, log, writer: new TokenWriter(atlas.deps()) };
+}
+
+test('a token put down in an elevator asks which level: the drop and the pick are one undo step, closed with the menu', async () => {
+  const { atlas, log, writer } = elevator();
+  let asked: { tokenIds: string[]; targets: string[] } | null = null;
+  let pick: ((level: string) => void) | null = null;
+  let close: (() => void) | null = null;
+  const moved = await writer.drop('m.atlasmap', [{ id: 't', x: 300, y: 300 }], undefined, (choice, take, done) => { asked = choice; pick = take; close = done; return true; });
+  assert.deepEqual(asked, { tokenIds: ['t'], targets: ['ground', 'top'] });
+  assert.deepEqual(moved, []);
+  assert.deepEqual(log, ['begin', 'drop']);
+  pick!('top');
+  assert.equal(atlas.state.objects.tokens.t!.level, 'top');
+  close!();
+  assert.deepEqual(log, ['begin', 'drop', 'pick top', 'end']);
+});
+
+test('an elevator pick after the menu closed is a step of its own, and a menu that could not open leaves the token and closes the step', async () => {
+  const one = elevator();
+  let pick: ((level: string) => void) | null = null;
+  let close: (() => void) | null = null;
+  await one.writer.drop('m.atlasmap', [{ id: 't', x: 300, y: 300 }], undefined, (_choice, take, done) => { pick = take; close = done; return true; });
+  close!();
+  pick!('ground');
+  assert.deepEqual(one.log, ['begin', 'drop', 'end', 'begin', 'pick ground', 'end']);
+  const two = elevator();
+  await two.writer.drop('m.atlasmap', [{ id: 't', x: 300, y: 300 }], undefined, () => false);
+  assert.deepEqual(two.log, ['begin', 'drop', 'end']);
+  assert.equal(two.atlas.state.objects.tokens.t!.level, 'mid');
+});
+
+test('without an asker (or a landing in no elevator) a drop is as before', async () => {
+  const { log, writer } = elevator();
+  assert.deepEqual(await writer.drop('m.atlasmap', [{ id: 't', x: 300, y: 300 }]), []);
+  assert.deepEqual(await writer.drop('m.atlasmap', [{ id: 't', x: 800, y: 700 }], undefined, () => true), []);
+  assert.deepEqual(log, []);
+});

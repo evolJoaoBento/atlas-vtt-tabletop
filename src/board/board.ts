@@ -819,6 +819,13 @@ export class Board {
   private nameClick: { id: string; x: number; y: number } | null = null;
   /** How the last press came: a finger aims with a drag and Place, a mouse with the lock and a click. */
   private lastPointer = 'mouse';
+  /** Where the pointer last pressed or let go, in client pixels (null before any). */
+  private pointerPlace: { x: number; y: number } | null = null;
+
+  /** Where the pointer last pressed or let go, in client pixels: a menu a drop opens appears there. */
+  lastPointerPlace(): { x: number; y: number } | null {
+    return this.pointerPlace;
+  }
   /** Augmented reality: the phone camera's pose over the printed sheet, the board drawn over its picture; null when off. */
   private augmented: AugmentedView | null = null;
   /** The camera's picture behind the board in augmented reality (when the page draws it in), and what it is made from. */
@@ -4343,12 +4350,16 @@ export class Board {
       if (event.key === 'Control' || event.key === 'Meta') this.hoverSpell(null);
     });
     // How presses come (a finger or a mouse), the spell panels' included: a mouse holds the pointer for the eyes.
-    const pressed = (event: PointerEvent): void => { this.lastPointer = event.pointerType || 'mouse'; };
+    const pressed = (event: PointerEvent): void => { this.lastPointer = event.pointerType || 'mouse'; this.pointerPlace = { x: event.clientX, y: event.clientY }; };
     this.container.addEventListener('pointerdown', pressed, { capture: true });
+    // Where a press was let go: a drop that asks something (an elevator's levels) asks there.
+    const released = (event: PointerEvent): void => { this.pointerPlace = { x: event.clientX, y: event.clientY }; };
+    this.container.addEventListener('pointerup', released, { capture: true });
     const locking = (): void => this.lockChanged();
     this.canvas.ownerDocument.addEventListener('pointerlockchange', locking);
     this.stops.push(() => {
       this.container.removeEventListener('pointerdown', pressed, { capture: true });
+      this.container.removeEventListener('pointerup', released, { capture: true });
       this.canvas.ownerDocument.removeEventListener('pointerlockchange', locking);
     });
     // Ctrl, pressed or let go wherever the focus is, shows or takes away the handles of the wall under the pointer.

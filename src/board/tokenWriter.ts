@@ -17,8 +17,15 @@ import { initiativeEntryFor } from './tokenEdits';
 import type { InitiativeAction } from './initiative';
 import { hasLevels, resolveLevel as atlasLevel } from '../atlasPort/app/levels/sceneLevels';
 import { floorBelow, type ArtFloors } from '../atlasPort/app/levels/levelSurfaces';
-import { linkLandings } from '../atlasPort/app/levels/levelLinks';
-import { runHistoryTransaction } from '../atlasPort/app/stores/history';
+import { linkChoice, linkLandings, type LinkChoice } from '../atlasPort/app/levels/levelLinks';
+import { beginHistoryTransaction, endHistoryTransaction, runHistoryTransaction } from '../atlasPort/app/stores/history';
+
+/**
+ * What a drop asks the GM where tokens landed in an elevator (stairs that offer several levels): `take` sends the tokens to the level picked
+ * (in the drop's own undo step while the menu holds it open); `done` is called when the menu has closed. True where the menu opened, false
+ * where it could not (the tokens stay, as Atlas's own drop leaves them without a pointer).
+ */
+export type ElevatorAsk = (choice: LinkChoice, take: (level: string) => void, done: () => void) => boolean;
 
 /**
  * The tracker's changes that an Atlas may lack (`TokenWriter.offers`); `delay` covers acting now. `delayByCards` is a
@@ -212,7 +219,7 @@ export class TokenWriter {
    * that lead to one level takes them, in the same write, as one undo step. Where no token changes level this is `moveMany`, as before.
    * Returns the tokens that changed level, by where they stood and where they stand now.
    */
-  async drop(path: string, moves: ReadonlyArray<{ id: string; x: number; y: number }>, art?: ArtFloors): Promise<Array<{ id: string; from: string | null; to: string; stairs: boolean }>> {
+  async drop(path: string, moves: ReadonlyArray<{ id: string; x: number; y: number }>, art?: ArtFloors, ask?: ElevatorAsk): Promise<Array<{ id: string; from: string | null; to: string; stairs: boolean }>> {
     const first = moves[0];
     if (!first) return [];
     if (this.holder(path) === null) await this.ready(path);
@@ -227,9 +234,29 @@ export class TokenWriter {
     const levelOf = (id: string): string | null => atlasLevel(levels as never, tokens[id]?.level);
     const before = new Map(places.map(({ id }) => [id, levelOf(id)]));
     const falls = places.some(({ id, x, y }) => { const from = before.get(id) ?? null; return from !== null && floorBelow(state as never, from, { x, y }, art) !== null; });
+    // Tokens that landed where several levels are offered (an elevator) are asked about: Atlas's `linkChoice`, which `dropTokens` leaves alone.
+    const choice = ask ? linkChoice(linkLandings(state as never, places as never)) : null;
     // Nothing leaves its level: the plain move, the one every drop was.
-    if (!falls && stairs.size === 0) { await this.plainDrop(path, moves); return []; }
-    runHistoryTransaction(view.atlasStore as never, () => dropTokens.call(state, places, art));
+    if (!falls && stairs.size === 0 && !choice) { await this.plainDrop(path, moves); return []; }
+    const store = view.atlasStore as never;
+    if (choice && ask) {
+      // The drop and the pick are one undo step: the step stays open until the menu has closed (as `dropTokensOnStairs` does).
+      let open = true;
+      const finish = (): void => { if (open) { open = false; endHistoryTransaction(store); } };
+      beginHistoryTransaction(store);
+      try { dropTokens.call(state, places, art); } catch (error) { finish(); throw error; }
+      const take = (level: string): void => {
+        const send = (): void => {
+          const live = view.atlasStore.getState() as unknown as { moveTokensToLevel?: (ids: readonly string[], level: string) => void };
+          live.moveTokensToLevel?.(choice.tokenIds, level);
+        };
+        if (open) send(); else runHistoryTransaction(store, send);
+      };
+      let shown = false;
+      try { shown = ask(choice, take, finish); } finally { if (!shown) finish(); }
+    } else {
+      runHistoryTransaction(store, () => dropTokens.call(state, places, art));
+    }
     const now = view.atlasStore.getState().objects.tokens as unknown as Record<string, { level?: unknown } | undefined>;
     return places.flatMap(({ id }) => {
       const to = atlasLevel(levels as never, now[id]?.level);
