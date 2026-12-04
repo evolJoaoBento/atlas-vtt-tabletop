@@ -106,6 +106,7 @@ uniform vec4 uMap;
 uniform vec2 uView;
 uniform float uFocus;
 uniform float uSize;
+uniform float uDepth;
 uniform float uWidth;
 uniform sampler2D uSeen;
 uniform vec3 uSeenInfo;
@@ -122,7 +123,9 @@ void main() {
   float r2 = fract(aSeed.w * 91.73 + 0.31);
   float r3 = fract(aSeed.w * 13.59 + 0.77);
   float pace = mix(0.7, 1.3, r1);
-  vec3 q = vec3(aSeed.x * uBox.x, aSeed.y * uBox.y, aSeed.z * uBox.x) + uPhase * pace;
+  // Over a level that has an opening to a level below, what falls goes on down through it: the box reaches uDepth below the floor (what the floor stands on hides it by the depth test).
+  float column = uBox.y + uDepth;
+  vec3 q = vec3(aSeed.x * uBox.x, aSeed.y * column, aSeed.z * uBox.x) + uPhase * pace;
 #ifdef SNOW
   q.xz += vec2(sin(uTime * (0.9 + r2 * 1.3) + aSeed.w * 60.0), cos(uTime * (0.7 + r3 * 1.1) + aSeed.w * 40.0)) * uCell * 0.3 * (0.4 + r3);
 #endif
@@ -130,9 +133,9 @@ void main() {
   q.xz += vec2(sin(uTime * (0.6 + r2) + aSeed.w * 50.0), cos(uTime * (0.5 + r3 * 1.3) + aSeed.w * 30.0)) * uCell * 0.55 * (0.3 + r3);
 #endif
   vec2 rel = mod(q.xz - uCenter + 0.5 * uBox.x, uBox.x) - 0.5 * uBox.x;
-  vec3 p = vec3(uCenter.x + rel.x, mod(q.y, uBox.y), uCenter.y + rel.y);
+  vec3 p = vec3(uCenter.x + rel.x, mod(q.y, column) - uDepth, uCenter.y + rel.y);
   float edge = max(abs(rel.x), abs(rel.y)) / (0.5 * uBox.x);
-  float h = p.y / uBox.y;
+  float h = (p.y + uDepth) / column;
   float fade = 1.0 - smoothstep(0.7, 1.0, edge);
 #ifdef SPLASH
   p.y = uCell * 0.06;
@@ -422,6 +425,8 @@ export class BoardWeather {
   private lastBox = { width: 1, height: 1 };
   /** The picture of Atlas's light zones the floor reads (`zoneLight.ts`), shared by reference; null: none held (no zone). */
   private zones: ZoneUniforms | null = null;
+  /** How far below the floor the levels below that an opening shows lie (world units, nearest first): what falls and what lies over the floor goes down to them. */
+  private depths: number[] = [];
   /** The renderers that draw this board (its own and the players' window's): the clouds' shadows on the tops of things are put on their materials while clouds are drawn. */
   private readonly renderers = new Set<THREE.WebGLRenderer>();
   /** What the cloud shadow chunk of `zoneHook.ts` reads: the shadow sheet's own pattern (`drift` is shared, the first sheet drifting at pace 1). */
@@ -460,13 +465,34 @@ export class BoardWeather {
     for (const renderer of this.renderers) setCloudLit(renderer, on);
   }
 
+  /**
+   * The levels below the one shown, that an opening of its floor shows (`depths`, world units below the floor). The snow and rain fall on down
+   * to the deepest, through the opening (the shown floor and each floor between hide them everywhere else, by the depth test). The veil and the
+   * clouds' shadows are sheets that cover the whole map just over the floor, so they already lie over an opening, over the level below it.
+   * Nothing is made while there is none.
+   */
+  setLower(depths: readonly number[]): void {
+    const next = [...new Set(depths.filter((depth) => Number.isFinite(depth) && depth > 0).map((depth) => Math.round(depth * 100) / 100))].sort((a, b) => a - b);
+    if (next.length === this.depths.length && next.every((depth, index) => depth === this.depths[index])) return;
+    this.depths = next;
+    this.syncLower();
+  }
+
+  private syncLower(): void {
+    const drawn = this.drawn;
+    if (!drawn) return;
+    const deepest = drawn.kind === 'snow' || drawn.kind === 'rain' ? (this.depths[this.depths.length - 1] ?? 0) : 0;
+    const particles = drawn.particles?.material as THREE.ShaderMaterial | undefined;
+    if (particles) { particles.uniforms.uDepth!.value = deepest; particles.uniformsNeedUpdate = true; }
+  }
+
   /** Whether any weather is drawn: while it is not, nothing here is made and no frame has to ask. */
   get active(): boolean {
     return this.drawn !== null;
   }
 
   /** What is drawn now, for tests. */
-  info(): { kind: WeatherKind | null; particles: number; capacity: number; splashes: number; sheets: number; veil: boolean; wisps: boolean; seenOn: boolean; focus: Focus; box: { width: number; height: number }; velocity: { x: number; y: number; z: number } | null; streak: number; streaked: boolean; phase: { x: number; y: number; z: number }; look: number; drift: { x: number; y: number }; meshes: number; textures: number } {
+  info(): { kind: WeatherKind | null; particles: number; capacity: number; splashes: number; sheets: number; depth: number; veil: boolean; wisps: boolean; seenOn: boolean; focus: Focus; box: { width: number; height: number }; velocity: { x: number; y: number; z: number } | null; streak: number; streaked: boolean; phase: { x: number; y: number; z: number }; look: number; drift: { x: number; y: number }; meshes: number; textures: number } {
     const drawn = this.drawn;
     const material = drawn?.particles?.material as THREE.ShaderMaterial | undefined;
     const geometry = drawn?.particles?.geometry as THREE.InstancedBufferGeometry | undefined;
@@ -477,6 +503,7 @@ export class BoardWeather {
       capacity: drawn?.capacity ?? 0,
       splashes: (drawn?.splashes?.geometry as THREE.InstancedBufferGeometry | undefined)?.instanceCount ?? 0,
       sheets: drawn?.sheets.length ?? 0,
+      depth: this.depths[this.depths.length - 1] ?? 0,
       veil: drawn?.veil !== null && drawn?.veil !== undefined,
       wisps: drawn?.wisps !== null && drawn?.wisps !== undefined,
       seenOn: this.which !== null,
@@ -715,6 +742,7 @@ export class BoardWeather {
             uFocus: { value: 1 },
             uSize: { value: style.size },
             uWidth: { value: style.width },
+            uDepth: { value: 0 },
             uTint: { value: new THREE.Vector3(tint.r, tint.g, tint.b) },
             uOpacity: { value: style.opacity },
             ...extra,
@@ -863,6 +891,7 @@ export class BoardWeather {
       drawn.veil = { mesh, material, lift: 0.03, pace: 1, strength: look.base };
     }
     this.object3d.visible = true;
+    this.syncLower();
   }
 
   /** Before each draw of a particle mesh: the box round what this camera looks at (the GM's and the players' differ). */

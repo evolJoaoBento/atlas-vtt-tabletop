@@ -4118,7 +4118,22 @@ export class Board {
     if (!map) return;
     const ambient = this.ambientShown ?? this.host.ambient();
     this.refreshFogSeen(map.weather != null);
+    this.weather.setLower(this.lowerDepths());
     this.weather.set(map.weather ?? null, { width: this.size.width, height: this.size.height, cell: map.grid.size }, this.quality, weatherLight(map.lighting.enabled, ambient));
+  }
+
+  /** How far below the shown floor lie the levels below it that an opening shows (world units): what the weather reaches down to. */
+  private lowerDepths(): number[] {
+    const read = this.openingsRead;
+    const cell = this.map?.grid.size ?? 0;
+    if (!read || !(cell > 0)) return [];
+    const out: number[] = [];
+    for (const one of read.below) {
+      const key = LEVEL_KEY + one.id;
+      const view = this.layerViews.get(key) ?? this.parked.get(key);
+      if (view && !this.closedLayers.has(key) && view.elevation < 0) out.push(-view.elevation * cell);
+    }
+    return out;
   }
 
   /** Gives the weather the cells its viewers see through: the veils' own, else on a Connect player's board the ground outside its fog and darkness. */
@@ -6380,6 +6395,8 @@ export class Board {
       for (const [key, view] of this.layerViews) view.object3d.visible = this.host.layerHidden?.(key) !== true && !closed.has(key);
     }
     this.belowFrom = null;
+    // What falls reaches down through an opening to the levels it shows.
+    this.weather.setLower(this.lowerDepths());
     this.applyBelowSight();
     // The veil lifts where a level below shows through an opening: it follows the openings.
     this.sightKey = '';

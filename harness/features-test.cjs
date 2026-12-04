@@ -15655,6 +15655,84 @@ feature('weather cloud tops', async ({ page, shot }) => {
   check('weather cloud tops: with other weather or none no material carries the chunk (the programs compile as they were)', snow === false && gone === false, JSON.stringify({ snow, gone }));
 });
 
+// Weather on a level seen through an opening: what falls goes down through the hole, the veil and the clouds' shadows lie on the level below.
+feature('weather levels', async ({ page, shot }) => {
+  const tool = (call, arg) => page.evaluate(call, arg);
+  const levelsText = (surfaces, levels) => JSON.stringify({ version: 1, state: {
+    background: 'low.png', grid: { size: 70, enabled: true, visible: true, unitDistance: 5 },
+    levels: levels ?? [{ id: 'ground', elevation: { bottom: 0, top: 10 } }, { id: 'upper', elevation: { bottom: 10, top: 20 }, background: 'up.png' }],
+    objects: {
+      tokens: { low: { id: 'low', x: 350, y: 350, imagePath: 'red.png', name: 'Below', level: 'ground' }, high: { id: 'high', x: 700, y: 600, imagePath: 'green.png', name: 'Above', level: 'upper' } },
+      walls: { under: { id: 'under', type: 'solid', levels: ['ground'], p1: { x: 300, y: 300 }, p2: { x: 420, y: 300 } } },
+      levelSurfaces: surfaces, pins: {},
+    },
+  } });
+  const square = (id, level, open, x0, y0, x1, y1) => ({ id, kind: 'level-surface', level, open, polygon: [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }] });
+  const hole = { o1: square('o1', 'upper', true, 280, 280, 420, 420) };
+  const three = [{ id: 'cellar', elevation: { bottom: -10, top: 0 } }, { id: 'ground', elevation: { bottom: 0, top: 10 }, background: 'low.png' }, { id: 'upper', elevation: { bottom: 10, top: 20 }, background: 'up.png' }];
+  await tool(() => {
+    const solid = (colour) => { const c = document.createElement('canvas'); c.width = 1200; c.height = 900; const g = c.getContext('2d'); g.fillStyle = colour; g.fillRect(0, 0, 1200, 900); return c.toDataURL('image/png'); };
+    window.boardTest.images['low.png'] = solid('#d02020');
+    window.boardTest.images['up.png'] = solid('#2030d0');
+  });
+  const show = (text, shown, layers) => tool(async ([text, shown, layers]) => {
+    const { board, readMap } = window.boardTest;
+    await board.load(readMap('m.atlasmap', text, shown));
+    board.setStack(layers.map(([id, elevation]) => ({ path: `atlas-level:${id}`, elevation, map: readMap('m.atlasmap', text, id), wallHeight: () => null, windowOf: () => null, wallWidth: () => null, wallMaterial: () => null, doorProp: () => null, doorFlip: () => null, lightHeight: () => 1, fogHeight: 1, wallThickness: 0.12, props: [], water: null, stands: { x: 0, y: 0, turn: 0 }, placement: () => null, style: () => 'disc' })));
+    board.camera.goal.yaw = 0; board.camera.goal.pitch = 1.5; board.camera.goal.target.x = 600; board.camera.goal.target.z = 450; board.camera.goal.distance = 1300; board.camera.snap(); board.wake(true);
+  }, [text, shown, layers]);
+  // The colour of the picture at a map place, read straight after a drawing.
+  const colour = (x, y) => tool(([x, y]) => {
+    const { board, project } = window.boardTest;
+    board.renderer.render(board.scene, board.view);
+    const at = project(x, y, 0);
+    const canvas = board.renderer.domElement;
+    const rect = canvas.getBoundingClientRect();
+    const gl = board.renderer.getContext();
+    const px = new Uint8Array(4);
+    const bx = Math.round((at.x - rect.left) * canvas.width / rect.width), by = Math.round(canvas.height - (at.y - rect.top) * canvas.height / rect.height);
+    gl.readPixels(bx, by, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    return [px[0], px[1], px[2]];
+  }, [x, y]);
+  const red = (c) => c[0] > c[2] + 30, blue = (c) => c[2] > c[0] + 30;
+  const setSurfaces = (surfaces) => tool((surfaces) => { const { pinStore } = window.boardTest; pinStore.setState({ objects: { ...pinStore.getState().objects, levelSurfaces: surfaces } }); }, surfaces);
+  const info = () => tool(() => { const { board } = window.boardTest; const i = board.weatherInfo(); return { depth: i.depth, uDepth: board.weather.drawn?.particles?.material.uniforms.uDepth.value ?? null, read: !!board.openingsRead, below: board.openingsRead?.below.length ?? 0 }; });
+  const sheet = (which, on) => tool(([which, on]) => { const d = window.boardTest.board.weather.drawn; (which === 'veil' ? d.veil : d.sheets[0]).mesh.visible = on; }, [which, on]);
+  await tool(() => { window.boardTest.pinStore.getState().setSceneWeather(null); });
+  await show(levelsText(hole), 'upper', [['ground', -2]]);
+  await wait(900);
+  await tool(() => { window.boardTest.pinStore.getState().setSceneWeather({ kind: 'snow', direction: 135, speed: 0.3, density: 1 }); window.boardTest.board.wake(true); });
+  await wait(900);
+  const snow = await info();
+  check('weather levels: with an opening to the level below, snow falls down to it (the particles reach 140 below the floor, two squares)', snow.depth === 140 && snow.uDepth === 140 && snow.below === 1, JSON.stringify(snow));
+  const withVeil = await colour(350, 350);
+  await sheet('veil', false); await wait(300);
+  const bare = await colour(350, 350);
+  await sheet('veil', true);
+  await shot('weather-levels');
+  check('weather levels: through the hole the level below is under the snow veil (paler than without it)', withVeil[1] > bare[1] + 15, JSON.stringify({ withVeil, bare }));
+  await tool(() => { window.boardTest.pinStore.getState().setSceneWeather({ kind: 'clouds', direction: 135, speed: 0.3, density: 1 }); window.boardTest.board.wake(true); });
+  await wait(900);
+  const clouds = await info();
+  const shaded = await colour(350, 350);
+  await sheet('shadow', false); await wait(300);
+  const unshaded = await colour(350, 350);
+  await sheet('shadow', true);
+  check('weather levels: clouds let nothing fall (no depth for particles), and their shadows lie over the level below the hole too', clouds.uDepth === null && shaded[0] < unshaded[0] - 6, JSON.stringify({ clouds, shaded, unshaded }));
+  await tool(() => { window.boardTest.pinStore.getState().setSceneWeather({ kind: 'snow', direction: 135, speed: 0.3, density: 1 }); window.boardTest.board.wake(true); });
+  await wait(600);
+  await setSurfaces({});
+  await wait(600);
+  const closed = await info();
+  check('weather levels: with the opening shut nothing reaches below (no depth, the particles stay over the floor)', closed.depth === 0 && closed.uDepth === 0, JSON.stringify(closed));
+  await setSurfaces(hole);
+  await wait(600);
+  const back = await info();
+  check('weather levels: the opening made again, it reaches down again', back.depth === 140, JSON.stringify(back));
+  await tool(() => { window.boardTest.pinStore.getState().setSceneWeather(null); });
+  await wait(300);
+});
+
 feature('weather cost', async ({ page }) => {
   const { tool, set, aim } = weatherHelpers(page);
   await aim(900, 0.9);
