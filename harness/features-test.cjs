@@ -12581,7 +12581,7 @@ feature('wall tool lights', async ({ page, shot }) => {
   await page.locator('.atlas-tabletop-wall-group button').first().click();
   await wait(400);
   const modes = await tool(() => [...document.querySelectorAll('.atlas-tabletop-wall-slot .atlas-tool-bar--modes button')].map((b) => [b.querySelector('.sr-only')?.textContent.trim(), b.disabled || b.getAttribute('aria-disabled') === 'true', b.getAttribute('aria-pressed')]));
-  check('wall tool lights: the modes bar has Rooms, Walls, Lights, Light zones, Openings (not on a scene without levels) and Explored memory, then Snap', modes.length === 7 && /light/i.test(modes[2][0]) && /zone/i.test(modes[3][0]) && /opening/i.test(modes[4][0]) && /explored/i.test(modes[5][0]) && /snap/i.test(modes[6][0]) && modes.slice(0, 4).every((m) => m[1] === false) && modes[4][1] === true && modes[5][1] === false, JSON.stringify(modes));
+  check('wall tool lights: the modes bar has Rooms, Walls, Lights, Light zones, Openings (not on a scene without levels) and Explored memory, then Snap and Lighting options (its weather menu)', modes.length === 8 && /lighting options/i.test(modes[7][0]) && /light/i.test(modes[2][0]) && /zone/i.test(modes[3][0]) && /opening/i.test(modes[4][0]) && /explored/i.test(modes[5][0]) && /snap/i.test(modes[6][0]) && modes.slice(0, 4).every((m) => m[1] === false) && modes[4][1] === true && modes[5][1] === false, JSON.stringify(modes));
   await modeButton(2).click();
   await page.waitForFunction(() => { const first = document.querySelector('.atlas-tabletop-wall-slot .atlas-tool-bar--tools button .sr-only'); return !!first && !/carve/i.test(first.textContent); }, null, { timeout: 8000 }).catch(() => undefined);
   const presets = await toolButtons();
