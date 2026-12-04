@@ -15956,3 +15956,189 @@ feature('fog picture cost', async ({ page }) => {
   check('fog picture cost: and the whole frame with the picture stays within twice the plain fog\'s (median, software GL)', onFull.median <= offFull.median * 2 + 5, JSON.stringify({ offFull, onFull }));
   await look({ kind: 'plain' });
 });
+
+// ── Vision cones fade at their sides (Atlas 0.22 `coneFade`) and a beam's inner angle (`innerAngle`) ───────────────────────────
+const coneHelpers = (page) => {
+  const { tool, luma, lit } = zoneHelpers(page);
+  // A token at (440, 445) looking right; a sight whose answer is the cone's wedge (cells of 8 px), with the cone regions beside it.
+  const ORIGIN = { x: 440, y: 445 }, ANGLE = 1.0, RADIUS = 330, CELL = 8;
+  const sight = (extra = {}) => tool(([ORIGIN, ANGLE, RADIUS, CELL, extra]) => {
+    const { board, gmViewSwitch } = window.boardTest;
+    const W = board.size.width, H = board.size.height;
+    const cols = Math.ceil(W / CELL), rows = Math.ceil(H / CELL);
+    const inCone = (x, y) => { const d = Math.hypot(x - ORIGIN.x, y - ORIGIN.y); return d <= 14 || (d <= RADIUS && Math.abs(Math.atan2(y - ORIGIN.y, x - ORIGIN.x)) < ANGLE / 2); };
+    const shown = new Uint8Array(cols * rows);
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) shown[r * cols + c] = inCone((c + 0.5) * CELL, (r + 0.5) * CELL) ? 1 : 0;
+    const seenAt = (x, y) => { const c = Math.floor(x / CELL), r = Math.floor(y / CELL); return x >= 0 && y >= 0 && c < cols && r < rows && shown[r * cols + c] === 1; };
+    const polygon = [{ ...ORIGIN }];
+    for (let i = 0; i <= 32; i++) { const a = -ANGLE / 2 + (ANGLE * i) / 32; polygon.push({ x: ORIGIN.x + RADIUS * Math.cos(a), y: ORIGIN.y + RADIUS * Math.sin(a) }); }
+    const regions = extra.noCone ? [] : [{ tokenId: 'hero', origin: { ...ORIGIN }, radius: RADIUS, polygon, cone: { facing: 0, angle: ANGLE, apex: 14 } }];
+    if (extra.round) regions.push({ tokenId: 'hero', origin: { ...ORIGIN }, radius: 99999, polygon: [{ x: 0, y: 0 }, { x: W, y: 0 }, { x: W, y: H }, { x: 0, y: H }] });
+    gmViewSwitch.on = false; board.gmViewChanged();
+    board.setAtlasSight({ kind: 'ready', seen: new Set(['hero']), cells: { cellSize: CELL, cols, rows, shown }, seenAt, live: null, below: { levels: new Map(), tokens: new Set() }, ...(regions.length > 0 && regions.some((r) => r.cone) ? { cones: { regions } } : {}) }, null);
+    board.wake(true);
+  }, [ORIGIN, ANGLE, RADIUS, CELL, extra]);
+  const fade = () => tool(() => {
+    const { board } = window.boardTest;
+    const mesh = board.veilSight.fade, color = mesh.geometry.getAttribute('color');
+    const alphas = new Set(); let top = 0;
+    if (color) for (let i = 0; i < color.count; i++) { alphas.add(Math.round(color.getW(i) * 100)); top = Math.max(top, color.getW(i)); }
+    return { visible: mesh.visible && board.veilSight.object3d.visible, vertices: color ? color.count : 0, levels: alphas.size, top };
+  });
+  const arc = (inside, r = 250) => { const a = -(ANGLE / 2 - inside); return [ORIGIN.x + r * Math.cos(a), ORIGIN.y + r * Math.sin(a), 0]; };
+  return { tool, luma, lit, sight, fade, arc, ORIGIN, ANGLE };
+};
+
+feature('cone fade vision', async ({ page, shot }) => {
+  const { tool, luma, lit, sight, fade, arc } = coneHelpers(page);
+  await lit();
+  await tool(() => { const { board } = window.boardTest; board.camera.goal.pitch = 1.5; board.camera.goal.target.x = 540; board.camera.goal.target.z = 445; board.camera.goal.distance = 520; board.camera.snap(); board.wake(true); });
+  // The cone as Atlas's answer shows it, with no fade: the reference for the brightness of the ground inside it.
+  await sight({ noCone: true });
+  await wait(1200);
+  const plain = await fade();
+  const ref = { mid: await luma(arc(0.5)), side: await luma(arc(0.02)), inner: await luma(arc(0.1)) };
+  check('cone fade vision: with no cone in the sight nothing is drawn for a fade', plain.visible === false && plain.vertices === 0, JSON.stringify(plain));
+  await sight();
+  await wait(1500);
+  const faded = await fade();
+  await shot('cone-fade-vision');
+  check('cone fade vision: a cone in the sight draws translucent blocks over the clear ground beside its sides, at several levels, never opaque', faded.visible && faded.vertices > 100 && faded.levels >= 3 && faded.top < 0.95, JSON.stringify(faded));
+  // The brightness across the side: the ground on the cone's side is nearly dark, and rises to the plain ground by `coneFade` (4 degrees) inside.
+  const at = { side: await luma(arc(0.01)), mid: await luma(arc(0.035)), inner: await luma(arc(0.1)), axis: await luma(arc(0.5)) };
+  check('cone fade vision: the ground on the cone\'s side is dark and rises towards the middle of the fade, whole past it', at.side < ref.side * 0.45 && at.side < at.mid && at.mid < at.inner * 0.97 + 1 && Math.abs(at.inner - ref.inner) < ref.inner * 0.12, JSON.stringify({ ref, at }));
+  check('cone fade vision: the fade lies inside the cone: ground outside its side stays hidden', await tool(() => { const { board } = window.boardTest; return board.veilSight.object3d.visible && !board.atlasSight.seenAt(700, 700); }));
+  // Another sense of the same token that sees all round shows the cells whole: no fade.
+  await sight({ round: true });
+  await wait(1200);
+  const lifted = await fade();
+  check('cone fade vision: a sense that sees all round, covering the same ground, lifts the fade (Atlas takes the larger picture)', lifted.visible === false && lifted.vertices === 0, JSON.stringify(lifted));
+  // The sight going away takes the blocks away.
+  await sight();
+  await wait(900);
+  await tool(() => { const { board } = window.boardTest; board.setAtlasSight({ kind: 'unlit' }, null); board.wake(true); });
+  await wait(800);
+  const gone = await fade();
+  check('cone fade vision: the sight gone, the fade is taken away too', gone.visible === false && gone.vertices === 0, JSON.stringify(gone));
+  await tool(() => { const { gmViewSwitch, board } = window.boardTest; gmViewSwitch.on = true; board.gmViewChanged(); board.wake(true); });
+});
+
+feature('cone fade point of view', async ({ page }) => {
+  const { tool, fade } = coneHelpers(page);
+  const { lit } = zoneHelpers(page);
+  await lit();
+  // The GM's preview of a token's sight fades its cone the same way, on the pov veil.
+  await tool(() => {
+    const { board } = window.boardTest;
+    const CELL = 8, cols = Math.ceil(board.size.width / CELL), rows = Math.ceil(board.size.height / CELL);
+    const O = { x: 440, y: 445 }, A = 1.0, R = 330;
+    const shown = new Uint8Array(cols * rows);
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) { const x = (c + 0.5) * CELL, y = (r + 0.5) * CELL, d = Math.hypot(x - O.x, y - O.y); shown[r * cols + c] = d <= 14 || (d <= R && Math.abs(Math.atan2(y - O.y, x - O.x)) < A / 2) ? 1 : 0; }
+    const polygon = [{ ...O }];
+    for (let i = 0; i <= 32; i++) { const a = -A / 2 + (A * i) / 32; polygon.push({ x: O.x + R * Math.cos(a), y: O.y + R * Math.sin(a) }); }
+    const seenAt = (x, y) => { const c = Math.floor(x / CELL), r = Math.floor(y / CELL); return x >= 0 && y >= 0 && c < cols && r < rows && shown[r * cols + c] === 1; };
+    board.setPov('hero');
+    board.setAtlasSight({ kind: 'unlit' }, { kind: 'ready', seen: new Set(['hero']), cells: { cellSize: CELL, cols, rows, shown }, seenAt, live: null, below: { levels: new Map(), tokens: new Set() }, cones: { regions: [{ tokenId: 'hero', origin: O, radius: R, polygon, cone: { facing: 0, angle: A, apex: 14 } }] } });
+    board.wake(true);
+  });
+  await wait(1500);
+  const pov = await tool(() => { const { board } = window.boardTest; const mesh = board.veilPov.fade; const c = mesh.geometry.getAttribute('color'); return { visible: mesh.visible && board.veilPov.object3d.visible, vertices: c ? c.count : 0, players: board.veilSight.fade.visible }; });
+  check('cone fade point of view: the previewed token\'s cone fades on the GM\'s pov veil, and the players\' veil has none', pov.visible && pov.vertices > 100 && pov.players === false, JSON.stringify(pov));
+  await tool(() => { const { board } = window.boardTest; board.setPov(null); board.setAtlasSight({ kind: 'unlit' }, null); board.wake(true); });
+  await wait(600);
+  await fade();
+});
+
+feature('cone fade cost', async ({ page }) => {
+  const { tool, sight } = coneHelpers(page);
+  const { lit } = zoneHelpers(page);
+  await lit();
+  // What the board does for a new answer of the sight, without drawing it (software GL would drown it): making the veil again.
+  const answer = () => tool(() => {
+    const { board } = window.boardTest;
+    const times = [];
+    for (let n = 0; n < 21; n++) {
+      const t0 = performance.now();
+      board.sightRevision++; board.sightKey = '';
+      board.veilSight.key = ""; board.veilPov.key = ""; board.refreshSight();
+      times.push(performance.now() - t0);
+    }
+    times.sort((a, b) => a - b);
+    return times[10];
+  });
+  await sight({ noCone: true });
+  await wait(1000);
+  const off = await answer();
+  await sight();
+  await wait(1000);
+  const on = await answer();
+  console.log('CONE FADE ANSWER TIME', JSON.stringify({ off, on }));
+  check('cone fade cost: a new answer of the sight with a cone makes the veil again within 25 ms more than one without', on - off < 25, JSON.stringify({ off, on }));
+  await tool(() => { const { board, gmViewSwitch } = window.boardTest; board.setAtlasSight({ kind: 'unlit' }, null); gmViewSwitch.on = true; board.gmViewChanged(); board.wake(true); });
+});
+
+feature('cone fade beam', async ({ page, shot }) => {
+  const tool = (call, arg) => page.evaluate(call, arg);
+  const lamp = () => tool(() => { const { board } = window.boardTest; const e = [...board.rig.entries.values()][0]; return e ? { spot: e.lamp.isSpotLight === true, penumbra: e.lamp.penumbra ?? null, angle: e.lamp.angle ?? null, signature: board.rig.signature, lamps: board.rig.entries.size } : null; });
+  await tool(() => { const { board, modes, pinStore } = window.boardTest; modes.on = true; modes.mode = 'edit'; board.setWallTool(false); pinStore.setState({ objects: { ...pinStore.getState().objects, walls: {}, lights: {}, lightZones: {} } }); board.map.walls = []; board.map.lights = []; board.wallsChanged(); board.lightsChanged(); });
+  await tool(() => { const { board, wallTool } = window.boardTest; board.setWallTool(true); wallTool.setMode('place-light'); });
+  await wait(500);
+  const base = { bright: 10, dim: 40, color: '#ffcc88', intensity: 1, animation: 'none', kind: 'torch' };
+  const id = await tool((base) => window.boardTest.pinStore.getState().addObject('lights', { x: 560, y: 640, emission: { ...base, angle: 60 } }), base);
+  await wait(800);
+  const soft = await lamp();
+  // Atlas's soft side: a quarter of the half-width near the light, a little less wide for a wide beam (`BEAM_EDGE`).
+  check('cone fade beam: a beam without an inner angle fades by Atlas\'s soft edge (a quarter of its half-angle), not the fixed 0.35', soft.spot && Math.abs(soft.penumbra - 0.25 * Math.sin(Math.PI / 6) / (Math.PI / 6)) < 0.01 && Math.abs(soft.angle - Math.PI / 6) < 1e-6, JSON.stringify(soft));
+  // The popover's slider (the beam's core): it writes the record's innerAngle through Atlas's own `withInner`.
+  await tool((id) => window.boardTest.wallTool.view.getState().openLightPopover(id), id);
+  await wait(900);
+  const slider = await tool(() => {
+    const pop = document.querySelector('.atlas-tabletop-wall-popovers .atlas-light-popover');
+    if (!pop) return null;
+    return [...pop.querySelectorAll('[role=slider]')].map((el) => ({ label: document.getElementById(el.getAttribute('aria-labelledby') ?? '')?.textContent ?? '', value: el.getAttribute('aria-valuenow'), max: el.getAttribute('aria-valuemax') }));
+  });
+  console.log('LIGHT POPOVER SLIDERS', JSON.stringify(slider));
+  // The core slider starts at the beam's own width (60); five arrow steps of 5 degrees each, eight of them: 20.
+  const focused = await tool(() => {
+    const pop = document.querySelector('.atlas-tabletop-wall-popovers .atlas-light-popover');
+    const thumb = [...pop.querySelectorAll('[role=slider]')].find((el) => /core/i.test(document.getElementById(el.getAttribute('aria-labelledby') ?? '')?.textContent ?? ''));
+    if (!thumb) return false;
+    thumb.focus();
+    return document.activeElement === thumb;
+  });
+  for (let k = 0; k < 8 && focused; k++) await page.keyboard.press('ArrowLeft');
+  const wrote = focused;
+  await wait(600);
+  const stored = await tool(() => Object.values(window.boardTest.pinStore.getState().objects.lights)[0].emission);
+  const inner = await lamp();
+  await shot('cone-fade-beam');
+  check('cone fade beam: the popover\'s beam core slider writes innerAngle and the lamp\'s penumbra follows it (1 - inner / angle)', wrote === true && stored.innerAngle === 20 && Math.abs(inner.penumbra - (1 - 20 / 60)) < 1e-6 && inner.signature !== soft.signature, JSON.stringify({ wrote, stored, inner, slider }));
+  // The record edited directly: the signature changes and the lamp is made again with the new penumbra.
+  await tool((id) => window.boardTest.pinStore.getState().patchObject('lights', id, { emission: { bright: 10, dim: 40, color: '#ffcc88', intensity: 1, animation: 'none', kind: 'torch', angle: 60, innerAngle: 45 } }), id);
+  await wait(500);
+  const wider = await lamp();
+  check('cone fade beam: editing the inner angle rebuilds the lamp: a wider core fades over less', Math.abs(wider.penumbra - 0.25) < 1e-6 && wider.signature !== inner.signature, JSON.stringify({ inner, wider }));
+  // What it looks like on the ground in a dark scene: the beam up the map from the light, sampled across it at 160 px.
+  const { luma } = zoneHelpers(page);
+  await tool(() => { const { board, modes, wallTool } = window.boardTest; wallTool.view.getState().closeLightPopover?.(); board.setWallTool(false); modes.mode = 'edit'; board.map.lighting = { ...board.map.lighting, enabled: true, ambient: 0.04 }; board.toolbar.actions.setAmbient(0.04, true); board.camera.goal.yaw = 0; board.camera.goal.pitch = 1.5; board.camera.goal.target.x = 595; board.camera.goal.target.z = 500; board.camera.goal.distance = 640; board.camera.snap(); board.wake(true); });
+  const across = async () => { const out = []; for (const deg of [0, 10, 19, 26]) { const a = (deg * Math.PI) / 180; out.push(await luma([595 + 160 * Math.sin(a), 640 - 160 * Math.cos(a), 0])); } return out; };
+  await tool((id) => window.boardTest.pinStore.getState().patchObject('lights', id, { x: 595, emission: { bright: 10, dim: 60, color: '#ffcc88', intensity: 1, animation: 'none', kind: 'torch', angle: 60 } }), id);
+  await wait(1500);
+  const edge = await across();
+  await shot('cone-fade-beam-edge');
+  await tool((id) => window.boardTest.pinStore.getState().patchObject('lights', id, { emission: { bright: 10, dim: 60, color: '#ffcc88', intensity: 1, animation: 'none', kind: 'torch', angle: 60, innerAngle: 5 } }), id);
+  await wait(1500);
+  const core = await across();
+  await shot('cone-fade-beam-core');
+  check('cone fade beam: on the ground, a narrow core makes the light fade from the axis out, where the soft edge holds it whole to near the side', edge[1] > edge[3] && core[1] < edge[1] * 0.85 && core[0] >= core[1] && core[1] > core[3], JSON.stringify({ edge, core }));
+  // An inner angle as wide as the beam is none: Atlas's soft edge again; a light all around has no spot at all.
+  await tool((id) => window.boardTest.pinStore.getState().patchObject('lights', id, { emission: { bright: 10, dim: 40, color: '#ffcc88', intensity: 1, animation: 'none', kind: 'torch', angle: 60, innerAngle: 60 } }), id);
+  await wait(500);
+  const full = await lamp();
+  check('cone fade beam: an inner angle as wide as the beam changes nothing (the soft edge)', Math.abs(full.penumbra - soft.penumbra) < 1e-6, JSON.stringify({ soft, full }));
+  await tool((id) => window.boardTest.pinStore.getState().patchObject('lights', id, { emission: { bright: 10, dim: 40, color: '#ffcc88', intensity: 1, animation: 'none', kind: 'torch', innerAngle: 20 } }), id);
+  await wait(500);
+  const round = await lamp();
+  check('cone fade beam: a light shining all around is a point lamp whatever innerAngle says', round.spot === false, JSON.stringify(round));
+  await tool(() => { const { board, pinStore } = window.boardTest; board.setWallTool(false); pinStore.setState({ objects: { ...pinStore.getState().objects, lights: {} } }); board.map.lights = []; board.lightsChanged(); });
+});
