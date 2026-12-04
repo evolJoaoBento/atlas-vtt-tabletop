@@ -5465,6 +5465,13 @@ export class Board {
     }
     if (this.audience === 'player' && key === 'escape' && this.tools.tool !== 'move') { this.tools.select('move'); this.toolsChanged(); return true; }
     if (key === 'v' && this.audience === 'gm' && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      // In Edit mode there is no Move tool or laser: the key puts down the tool in hand, back to the board's own moving and selecting.
+      if (this.host.boardMode?.() === 'edit') {
+        this.fogTool?.setOn(false); this.setPinTool(false); this.setDrawTool(false); this.setWallTool(false); this.shapeEditor?.setActive(false); this.stopPainting();
+        if (this.waterTool) { this.waterTool = null; this.showBrush(); }
+        this.putMeasureAway(); this.setLaser(false); this.toolbar.refresh();
+        return true;
+      }
       // With the Measure tool in hand the key goes back to Move/Select (the hand); pressed again it is the laser.
       if (this.tools.tool !== 'move') { this.putMeasureAway(); this.setLaser(false); } else this.setLaser(!this.laserOn);
       return true;

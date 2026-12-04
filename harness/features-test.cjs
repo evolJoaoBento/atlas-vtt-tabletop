@@ -3971,14 +3971,19 @@ feature('modes', async ({ page, shot }) => {
   check('a right-click on the board stops painting', (await painting()) === false, '');
   // Modes on: Play shows the game's tools, Edit the building ones.
   await page.evaluate(() => { const { board, modes } = window.boardTest; modes.on = true; modes.mode = 'play'; board.refreshToolbar(); });
-  const seen = () => page.evaluate(() => { const vis = (el) => !!el && el.offsetParent !== null; const q = (s) => document.querySelector(s); return { modes: vis(q('.atlas-tabletop-modes')), water: vis(q('[aria-label="Water"]')), paint: vis(q('[aria-label="Paint walls"]')), measure: vis(q('[aria-label="Measure"]')) || vis(q('[aria-label^="Measure"]')), move: vis(q('[aria-label="Move/Select"]')), undo: vis(q('[aria-label="Undo"]')) }; });
+  const seen = () => page.evaluate(() => { const vis = (el) => !!el && el.offsetParent !== null; const q = (s) => document.querySelector(s); return { modes: vis(q('.atlas-tabletop-modes')), water: vis(q('[aria-label="Water"]')), paint: vis(q('[aria-label="Paint walls"]')), measure: vis(q('[aria-label="Measure"]')) || vis(q('[aria-label^="Measure"]')), move: vis(q('[data-toolbar-id="move"]')), draw: vis(q('[data-toolbar-id="draw"]')), undo: vis(q('[aria-label="Undo"]')) }; });
   let now = await seen();
-  check('Play mode: the mode switch, Move, Undo and Measure; no water or wall paint', now.modes && now.move && now.undo && now.measure && !now.water && !now.paint, JSON.stringify(now));
+  check('Play mode: the mode switch, Move, Undo and Measure; no water, wall paint or Draw tool', now.modes && now.move && now.undo && now.measure && !now.water && !now.paint && !now.draw, JSON.stringify(now));
   await shot('mode-play');
+  // The laser in hand in Play mode is put down by Edit mode, which has no laser.
+  await page.evaluate(() => window.boardTest.board.toolbarActions().selectTool('laser'));
   await page.click('[aria-label="Edit mode"]');
   await wait(200);
   now = await seen();
-  check('Edit mode: water, wall paint, Move and Undo; no Measure', now.move && now.undo && now.water && now.paint && !now.measure, JSON.stringify(now));
+  check('Edit mode: water, wall paint, Draw and Undo; no Move tool (moving is the board\'s with no tool in hand) and no Measure', !now.move && now.undo && now.water && now.paint && now.draw && !now.measure, JSON.stringify(now));
+  check('Edit mode puts the laser down', await page.evaluate(() => window.boardTest.board.toolbarActions().laserOn()) === false, await page.evaluate(() => JSON.stringify({ mode: window.boardTest.modes.mode, bar: document.querySelector('[aria-label="Edit mode"]')?.getAttribute('aria-pressed'), toolbar: getComputedStyle(document.querySelector('.atlas-tabletop-modes')).visibility })));
+  await page.keyboard.press('v');
+  check('Edit mode: V takes no laser up', await page.evaluate(() => window.boardTest.board.toolbarActions().laserOn()) === false);
   await page.click('[aria-label="Materials"]');
   await wait(200);
   const cards = await page.evaluate(() => [...document.querySelectorAll('.atlas-tabletop-paint-card')].map((card) => card.dataset.material));

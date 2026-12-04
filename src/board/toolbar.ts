@@ -478,6 +478,9 @@ export class BoardToolbar {
   private readonly measureClearButton: HTMLButtonElement;
   private measureLookOpen = false;
   private readonly laserButton: HTMLButtonElement;
+  /** Move/Select and the laser pointer, with their menu: Play mode's only (in Edit mode moving is what the board does with no tool in hand). */
+  private readonly laserGroup: HTMLElement;
+  private puttingLaserDown = false;
   /** The lighting button, and the bar above the toolbar that chooses the board's lighting. */
   private readonly lightingGroup: HTMLElement;
   private readonly lightingButton: HTMLButtonElement;
@@ -598,6 +601,7 @@ export class BoardToolbar {
       this.modeButtons.push({ mode, button });
     }
     const laserGroup = el('div', 'atlas-tool-group', bar);
+    this.laserGroup = laserGroup;
     this.laserButton = this.registerButton('move', toolIn(laserGroup, HAND_SVG, () => this.actions.selectTool(this.actions.laserOn() ? 'laser' : 'move')));
     const menu = el('div', 'atlas-dropdown-menu', laserGroup);
     this.laserMenuButton = this.registerButton('move-options', el('button', 'btn btn--ghost btn--icon atlas-dropdown-trigger btn--toolbar', menu));
@@ -1542,7 +1546,7 @@ export class BoardToolbar {
     this.refreshAtlasTools();
     this.refreshHelp();
     this.refreshCinema();
-    // Each mode shows its own tools; Undo/Redo and Move are in both. Without modes, every tool shows.
+    // Each mode shows its own tools; Undo/Redo are in both. Without modes, every tool shows.
     const mode = this.actions.mode?.() ?? null;
     this.modeGroup.style.display = mode === null ? 'none' : '';
     for (const { mode: one, button } of this.modeButtons) {
@@ -1557,6 +1561,14 @@ export class BoardToolbar {
     this.bar.classList.toggle('atlas-tabletop-bar--cinematic', cinematic);
     const show = (part: HTMLElement | null | undefined, on: boolean): void => { if (part) part.classList.toggle('atlas-tabletop-off-mode', !on); };
     show(this.measureGroup, playing);
+    // Move/Select and the laser are Play mode's: in Edit mode the board moves and selects with no tool in hand, and has no laser.
+    show(this.laserGroup, playing);
+    if (mode === 'edit' && this.actions.laserOn() && !this.puttingLaserDown) {
+      // Putting it down refreshes the bar again: once is enough.
+      this.puttingLaserDown = true;
+      try { this.actions.selectTool('move'); } finally { this.puttingLaserDown = false; }
+    }
+    if (mode === 'edit') this.closeLaser();
     show(this.endSlot, playing || cinematic);
     this.syncGmView(mode);
     show(this.atlasGroup, playing);
@@ -1570,9 +1582,9 @@ export class BoardToolbar {
     this.pinButton.setAttribute('aria-pressed', String(pinning));
     if (cinematic) this.closePinMenu();
     if (!this.pinPanel.hidden) this.syncPinMenu();
-    // The Draw tool is the GM's in Play and Edit mode, as Atlas's is in every view; a cutscene puts it down.
-    show(this.drawGroup, editing || playing);
-    if (cinematic && this.actions.draw?.on() === true) this.actions.draw.toggle();
+    // The Draw tool is the GM's in Edit mode; Play mode and a cutscene put it down.
+    show(this.drawGroup, editing);
+    if (!editing && this.actions.draw?.on() === true) this.actions.draw.toggle();
     const drawing = this.actions.draw?.on() === true;
     this.drawButton.classList.toggle('is-active', drawing);
     this.drawButton.setAttribute('aria-pressed', String(drawing));

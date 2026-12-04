@@ -155,12 +155,12 @@ export const TOOLBAR_BUTTONS: Readonly<Record<ToolbarButtonId, ToolbarButtonSpec
     available: () => true,
   },
   laser: {
-    id: 'laser', label: 'Laser Pointer', icon: 'flashlight', modes: ['play', 'edit'],
+    id: 'laser', label: 'Laser Pointer', icon: 'flashlight', modes: ['play'],
     keywords: ['laser', 'pointer', 'beam', 'move'],
     available: () => true,
   },
   'move-options': {
-    id: 'move-options', label: 'Move options', icon: 'sliders', modes: ['play', 'edit'],
+    id: 'move-options', label: 'Move options', icon: 'sliders', modes: ['play'],
     keywords: ['move', 'options', 'laser', 'colour', 'color', 'size'],
     available: () => true,
   },
@@ -185,7 +185,7 @@ export const TOOLBAR_BUTTONS: Readonly<Record<ToolbarButtonId, ToolbarButtonSpec
     available: ({ actions }) => actions.pin !== undefined,
   },
   draw: {
-    id: 'draw', label: at('hotkey.draw'), icon: 'pencil', modes: ['edit', 'play'],
+    id: 'draw', label: at('hotkey.draw'), icon: 'pencil', modes: ['edit'],
     keywords: ['draw', 'pen', 'line', 'rectangle', 'ellipse', 'stamp', 'cells', 'eraser', 'erase', 'paint', 'spray', 'wall'],
     available: ({ actions }) => actions.draw !== undefined && actions.draw.unavailable() === null,
     toggle: true,
