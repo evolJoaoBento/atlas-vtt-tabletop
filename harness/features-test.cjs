@@ -15573,6 +15573,43 @@ feature('weather veil', async ({ page, shot }) => {
   await set(null, 300);
 });
 
+// High wisps of cloud (the board's own: Atlas draws only the shadows) float over the map under clouds.
+feature('weather wisps', async ({ page, shot }) => {
+  const { tool, set, aim, grab } = weatherHelpers(page);
+  await aim(1300, 1.25);
+  await wait(800);
+  const clip = { x: 0, y: 40, width: 1000, height: 520 };
+  const wisps = (on) => tool((on) => { const d = window.boardTest.board.weather.drawn; if (d?.wisps) d.wisps.mesh.visible = on; window.boardTest.board.wake(true); }, on);
+  await set({ kind: 'clouds', direction: 90, speed: 0.3, density: 0.9 }, 900);
+  const info = await tool(() => { const { board } = window.boardTest; const d = board.weather.drawn; return { ...board.weatherInfo(), y: d?.wisps?.mesh.position.y ?? null, high: d?.wisps?.material.uniforms.uHigh.value ?? null }; });
+  await wisps(true); await wait(250);
+  const withWisps = await grab(clip);
+  await shot('weather-wisps');
+  await wisps(false); await wait(250);
+  const without = await grab(clip);
+  await wisps(true);
+  check('weather wisps: clouds have a high layer of wisps over the map (far above the floor), and no other kind does', info.wisps && info.y > 200 && info.y === info.high, JSON.stringify(info));
+  check('weather wisps: seen from above they lighten what lies under them (white wisps over the ground)', withWisps.mean > without.mean + 1.5, JSON.stringify({ withWisps: withWisps.mean, without: without.mean }));
+  // The layer moves with the wind.
+  const before = await tool(() => window.boardTest.board.weather.drawn.wisps.material.uniforms.uDrift.value.x);
+  await wait(900);
+  const after = await tool(() => window.boardTest.board.weather.drawn.wisps.material.uniforms.uDrift.value.x);
+  check('weather wisps: they drift along the wind', Math.abs(after - before) > 0.5, JSON.stringify({ before, after }));
+  // Close to the layer's own height the eye is inside the cloud: the wisps fade out rather than fill the view.
+  await aim(300, 0.5);
+  await wait(500);
+  const near = await grab(clip);
+  await wisps(false); await wait(250);
+  const nearWithout = await grab(clip);
+  check('weather wisps: right by the eye they fade (a low camera is not whited out)', Math.abs(near.mean - nearWithout.mean) < 8, JSON.stringify({ near: near.mean, nearWithout: nearWithout.mean }));
+  for (const kind of ['snow', 'mist']) {
+    await set({ kind, direction: 90, speed: 0.3, density: 0.9 }, 500);
+    const has = await tool(() => window.boardTest.weatherInfo?.().wisps ?? window.boardTest.board.weatherInfo().wisps);
+    check(`weather wisps: ${kind} has none`, has === false, String(has));
+  }
+  await set(null, 300);
+});
+
 feature('weather cost', async ({ page }) => {
   const { tool, set, aim } = weatherHelpers(page);
   await aim(900, 0.9);

@@ -278,6 +278,8 @@ uniform float uStrength;
 uniform vec3 uTint;
 uniform vec3 uTint2;
 uniform vec2 uGust;
+uniform vec2 uWind;
+uniform float uHigh;
 varying vec2 vWorld;
 
 void main() {
@@ -291,6 +293,17 @@ void main() {
 #else
   vec3 colour = uTint;
 #endif
+#elif defined(WISPS)
+  // High wisps of cloud, drawn out along the wind: thin streaks on a layer high over the map, faded where they come close to the eye.
+  vec2 along = uWind;
+  vec2 across = vec2(-uWind.y, uWind.x);
+  vec2 u = vec2(dot(w, along), dot(w, across));
+  float n = 0.6 * texture2D(uNoise, vec2(u.x / (uCell * 70.0), u.y / (uCell * 15.0)) + uOffset).r
+          + 0.4 * texture2D(uNoise, vec2(u.x / (uCell * 34.0), u.y / (uCell * 8.0)) + uOffset * 1.7).g;
+  float wisp = smoothstep(mix(0.5, 0.38, uDensity), 0.7, n);
+  float apart = smoothstep(0.1 * uHigh, 0.4 * uHigh, length(vView));
+  float a = uStrength * wisp * apart;
+  vec3 colour = uTint * min(uLook + 0.2, 1.0);
 #elif defined(CLOUDS)
   float n = 0.55 * texture2D(uNoise, w / (uCell * 44.0) + uOffset).r
           + 0.3 * texture2D(uNoise, (w - uDrift * 0.35) / (uCell * 19.0) + uOffset * 1.7).g
@@ -362,6 +375,8 @@ interface Drawn {
   sheets: Sheet[];
   /** The grey veil over the floor under snow and rain. */
   veil: Sheet | null;
+  /** High wisps of cloud over the map (clouds only). */
+  wisps: Sheet | null;
   noise: THREE.DataTexture | null;
 }
 
@@ -377,6 +392,10 @@ const VEILS: Readonly<Record<'snow' | 'rain', { tint: readonly [number, number, 
   snow: { tint: [0.9, 0.93, 0.98], base: 0.03, swell: 0.2, gust: [0.6, 1.3] },
   rain: { tint: [0.03, 0.045, 0.07], base: 0.06, swell: 0.1, gust: [0.8, 1.15] },
 };
+
+/** How high the wisps of cloud float over the map, as a share of its long side, and how thick they are at the most. */
+const WISP_HEIGHT = 0.4;
+const WISP_STRENGTH = 0.38;
 
 export class BoardWeather {
   readonly object3d = new THREE.Group();
@@ -417,7 +436,7 @@ export class BoardWeather {
   }
 
   /** What is drawn now, for tests. */
-  info(): { kind: WeatherKind | null; particles: number; capacity: number; splashes: number; sheets: number; veil: boolean; seenOn: boolean; focus: Focus; box: { width: number; height: number }; velocity: { x: number; y: number; z: number } | null; streak: number; streaked: boolean; phase: { x: number; y: number; z: number }; look: number; drift: { x: number; y: number }; meshes: number; textures: number } {
+  info(): { kind: WeatherKind | null; particles: number; capacity: number; splashes: number; sheets: number; veil: boolean; wisps: boolean; seenOn: boolean; focus: Focus; box: { width: number; height: number }; velocity: { x: number; y: number; z: number } | null; streak: number; streaked: boolean; phase: { x: number; y: number; z: number }; look: number; drift: { x: number; y: number }; meshes: number; textures: number } {
     const drawn = this.drawn;
     const material = drawn?.particles?.material as THREE.ShaderMaterial | undefined;
     const geometry = drawn?.particles?.geometry as THREE.InstancedBufferGeometry | undefined;
@@ -429,6 +448,7 @@ export class BoardWeather {
       splashes: (drawn?.splashes?.geometry as THREE.InstancedBufferGeometry | undefined)?.instanceCount ?? 0,
       sheets: drawn?.sheets.length ?? 0,
       veil: drawn?.veil !== null && drawn?.veil !== undefined,
+      wisps: drawn?.wisps !== null && drawn?.wisps !== undefined,
       seenOn: this.which !== null,
       focus: { ...this.lastFocus },
       box: { ...this.lastBox },
@@ -546,7 +566,7 @@ export class BoardWeather {
       u.uPhase?.value.copy(this.phase);
       material.uniformsNeedUpdate = true;
     }
-    for (const sheet of drawn.veil ? [...drawn.sheets, drawn.veil] : drawn.sheets) {
+    for (const sheet of [...drawn.sheets, ...(drawn.veil ? [drawn.veil] : []), ...(drawn.wisps ? [drawn.wisps] : [])]) {
       sheet.material.uniforms.uDrift!.value.copy(this.drift).multiplyScalar(sheet.pace);
       sheet.material.uniformsNeedUpdate = true;
     }
@@ -561,6 +581,7 @@ export class BoardWeather {
     if (drawn.splashes) out.push(drawn.splashes.material as THREE.ShaderMaterial);
     for (const sheet of drawn.sheets) out.push(sheet.material);
     if (drawn.veil) out.push(drawn.veil.material);
+    if (drawn.wisps) out.push(drawn.wisps.material);
     return out;
   }
 
@@ -602,6 +623,14 @@ export class BoardWeather {
       u.uLook!.value = this.light;
       drawn.veil.material.uniformsNeedUpdate = true;
     }
+    if (drawn.wisps) {
+      const u = drawn.wisps.material.uniforms;
+      u.uStrength!.value = WISP_STRENGTH * (0.35 + 0.65 * weather.density);
+      u.uLook!.value = this.light;
+      const wind = windOnFloor(weather.direction);
+      u.uWind!.value.set(wind.x, wind.z);
+      drawn.wisps.material.uniformsNeedUpdate = true;
+    }
     this.show(this.which);
   }
 
@@ -609,7 +638,7 @@ export class BoardWeather {
   private build(kind: WeatherKind, capacity: number): void {
     this.clear();
     const cell = this.area.cell;
-    const drawn: Drawn = { kind, capacity, particles: null, splashes: null, sheets: [], veil: null, noise: null };
+    const drawn: Drawn = { kind, capacity, particles: null, splashes: null, sheets: [], veil: null, wisps: null, noise: null };
     this.drawn = drawn;
     this.phase.set(0, 0, 0);
     this.drift.set(0, 0);
@@ -718,6 +747,40 @@ export class BoardWeather {
         this.object3d.add(mesh);
         drawn.sheets.push({ mesh, material, lift: spec.lift, pace: spec.pace, strength: spec.strength });
       });
+      if (kind === 'clouds') {
+      const high = Math.max(this.area.width, this.area.height) * WISP_HEIGHT;
+      const tintW = toLinear([0.97, 0.98, 1]);
+      const geometry = new THREE.PlaneGeometry(this.area.width, this.area.height).rotateX(-Math.PI / 2);
+      const material = new THREE.ShaderMaterial({
+        defines: { WISPS: '' },
+        vertexShader: SHEET_VERTEX,
+        fragmentShader: SHEET_FRAGMENT,
+        uniforms: {
+          ...common(),
+          uNoise: { value: drawn.noise },
+          uDrift: { value: new THREE.Vector2() },
+          uOffset: { value: new THREE.Vector2(0.71, 0.33) },
+          uDensity: { value: 0.5 },
+          uStrength: { value: WISP_STRENGTH },
+          uTint: { value: new THREE.Vector3(tintW.r, tintW.g, tintW.b) },
+          uTint2: { value: new THREE.Vector3(tintW.r, tintW.g, tintW.b) },
+          uWind: { value: new THREE.Vector2(0, 1) },
+          uHigh: { value: high },
+        },
+        transparent: true,
+        depthTest: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.position.set(this.area.width / 2, high, this.area.height / 2);
+      mesh.renderOrder = 8;
+      mesh.frustumCulled = false;
+      mesh.castShadow = false;
+      mesh.receiveShadow = false;
+      this.object3d.add(mesh);
+      drawn.wisps = { mesh, material, lift: high / cell, pace: 1.6, strength: WISP_STRENGTH };
+      }
     }
     if (kind === 'snow' || kind === 'rain') {
       drawn.noise = new THREE.DataTexture(tileableNoise(128), 128, 128, THREE.RGBAFormat);
