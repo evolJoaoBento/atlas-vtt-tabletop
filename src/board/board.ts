@@ -73,6 +73,7 @@ import { BoardWeather, weatherLight, type SeenCells } from './weather';
 import { seenOutside } from './weatherModel';
 import { FogPictures } from './fogPicture';
 import { ExploredLayer } from './exploredLayer';
+import { GmGrey, greyPlan } from './gmGrey';
 import type { ExploredSnapshot } from './exploredMemory';
 import { LayerRuler } from './layerRuler';
 import { PlacementGizmo, type GizmoPart } from './placementGizmo';
@@ -150,7 +151,7 @@ import { ambientLiftOf, thresholdsOf } from './zoneMap';
 import { drawLiftMask } from './liftMask';
 import { NO_LIFT, type LiftShapes } from './liftSight';
 import { wallCapsuleRadius } from './zoneMap';
-import { liftHookOn, memoryHookOn, zoneHookOn } from './zoneHook';
+import { greyHookOn, liftHookOn, memoryHookOn, zoneHookOn } from './zoneHook';
 import { BoardMarks } from './marks';
 import { AreaVolumes, areaVolumeOf, markShape, type AreaVolume } from './areaVolume';
 import { ringsOf, type WallsLook } from './areaCuts';
@@ -345,6 +346,9 @@ export interface BoardHost {
   scaleProp?(id: string, scale: number): void;
   /** Sets how high a prop stands, in grid squares. */
   liftProp?(id: string, lift: number): void;
+  /** Whether the GM's view marks ground the players cannot see (under fog, or out of every token's sight) in grey, as Atlas does; on unless the GM turned it off. The board's own setting. */
+  gmGrey?(): boolean;
+  setGmGrey?(on: boolean): void;
   /** Whether dropped props snap to the grid (on its own: tokens follow the map's Snap to grid). */
   snapProps?(): boolean;
   /** Turns snapping on or off: for tokens the map's own Snap to grid (Atlas's), for props the board setting. */
@@ -943,6 +947,8 @@ export class Board {
   private veilSeen: { sight: SeenCells | null; pov: SeenCells | null } = { sight: null, pov: null };
   /** What players have explored, laid over the ground (`exploredLayer.ts`): the players' remembered look, and the GM's tint in the Wall tool's Explored memory mode. Made only once there is memory. */
   private readonly explored = new ExploredLayer();
+  /** The GM's look of ground the players cannot see (`gmGrey.ts`): made only while the GM's picture has some. */
+  private readonly grey = new GmGrey();
   private exploredSnap: ExploredSnapshot | null = null;
   /** What the cast spells' rules stand on the map while they last (`spellRules.ts`): walls, and lights or darkness. */
   private ruleWalls: BoardWall[] = [];
@@ -1466,6 +1472,7 @@ export class Board {
     this.weather.setZones(this.zoneLight.uniforms);
     this.weather.attachRenderer(this.renderer);
     this.explored.attach(this.renderer);
+    this.grey.attach(this.renderer);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     setLook(this.renderer, this.quality.painted);
     this.renderer.shadowMap.enabled = true;
@@ -1674,7 +1681,33 @@ export class Board {
   private showExplored(viewer: 'gm' | 'player', revealed: boolean): void {
     const gm = viewer === 'gm';
     this.zoneLight.showLift(viewer);
+    this.showGrey(viewer, revealed);
     this.explored.show(!gm && !revealed && this.sight !== null ? 'remembered' : gm && this.exploredTool ? 'tint' : 'off', accent(this.container), this.map?.lighting.exploredColor);
+  }
+
+  /**
+   * The GM's look of hidden ground in this picture (`gmGrey.ts`): only the GM's own view of the map has it; the players' look (their window,
+   * the session view, a Connect player's board) and a previewed point of view show hidden ground as the players see it. Plain fog in the GM's
+   * view is the look itself in Atlas, so the black cloud is not drawn over it. A few comparisons while nothing changed.
+   */
+  private showGrey(viewer: 'gm' | 'player', revealed: boolean): void {
+    const own = this.audience === 'gm';
+    const enabled = own && (this.host.gmGrey?.() ?? true);
+    const sight = this.atlasSight;
+    const pictured = this.fog.pictured;
+    this.grey.update(enabled && !pictured && !this.fog.empty ? this.fog.areas : null, this.map?.grid.size ?? 0, enabled && sight.kind === 'ready' ? sight.live ?? sight.cells : null, this.size);
+    const plan = greyPlan({ enabled, gmPicture: own && viewer === 'gm' && this.povSight === null, fog: !this.fog.empty, fogPictured: pictured, unseen: this.grey.holds.seen, opacity: this.fog.gmOpacity });
+    this.fog.object3d.visible = !revealed && !this.grey.show(plan);
+  }
+
+  /** What the GM's grey holds now (for the harness). */
+  greyInfo(): { fog: boolean; seen: boolean; hooked: boolean; fogStrength: number; seenStrength: number } {
+    return { ...this.grey.holds, hooked: greyHookOn(), fogStrength: this.grey.uniforms.uGreyFog.value, seenStrength: this.grey.uniforms.uGreySeen.value };
+  }
+
+  /** The GM's switch for the grey changed (here or on another board): the picture follows. */
+  refreshGmGrey(): void {
+    this.wake(true);
   }
 
   /** The GM's overlay of the memory: the Wall tool is in its Explored memory mode, on the GM's own picture. */
@@ -3763,6 +3796,8 @@ export class Board {
       hideRooms: () => this.hideFogRooms(),
       gmOpacity: () => host.gmOpacity?.() ?? null,
       setGmOpacity: (opacity) => { host.setGmOpacity?.(opacity); this.refreshFogOpacity(); },
+      gmGrey: () => this.host.gmGrey?.() ?? true,
+      setGmGrey: (on) => { this.host.setGmGrey?.(on); this.refreshGmGrey(); },
       switchOn: (id) => host.switchOn?.(id) ?? this.fogSwitches[id],
       setSwitch: (id, on) => { if (host.setSwitch?.(id, on) !== true) this.fogSwitches[id] = on; },
       brushKeys: () => host.brushKeys?.() ?? ', .',
@@ -10992,6 +11027,7 @@ export class Board {
     this.weather.dispose();
     this.fogPictures?.dispose();
     this.explored.dispose();
+    this.grey.dispose();
     this.layerRuler?.dispose();
     this.gizmo?.dispose();
     this.groupMarks.dispose();

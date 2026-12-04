@@ -102,6 +102,8 @@ interface TabletopSettings {
   propVariants?: unknown;
   /** Dropped props snap to the grid (on unless turned off); tokens follow the map's own Snap to grid. */
   snapProps?: boolean;
+  /** Whether the GM's view marks ground the players cannot see in grey (Atlas always does; this board's own switch, on unless false). */
+  gmGrey?: boolean;
   /** How wide that window is, in grid squares. */
   seeThroughSize?: number;
   layerLook?: LayerLook;
@@ -409,6 +411,8 @@ export default class TabletopPlugin extends Plugin {
       },
       snapProps: () => this.settings.snapProps !== false,
       setSnapProps: (on) => { this.settings.snapProps = on; this.save(); },
+      gmGrey: () => this.settings.gmGrey !== false,
+      setGmGrey: (on) => { this.settings.gmGrey = on; this.save(); for (const view of this.boards()) view.refreshGmGrey(); },
       seeThroughSize: () => readSeeThroughSize(this.settings.seeThroughSize),
       setSeeThroughSize: (squares) => { void this.setSeeThroughSize(squares); },
       layerLook: () => readLayerLook(this.settings.layerLook),

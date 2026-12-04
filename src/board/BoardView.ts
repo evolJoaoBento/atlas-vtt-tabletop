@@ -185,6 +185,9 @@ export interface BoardServices {
   /** Whether dropped props snap to the grid, kept for every board. */
   snapProps?(): boolean;
   setSnapProps?(on: boolean): void;
+  /** Whether the GM's view marks ground the players cannot see in grey (the board's own setting; on unless turned off), and turning it. */
+  gmGrey?(): boolean;
+  setGmGrey?(on: boolean): void;
   seeThroughSize?(): number;
   setSeeThroughSize?(squares: number): void;
   layerLook?(): LayerLook;
@@ -724,6 +727,12 @@ export class BoardView extends ItemView {
     this.playerWindow = null;
     this.syncPlayerWidgets();
     this.board?.detachPlayer();
+  }
+
+  /** The GM's grey switch was turned (here or on another board): the picture follows. */
+  refreshGmGrey(): void {
+    this.board?.refreshGmGrey();
+    this.board?.refreshToolbar();
   }
 
   /** The player view opened or closed: the toolbar's buttons follow. */
@@ -1849,6 +1858,8 @@ export class BoardView extends ItemView {
       scaleProp: (id, scale) => boardData.setPropScale(mapPath(), id, scale),
       liftProp: (id, lift) => boardData.setPropLift(mapPath(), id, lift),
       snapProps: () => this.services.snapProps?.() ?? true,
+      gmGrey: () => this.services.gmGrey?.() ?? true,
+      setGmGrey: (on: boolean) => { this.services.setGmGrey?.(on); },
       setSnap: (kind: 'tokens' | 'props', on: boolean) => {
         if (kind === 'props') { this.services.setSnapProps?.(on); return; }
         // Tokens: the map's own Snap to grid, as Atlas has it; shown at once, then saved to the map.

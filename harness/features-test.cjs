@@ -9782,11 +9782,11 @@ feature('fog tool bars', async ({ page, shot }) => {
     const input = panel.querySelector('input[aria-label="Fog opacity in GM view"]');
     return { shown: !panel.hidden, input: input && [input.min, input.max, input.step, input.value], value: input.closest('.atlas-dropdown-section').querySelector('.atlas-dropdown-slider-row__value').textContent, switches: [...panel.querySelectorAll('[role=switch]')].map((s) => [document.getElementById(s.getAttribute('aria-labelledby')).textContent, s.getAttribute('aria-checked')]), item: panel.querySelector('[data-fog-action="rooms"]').textContent };
   });
-  check('fog bars: More has the GM fog opacity (10-100 %, 50 to begin with), Snap and Constrain, and Hide all rooms', more.shown && JSON.stringify(more.input) === '["10","100","5","50"]' && more.value === '50%' && JSON.stringify(more.switches) === '[["Snap","true"],["Constrain","false"]]' && more.item === 'Hide all rooms', JSON.stringify(more));
+  check('fog bars: More has the GM fog opacity (10-100 %, 50 to begin with), the Grey hidden ground, Snap and Constrain switches, and Hide all rooms', more.shown && JSON.stringify(more.input) === '["10","100","5","50"]' && more.value === '50%' && JSON.stringify(more.switches) === '[["Grey hidden ground","true"],["Snap","true"],["Constrain","false"]]' && more.item === 'Hide all rooms', JSON.stringify(more));
   await shot('fog-more');
-  await q('.atlas-tabletop-fog-popover--more [role=switch]').first().click();
-  await q('.atlas-tabletop-fog-popover--more [role=switch]').nth(1).click();
-  check('fog bars: Snap and Constrain switch (kept by Tabletop where Atlas keeps no tool switches)', await page.evaluate(() => [...document.querySelectorAll('.atlas-tabletop-fog-popover--more [role=switch]')].map((s) => s.getAttribute('aria-checked')).join() === 'false,true'));
+  await q('.atlas-tabletop-fog-popover--more [data-fog-switch=fogSnap]').first().click();
+  await q('.atlas-tabletop-fog-popover--more [data-fog-switch=fogConstrain]').click();
+  check('fog bars: Snap and Constrain switch (kept by Tabletop where Atlas keeps no tool switches)', await page.evaluate(() => [...document.querySelectorAll('.atlas-tabletop-fog-popover--more [role=switch]:not([data-fog-switch=gmGrey])')].map((s) => s.getAttribute('aria-checked')).join() === 'false,true'));
   // The opacity slider moves the board's fog strength in the GM's view.
   await q('.atlas-tabletop-fog-popover--more input[aria-label="Fog opacity in GM view"]').fill('80');
   const strength = await page.evaluate(() => ({ gm: window.boardTest.fog.state.gmOpacity, fog: window.boardTest.board.fog.material.uniforms.uStrength.value }));
@@ -16141,4 +16141,295 @@ feature('cone fade beam', async ({ page, shot }) => {
   const round = await lamp();
   check('cone fade beam: a light shining all around is a point lamp whatever innerAngle says', round.spot === false, JSON.stringify(round));
   await tool(() => { const { board, pinStore } = window.boardTest; board.setWallTool(false); pinStore.setState({ objects: { ...pinStore.getState().objects, lights: {} } }); board.map.lights = []; board.lightsChanged(); });
+});
+
+// ── The GM's view marks ground the players cannot see in grey (Atlas 0.22 `gmHiddenLook`), a switch of the fog tool's More menu ──
+const greyHelpers = (page) => {
+  const tool = (call, arg) => page.evaluate(call, arg);
+  /** The map from above, the camera over its middle. Fog (if any) covers the left of the map: x from -400 to 650. */
+  const stage = async ({ opacity = 0.5, fog = true, grey = true } = {}) => {
+    await tool(({ opacity, fog, grey }) => {
+      const { board, modes, fog: fogHost, gmGrey, gmViewSwitch } = window.boardTest;
+      fogHost.reset();
+      modes.on = true; modes.mode = 'edit';
+      board.setWallTool(false);
+      gmViewSwitch.on = true; board.gmViewChanged();
+      board.setAtlasSight({ kind: 'unlit' }, null);
+      board.setPov(null);
+      gmGrey.on = grey;
+      board.map.fog = fog ? [{ id: 'cover', type: 'rectangle', timestamp: 1, isErasing: false, offsetX: 0, offsetY: 0, x: -400, y: -400, width: 1050, height: 2200 }] : [];
+      fogHost.state.gmOpacity = opacity;
+      board.refreshFogOpacity();
+      board.refresh();
+      // Bare ground: no token, prop or label to shade or cover the spots that are read.
+      for (const entry of board.tokens.values()) { entry.piece.object3d.visible = false; entry.labels.object3d.visible = false; }
+      for (const piece of board.props.values()) piece.object3d.visible = false;
+      board.camera.goal.yaw = 0; board.camera.goal.pitch = 1.5; board.camera.goal.target.x = 650; board.camera.goal.target.z = 500; board.camera.goal.distance = 1500; board.camera.snap(); board.wake(true);
+    }, { opacity, fog, grey });
+    await wait(900);
+  };
+  /** The colour of the picture at a map point (the mean of 4 by 4 screen pixels, a screenshot of the page). */
+  const colors = async (points) => {
+    const projected = await tool((points) => points.map(([x, y, h = 0]) => window.boardTest.project(x, y, h)), points);
+    const buf = await page.screenshot();
+    return tool(async ([b64, projected]) => {
+      const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode();
+      const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+      const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+      return projected.map((p) => {
+        const d = g.getImageData(Math.round(p.x) - 2, Math.round(p.y) - 2, 4, 4).data;
+        const mean = [0, 0, 0];
+        for (let i = 0; i < d.length; i += 4) { mean[0] += d[i]; mean[1] += d[i + 1]; mean[2] += d[i + 2]; }
+        return mean.map((v) => v / (d.length / 4));
+      });
+    }, [buf.toString('base64'), projected]);
+  };
+  const info = () => tool(() => ({ ...window.boardTest.board.greyInfo(), cloud: window.boardTest.board.fog.object3d.visible }));
+  /** Atlas's `gmHidden` of a colour in bytes, from the constants Atlas holds. */
+  const hidden = (color, strength) => tool(([color, strength]) => {
+    const { GM_HIDDEN_LOOK: look } = window.boardTest.gmHiddenLook;
+    const c = color.map((v) => v / 255);
+    const grey = c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722;
+    return c.map((v, i) => 255 * ((v + (grey - v) * look.grey) * (1 - strength * look.darken) + look.tint[i] * strength));
+  }, [color, strength]);
+  const spread = (c) => Math.max(...c) - Math.min(...c);
+  const luma = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  const apart = (a, b) => Math.max(...a.map((v, i) => Math.abs(v - b[i])));
+  return { tool, stage, colors, info, hidden, spread, luma, apart };
+};
+
+feature('gm grey fog', async ({ page, shot }) => {
+  const { tool, stage, colors, info, hidden, spread, luma, apart } = greyHelpers(page);
+  // Two spots of bare ground: one inside the fog (x 250), one outside it (x 1050).
+  const spots = [[245, 315], [245, 735], [1085, 315], [1085, 735]];
+  await stage({ fog: false });
+  const clear = await colors(spots);
+  const none = await info();
+  await shot('gm-grey-clear');
+  check('gm grey fog: with no fog nothing is made and the picture is the ground as it is', !none.fog && !none.seen && !none.hooked && none.fogStrength === 0, JSON.stringify(none));
+  await stage({ opacity: 0.5 });
+  const half = await colors(spots);
+  const held = await info();
+  await shot('gm-grey-on');
+  check('gm grey fog: fog makes the shape and the grey look is on the materials, at the GM\'s fog opacity, and the black cloud is not drawn over it', held.fog && !held.seen && held.hooked && held.fogStrength === 0.5 && held.cloud === false, JSON.stringify(held));
+  const inside = [half[0], half[1]], insideClear = [clear[0], clear[1]];
+  check('gm grey fog: fogged ground has lost most of its colour (grey), some light (darker) and has a cool cast (more blue against red) than the same ground clear',
+    inside.every((c, i) => spread(c) < spread(insideClear[i]) * 0.5 + 4 && luma(c) < luma(insideClear[i]) - 8 && (c[2] - c[0]) > (insideClear[i][2] - insideClear[i][0]) + 3), JSON.stringify({ inside, insideClear }));
+  const expected = await hidden(clear[1], 0.5);
+  check('gm grey fog: the fogged ground is Atlas\'s gmHidden of the clear ground at the fog opacity (within the lighting\'s own noise)', apart(half[1], expected) <= 14, JSON.stringify({ shown: half[1], expected, clear: clear[1] }));
+  check('gm grey fog: ground outside the fog is as clear as it was', apart(half[2], clear[2]) <= 3 && apart(half[3], clear[3]) <= 3, JSON.stringify({ outside: [half[2], half[3]], clear: [clear[2], clear[3]] }));
+  // Strength follows the GM's fog opacity.
+  const lumas = [];
+  for (const opacity of [0.2, 0.5, 1]) {
+    await stage({ opacity });
+    const shown = (await colors([spots[1]]))[0];
+    const want = await hidden(clear[1], opacity);
+    lumas.push({ opacity, shown, want });
+  }
+  check('gm grey fog: the stronger the GM\'s fog opacity, the darker and cooler the hidden ground (20 %, 50 %, 100 %), each as gmHidden says',
+    luma(lumas[0].shown) > luma(lumas[1].shown) + 5 && luma(lumas[1].shown) > luma(lumas[2].shown) + 5 && lumas.every((l) => apart(l.shown, l.want) <= 14), JSON.stringify(lumas));
+  await tool(() => window.boardTest.fog.reset());
+});
+
+feature('gm grey switch', async ({ page, shot }) => {
+  const { tool, stage, colors, info, hidden, spread, luma } = greyHelpers(page);
+  const spot = [[245, 735]];
+  await stage({ opacity: 0.5, grey: false });
+  const off = await info();
+  const cloudy = (await colors(spot))[0];
+  check('gm grey switch: turned off, nothing is made (no shape, no chunk on the materials) and the fog is the black cloud at the GM\'s opacity', !off.fog && !off.hooked && off.fogStrength === 0 && off.cloud === true, JSON.stringify(off));
+  await shot('gm-grey-off');
+  await stage({ opacity: 0.5, grey: true });
+  const on = (await colors(spot))[0];
+  // The grey look shows the map under the fog: Atlas's plain fog in the GM's view is that and no black overlay, so it is lighter than the cloud over it.
+  check('gm grey switch: on, hidden ground keeps more light than under the black cloud (the look stands in for it, not over it), and is greyer than clear ground', luma(on) > luma(cloudy) + 6, JSON.stringify({ on, cloudy }));
+  // The switch is in the fog tool's More menu, beside the opacity, and flips the host's setting.
+  await page.locator('.atlas-tabletop-toolbar button[aria-label="Fog Tool"]').click();
+  await page.mouse.move(5, 5);
+  await wait(400);
+  await page.locator('[data-fog-popover="more"]').first().click();
+  await wait(300);
+  const row = page.locator('[data-fog-switch="gmGrey"]');
+  const label = await tool(() => document.querySelector('[data-fog-switch="gmGrey"]')?.parentElement?.textContent ?? null);
+  await shot('gm-grey-menu');
+  check('gm grey switch: the More menu has the switch, on at first, named in the board\'s own words', (await row.count()) === 1 && (await row.getAttribute('aria-checked')) === 'true' && /Grey hidden ground/.test(label ?? ''), String(label));
+  await row.click();
+  await wait(700);
+  const after = await tool(() => ({ kept: window.boardTest.gmGrey.on, ...window.boardTest.board.greyInfo(), cloud: window.boardTest.board.fog.object3d.visible }));
+  check('gm grey switch: clicking it turns the setting off in the host (kept with the plugin\'s settings) and the board follows at once: nothing made, the cloud back', after.kept === false && !after.fog && !after.hooked && after.cloud === true && (await row.getAttribute('aria-checked')) === 'false', JSON.stringify(after));
+  await row.click();
+  await wait(700);
+  const again = await tool(() => ({ kept: window.boardTest.gmGrey.on, ...window.boardTest.board.greyInfo() }));
+  check('gm grey switch: and on again', again.kept === true && again.fog && again.hooked && (await row.getAttribute('aria-checked')) === 'true', JSON.stringify(again));
+  await page.keyboard.press('Escape');
+  await tool(() => { window.boardTest.board.fogTool.setOn(false); window.boardTest.fog.reset(); });
+});
+
+feature('gm grey sight', async ({ page, shot }) => {
+  const { tool, stage, colors, info, hidden, spread, luma, apart } = greyHelpers(page);
+  // Players are shown cells of 35 px: a circle of 200 px round the middle of the map seen now; `memory` shows more to the picture with memory (`cells`), `live` is without it.
+  const sight = (kind) => tool((kind) => {
+    const { board } = window.boardTest;
+    const cell = 35, W = board.size.width, H = board.size.height;
+    const cols = Math.ceil(W / cell), rows = Math.ceil(H / cell);
+    const grid = (shows) => { const shown = new Uint8Array(cols * rows); for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) shown[r * cols + c] = shows((c + 0.5) * cell, (r + 0.5) * cell) ? 1 : 0; return { cellSize: cell, cols, rows, shown }; };
+    const near = (x, y) => Math.hypot(x - 665, y - 525) < 200;
+    const cells = grid(kind === 'all' ? () => true : kind === 'memory' ? () => true : near);
+    const live = kind === 'memory' ? grid(near) : null;
+    const seenAt = (x, y) => { const c = Math.floor(x / cell), r = Math.floor(y / cell); return x >= 0 && y >= 0 && c < cols && r < rows && cells.shown[r * cols + c] === 1; };
+    if (kind === 'unlit') board.setAtlasSight({ kind: 'unlit' }, null);
+    else board.setAtlasSight({ kind: 'ready', seen: new Set(['hero']), cells, live, seenAt, below: { levels: new Map(), tokens: new Set() } }, null);
+    board.wake(true);
+  }, kind);
+  const seenSpot = [665, 525], unseen = [[245, 315], [1085, 735]];
+  await stage({ fog: false });
+  const clear = await colors([seenSpot, ...unseen]);
+  await sight('circle');
+  await wait(900);
+  const held = await info();
+  const shown = await colors([seenSpot, ...unseen]);
+  await shot('gm-grey-sight');
+  check('gm grey sight: ground out of every token\'s sight is marked at Atlas\'s unseen strength (the default fog opacity), and the chunk is on the materials', held.seen && !held.fog && held.hooked && held.seenStrength === (await tool(() => window.boardTest.gmHiddenLook.GM_UNSEEN_STRENGTH)) && held.cloud === true, JSON.stringify(held));
+  const want = await Promise.all(unseen.map((_, i) => hidden(clear[i + 1], 0.5)));
+  check('gm grey sight: unseen ground is Atlas\'s gmHidden of the same ground clear, and ground a token sees is as it was', unseen.every((_, i) => apart(shown[i + 1], want[i]) <= 14 && luma(shown[i + 1]) < luma(clear[i + 1]) - 8) && apart(shown[0], clear[0]) <= 3, JSON.stringify({ shown, clear, want }));
+  // What the picture with memory shows but no token sees now is unseen to the GM (Atlas's composite takes the picture without memory).
+  await sight('memory');
+  await wait(900);
+  const memory = await colors([seenSpot, ...unseen]);
+  check('gm grey sight: ground only remembered (shown in the memory picture, seen by no token now) is marked too', unseen.every((_, i) => apart(memory[i + 1], want[i]) <= 14) && apart(memory[0], clear[0]) <= 3, JSON.stringify({ memory, want }));
+  // Fog and unseen together: the unseen look, then the fog's over it, as Atlas draws them.
+  await tool(() => { const { board, fog } = window.boardTest; board.map.fog = [{ id: 'cover', type: 'rectangle', timestamp: 1, isErasing: false, offsetX: 0, offsetY: 0, x: -400, y: -400, width: 1050, height: 2200 }]; fog.state.gmOpacity = 0.5; board.refresh(); for (const entry of board.tokens.values()) { entry.piece.object3d.visible = false; } board.wake(true); });
+  await wait(900);
+  const both = await colors([unseen[0], unseen[1]]);
+  const twice = await tool(([color]) => { const { GM_HIDDEN_LOOK: look } = window.boardTest.gmHiddenLook; const once = (c, s) => { const g = c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722; return c.map((v, i) => (v + (g - v) * look.grey) * (1 - s * look.darken) + look.tint[i] * s); }; return once(once(color.map((v) => v / 255), 0.5), 0.5).map((v) => v * 255); }, [clear[1]]);
+  check('gm grey sight: under fog and out of sight both marks apply, the unseen one first and the fog\'s over it', apart(both[0], twice) <= 14 && luma(both[0]) < luma(shown[1]) - 5 && apart(both[1], shown[2]) <= 4, JSON.stringify({ both, twice, unseenOnly: shown[1], outside: shown[2] }));
+  // Nothing unseen: nothing made. An unlit scene: nothing made.
+  await tool(() => { const { board, fog } = window.boardTest; board.map.fog = []; board.refresh(); board.wake(true); });
+  await sight('all');
+  await wait(600);
+  const all = await info();
+  check('gm grey sight: when every cell is seen nothing is made (no texture, no chunk)', !all.seen && !all.fog && !all.hooked, JSON.stringify(all));
+  await sight('circle');
+  await wait(500);
+  await sight('unlit');
+  await wait(600);
+  const unlit = await info();
+  check('gm grey sight: a scene with no lighting has no sight to mark: nothing made', !unlit.seen && !unlit.hooked, JSON.stringify(unlit));
+  await tool(() => { window.boardTest.fog.reset(); });
+});
+
+feature('gm grey views', async ({ page }) => {
+  const { tool, stage, info } = greyHelpers(page);
+  await stage({ opacity: 0.5 });
+  const circle = () => tool(() => {
+    const { board } = window.boardTest;
+    const cell = 35, W = board.size.width, H = board.size.height;
+    const cols = Math.ceil(W / cell), rows = Math.ceil(H / cell);
+    const shown = new Uint8Array(cols * rows);
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) shown[r * cols + c] = Math.hypot((c + 0.5) * cell - 665, (r + 0.5) * cell - 525) < 200 ? 1 : 0;
+    const cells = { cellSize: cell, cols, rows, shown };
+    const seenAt = (x, y) => { const c = Math.floor(x / cell), r = Math.floor(y / cell); return x >= 0 && y >= 0 && c < cols && r < rows && shown[r * cols + c] === 1; };
+    const sight = { kind: 'ready', seen: new Set(['hero']), cells, live: null, seenAt, below: { levels: new Map(), tokens: new Set() } };
+    board.setAtlasSight(sight, sight);
+    board.wake(true);
+  });
+  await circle();
+  await wait(900);
+  /** What the grey is at while each picture is drawn: the main renderer's, the players' window's (`player`), recorded as they draw. */
+  const record = async (run) => {
+    await tool(() => {
+      const { board } = window.boardTest;
+      const log = [];
+      const patch = (renderer, name) => {
+        const original = renderer.render.bind(renderer);
+        renderer.render = (...args) => { log.push({ name, fog: board.grey.uniforms.uGreyFog.value, seen: board.grey.uniforms.uGreySeen.value, cloud: board.fog.object3d.visible }); return original(...args); };
+        return () => { renderer.render = original; };
+      };
+      window.__greyLog = log;
+      window.__greyUnpatch = [patch(board.renderer, 'gm'), ...(board.player ? [patch(board.player.renderer, 'player')] : [])];
+    });
+    await run();
+    await tool(() => { const { board } = window.boardTest; board.wake(true); });
+    await wait(700);
+    return tool(() => { window.__greyUnpatch.forEach((f) => f()); const log = window.__greyLog; return { gm: log.filter((l) => l.name === 'gm').slice(-1)[0], player: log.filter((l) => l.name === 'player').slice(-1)[0] }; });
+  };
+  const gm = await record(async () => {});
+  check('gm grey views: the GM\'s own picture is marked (fog at its opacity, unseen ground at the unseen strength), the black cloud not drawn', gm.gm && gm.gm.fog === 0.5 && gm.gm.seen === 0.5 && gm.gm.cloud === false, JSON.stringify(gm));
+  // The players' window: its own picture is drawn with the grey off, the cloud on (black fog), and the GM's after it is marked again.
+  await tool(() => { const { board } = window.boardTest; const stage = document.createElement('div'); stage.id = 'grey-stage'; stage.style.cssText = 'position:fixed;left:0;top:0;width:320px;height:200px;z-index:1'; document.body.appendChild(stage); board.attachPlayer(stage); board.wake(true); });
+  await wait(1200);
+  const withWindow = await record(async () => {});
+  check('gm grey views: the players\' window is drawn with no grey at all and the black fog cloud, and the GM\'s picture keeps its own', withWindow.player && withWindow.player.fog === 0 && withWindow.player.seen === 0 && withWindow.player.cloud === true && withWindow.gm.fog === 0.5 && withWindow.gm.seen === 0.5 && withWindow.gm.cloud === false, JSON.stringify(withWindow));
+  const carried = await tool(() => {
+    const { board } = window.boardTest;
+    const count = (renderer) => { const gl = renderer.getContext(); let n = 0, all = 0; board.scene.traverse((o) => { const m = o.material; if (!o.isMesh || !m || Array.isArray(m)) return; const program = renderer.properties.get(m).currentProgram; if (!program) return; all++; if (gl.getShaderSource(program.fragmentShader).includes('uGreyFog')) n++; }); return { n, all }; };
+    return { gm: count(board.renderer), player: count(board.player.renderer) };
+  });
+  check('gm grey views: the window renderer is not given the grey: none of its materials carries the chunk, while the GMs do', carried.player.all > 5 && carried.player.n === 0 && carried.gm.n > 5, JSON.stringify(carried));
+  // Atlas's session view (the GM view switch off): the players' look on the GM's board.
+  const session = await record(async () => { await tool(() => { const { gmViewSwitch, board } = window.boardTest; gmViewSwitch.on = false; board.gmViewChanged(); }); });
+  check('gm grey views: in session view (the players\' look on the GM\'s board) nothing is marked and the cloud is drawn', session.gm && session.gm.fog === 0 && session.gm.seen === 0 && session.gm.cloud === true, JSON.stringify(session));
+  await tool(() => { const { gmViewSwitch, board } = window.boardTest; gmViewSwitch.on = true; board.gmViewChanged(); });
+  await wait(600);
+  const back = await record(async () => {});
+  check('gm grey views: back in the GM\'s view the marks come back', back.gm.fog === 0.5 && back.gm.seen === 0.5 && back.gm.cloud === false, JSON.stringify(back));
+  await tool(() => { window.boardTest.board.detachPlayer(); document.getElementById('grey-stage')?.remove(); });
+  // The GM's preview of a token's sight shows the players' look of that token.
+  const pov = await record(async () => { await tool(() => { window.boardTest.board.setPov('hero'); }); });
+  check('gm grey views: the GM\'s point-of-view preview of a token\'s sight shows the players\' look, not the grey', pov.gm && pov.gm.fog === 0 && pov.gm.seen === 0, JSON.stringify(pov));
+  await tool(() => { window.boardTest.board.setPov(null); });
+  await wait(600);
+  const after = await record(async () => {});
+  check('gm grey views: and the grey is back when the preview ends', after.gm.fog === 0.5 && after.gm.seen === 0.5, JSON.stringify(after));
+  await tool(() => { const { board } = window.boardTest; board.setAtlasSight({ kind: 'unlit' }, null); window.boardTest.fog.reset(); });
+});
+
+feature('gm grey cost', async ({ page }) => {
+  const { tool, stage, info } = greyHelpers(page);
+  /** Frames drawn one after another: the draw calls and triangles of one of them, the textures made over all of them, and their time. */
+  const frames = (n) => tool(async (n) => {
+    const { board } = window.boardTest;
+    const gl = board.renderer.info;
+    gl.autoReset = false;
+    const raf = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
+    for (let i = 0; i < 3; i++) { board.wake(true); await raf(); }
+    gl.reset();
+    const textures = gl.memory.textures;
+    const fogTexture = board.grey.fogTexture;
+    const times = [];
+    for (let i = 0; i < n; i++) { board.wake(true); const t0 = performance.now(); await raf(); times.push(performance.now() - t0); }
+    times.sort((a, b) => a - b);
+    gl.reset();
+    board.drawMain();
+    const out = { calls: gl.render.calls, triangles: gl.render.triangles, median: times[n >> 1], textures: gl.memory.textures - textures, same: board.grey.fogTexture === fogTexture };
+    gl.autoReset = true;
+    return out;
+  }, n);
+  // Nothing hidden (no fog, no sight): nothing held, whatever the switch says.
+  await stage({ fog: false });
+  const none = await info();
+  const base = await frames(20);
+  check('gm grey cost: with nothing hidden nothing is made or bound (no texture, no chunk on the materials)', !none.fog && !none.seen && !none.hooked, JSON.stringify(none));
+  // The switch off with fog: the same.
+  await stage({ fog: true, grey: false });
+  const off = await info();
+  const offFrames = await frames(20);
+  check('gm grey cost: with the switch off and fog on the board nothing is made or bound', !off.fog && !off.hooked && off.fogStrength === 0, JSON.stringify(off));
+  await stage({ fog: true, grey: true });
+  const on = await info();
+  const onFrames = await frames(20);
+  check('gm grey cost: with fog and the switch on the look is worked in the materials\' own shaders: no draw call or triangle more than with the black cloud (one fewer, the cloud)', on.hooked && on.fog && onFrames.calls <= offFrames.calls && onFrames.triangles <= offFrames.triangles, JSON.stringify({ on, offFrames, onFrames }));
+  check('gm grey cost: frames make no texture anew and keep the fog\'s shape between them', onFrames.textures === 0 && onFrames.same === true, JSON.stringify(onFrames));
+  const round = (v) => Math.round(v * 10) / 10;
+  console.log(`  gm grey cost, median frame ms in this software-GL page (calls, triangles per frame): nothing hidden ${round(base.median)} (${base.calls}, ${base.triangles}), switch off with fog ${round(offFrames.median)} (${offFrames.calls}, ${offFrames.triangles}), switch on ${round(onFrames.median)} (${onFrames.calls}, ${onFrames.triangles})`);
+  check('gm grey cost: the frame with the look on stays within 40% of the one with the cloud (median, software GL, which draws every pixel on the CPU)', onFrames.median <= offFrames.median * 1.4 + 3, JSON.stringify({ offFrames, onFrames }));
+  // The fog opacity is a uniform: the shape is not made again; a changed fog makes it again, once.
+  const shape = await tool(() => { const { board, fog } = window.boardTest; const before = board.grey.fogTexture; fog.state.gmOpacity = 0.9; board.refreshFogOpacity(); board.drawMain(); return { sameAfterOpacity: board.grey.fogTexture === before, strength: board.grey.uniforms.uGreyFog.value }; });
+  check('gm grey cost: a new fog opacity changes a uniform only (the shape is kept)', shape.sameAfterOpacity && shape.strength === 0.9, JSON.stringify(shape));
+  const rebuilt = await tool(() => { const { board } = window.boardTest; const before = board.grey.fogTexture; board.map.fog = [{ ...board.map.fog[0], width: 700 }]; board.refresh(); board.drawMain(); const second = board.grey.fogTexture; board.drawMain(); return { changed: second !== before && second !== null, kept: board.grey.fogTexture === second }; });
+  check('gm grey cost: a changed fog makes the shape again, once', rebuilt.changed && rebuilt.kept, JSON.stringify(rebuilt));
+  // The last fog gone: everything is let go and the chunk comes off the materials.
+  await tool(() => { const { board, fog } = window.boardTest; fog.reset(); board.map.fog = []; board.refresh(); board.drawMain(); fog.state.gmOpacity = 0.5; board.refreshFogOpacity(); });
+  const gone = await info();
+  check('gm grey cost: the last fog gone, the shape is let go and the chunk comes off the materials', !gone.fog && !gone.hooked, JSON.stringify(gone));
 });

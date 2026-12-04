@@ -9,6 +9,8 @@ import { setAtlasLanguage } from './atlasPort/atlasText';
 
 const EN = {
   'fog.needsNewerAtlas': 'This needs a newer Atlas.',
+  'fog.gmGrey': 'Grey hidden ground',
+  'fog.gmGreyHint': "In your view, ground the players cannot see (under fog, or out of every token's sight) loses its colour and some light and takes a cool cast, as in Atlas. Only your own view: the players' windows are not changed.",
   'lighting.title': 'Lighting: {mode}',
   'lighting.classic': 'Classic',
   'lighting.dusk': 'Painted: dusk',

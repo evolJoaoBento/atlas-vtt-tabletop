@@ -17,8 +17,13 @@
  * A fourth chunk carries the weather's clouds: while the scene's weather is clouds, the shadows that drift over the floor (a sheet of their own,
  * `weather.ts`) also fall on the tops of whatever stands above it (a raised shape, a wall, a prop, a mini), by the same pattern read at the pixel's
  * place on the map. Its own flag (`cloudsLit`) comes with the clouds and goes with them; it too is added independently of the others.
+ *
+ * The fifth chunk is the GM's look of hidden ground (`gmGrey.ts` owns its two textures): in the GM's picture, ground the players cannot see (under
+ * manual fog, or out of every token's sight) and whatever stands on it loses its colour and some light and takes a cool cast, by Atlas's own
+ * `gmHidden` (`fog/gmHiddenLook.ts`, used as it is). Its own flag (`greyLit`) comes with the first hidden ground and goes with the last.
  */
 import * as THREE from 'three';
+import { GM_HIDDEN_GLSL } from '../atlasPort/app/fog/gmHiddenLook';
 
 /** The picture and the frame that places it on the map, shared by reference with every shader the chunk is added to. */
 export interface ZoneUniforms {
@@ -54,6 +59,20 @@ export interface CloudUniforms {
   uCloudInfo: { value: THREE.Vector4 };
 }
 
+/** What the GM's grey chunk reads, shared by reference with every shader it is added to (`gmGrey.ts` owns it). */
+export interface GreyUniforms {
+  /** Manual fog laid over the map (one byte a texel: how deep in the fog), its corner (x, z) and one over its size in map pixels. */
+  uGreyFogTex: { value: THREE.Texture };
+  uGreyFogFrame: { value: THREE.Vector4 };
+  /** How strongly fog marks what it hides in this picture (the GM's fog opacity); 0: none, the chunk does nothing for it. */
+  uGreyFog: { value: number };
+  /** What no token sees (one byte a cell, 255 where seen) over the map's corner, and the map pixels it covers. */
+  uGreySeenTex: { value: THREE.Texture };
+  uGreySeenSize: { value: THREE.Vector2 };
+  /** How strongly unseen ground is marked in this picture; 0: none. */
+  uGreySeen: { value: number };
+}
+
 type Before = (shader: THREE.WebGLProgramParametersWithUniforms, renderer: THREE.WebGLRenderer) => void;
 type Key = () => string;
 
@@ -84,6 +103,9 @@ const liftLit = new Set<THREE.WebGLRenderer>();
 /** The boards' renderers that can show cloud shadows on the tops of things, the uniforms each reads, and those whose board has clouds now. */
 const cloudShown = new Map<THREE.WebGLRenderer, CloudUniforms>();
 const cloudLit = new Set<THREE.WebGLRenderer>();
+/** The boards' renderers that can show the GM's grey, the uniforms each reads, and those whose board has hidden ground to show now. */
+const greyShown = new Map<THREE.WebGLRenderer, GreyUniforms>();
+const greyLit = new Set<THREE.WebGLRenderer>();
 const refs = new WeakMap<THREE.Material, WeakRef<THREE.Material>>();
 const own = new WeakMap<THREE.Material, { before?: Before; key?: Key }>();
 let installed = false;
@@ -100,7 +122,21 @@ export const memoryHookOn = (): boolean => memoryLit.size > 0;
 export const liftHookOn = (): boolean => liftLit.size > 0;
 /** Whether the cloud shadow chunk is on the materials now. */
 export const cloudHookOn = (): boolean => cloudLit.size > 0;
-const anyOn = (): boolean => lit.size > 0 || memoryLit.size > 0 || liftLit.size > 0 || cloudLit.size > 0;
+/** Whether the GM's grey chunk is on the materials now. */
+export const greyHookOn = (): boolean => greyLit.size > 0;
+const anyOn = (): boolean => lit.size > 0 || memoryLit.size > 0 || liftLit.size > 0 || cloudLit.size > 0 || greyLit.size > 0;
+/**
+ * Whether any chunk has ever been on. three keeps each material's programs by key and, on going back to one it compiled before, does not
+ * give the material that program's uniforms again: the ones of the last compile stay (a program with the chunk, seen again after one without,
+ * would read uniforms nobody uploads any more). So from the first chunk on, every compile carries every chunk's uniforms (a program that
+ * has no use for them ignores them), and a program found again finds them.
+ */
+let everOn = false;
+const carry = (shader: THREE.WebGLProgramParametersWithUniforms, renderer: THREE.WebGLRenderer): void => {
+  for (const uniforms of [shown.get(renderer), memoryShown.get(renderer), liftShown.get(renderer), cloudShown.get(renderer), greyShown.get(renderer)]) {
+    if (uniforms) Object.assign(shader.uniforms, uniforms);
+  }
+};
 
 /** How many materials the hook has seen compile (the harness: none while no zone has ever been lit). */
 export function zoneHookSeen(): number {
@@ -247,17 +283,58 @@ ${THROUGH_MIX('gl_FragColor.rgb', 'memLit')}
     }
   }`;
 
+const GREY_HEAD = `uniform sampler2D uGreyFogTex;
+uniform vec4 uGreyFogFrame;
+uniform float uGreyFog;
+uniform sampler2D uGreySeenTex;
+uniform vec2 uGreySeenSize;
+uniform float uGreySeen;
+${GM_HIDDEN_GLSL}
+// \`gmHidden\` works in the colour as shown (sRGB); this pixel is in the output's own encoding, which is linear while the board draws into the effects' target.
+vec3 greyEncode(vec3 c) { return mix(c * 12.92, 1.055 * pow(max(c, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c)); }
+vec3 greyDecode(vec3 c) { return mix(c / 12.92, pow((max(c, vec3(0.0)) + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c)); }
+`;
+/**
+ * Atlas's two ways of marking hidden ground for the GM, one over the other as Atlas draws them: first what no token sees (its composite mixes the
+ * look in by how much of the ground is unseen), then manual fog (its filter mixes the look in by how much the fog covers). Both read the pixel's
+ * place on the map; clear ground is not touched. Whatever stands there takes it, by the pixel it is drawn as.
+ */
+const greySet = `
+  if (uGreyFog > 0.0 || uGreySeen > 0.0) {
+    float greyUnseen = 0.0;
+    float greyFogged = 0.0;
+    if (uGreySeen > 0.0) {
+      vec2 greySeenUv = vZoneAt / uGreySeenSize;
+      if (greySeenUv.x >= 0.0 && greySeenUv.y >= 0.0 && greySeenUv.x <= 1.0 && greySeenUv.y <= 1.0) greyUnseen = 1.0 - texture2D(uGreySeenTex, greySeenUv).r;
+    }
+    if (uGreyFog > 0.0) {
+      vec2 greyFogUv = (vZoneAt - uGreyFogFrame.xy) * uGreyFogFrame.zw;
+      if (greyFogUv.x >= 0.0 && greyFogUv.y >= 0.0 && greyFogUv.x <= 1.0 && greyFogUv.y <= 1.0) greyFogged = smoothstep(0.35, 0.65, texture2D(uGreyFogTex, greyFogUv).r);
+    }
+    if (greyUnseen > 0.004 || greyFogged > 0.004) {
+      bool greyLinear = linearToOutputTexel(vec4(0.5)).r < 0.6;
+      vec3 greyNow = gl_FragColor.rgb;
+      vec3 greyColor = greyLinear ? greyEncode(greyNow) : greyNow;
+      greyColor = mix(greyColor, gmHidden(greyColor, uGreySeen), greyUnseen);
+      greyColor = mix(greyColor, gmHidden(greyColor, uGreyFog), greyFogged);
+      vec3 greyLit = greyLinear ? greyDecode(greyColor) : greyColor;
+${THROUGH_MIX('gl_FragColor.rgb', 'greyLit')}
+    }
+  }`;
+
 function addChunk(material: THREE.Material, shader: THREE.WebGLProgramParametersWithUniforms, renderer: THREE.WebGLRenderer): void {
   const zone = lit.size > 0 && eligible(material) ? shown.get(renderer) : undefined;
   const memory = memoryLit.size > 0 && memoryEligible(material) ? memoryShown.get(renderer) : undefined;
   const lift = liftLit.size > 0 && eligible(material) ? liftShown.get(renderer) : undefined;
   // Chained hooks (a copy that kept the hooked read) add each once.
   const cloud = cloudLit.size > 0 && eligible(material) ? cloudShown.get(renderer) : undefined;
+  const grey = greyLit.size > 0 && memoryEligible(material) ? greyShown.get(renderer) : undefined;
+  const addGrey = !!grey && !shader.fragmentShader.includes('uGreyFog');
   const addCloud = !!cloud && !shader.fragmentShader.includes('uCloudNoise');
   const addZone = !!zone && !shader.fragmentShader.includes('uZoneFrame');
   const addMemory = !!memory && !shader.fragmentShader.includes('uMemTex');
   const addLift = !!lift && !shader.fragmentShader.includes('uLiftTex');
-  if (!addZone && !addMemory && !addLift && !addCloud) return;
+  if (!addZone && !addMemory && !addLift && !addCloud && !addGrey) return;
   if (!shader.vertexShader.includes('#include <project_vertex>') || !shader.fragmentShader.includes('#include <dithering_fragment>')) return;
   let fragment = shader.fragmentShader;
   let head = '';
@@ -277,6 +354,12 @@ function addChunk(material: THREE.Material, shader: THREE.WebGLProgramParameters
     Object.assign(shader.uniforms, memory);
     head += MEMORY_HEAD;
     set += memorySet;
+  }
+  // The GM's grey after the memory (which the GM's picture does not show): the pixel as lit, then marked as hidden ground.
+  if (addGrey) {
+    Object.assign(shader.uniforms, grey);
+    head += GREY_HEAD;
+    set += greySet;
   }
   // The clouds' shadows come last: over the light, and over the memory's grey (a shadow darkens whatever is shown).
   if (addCloud) {
@@ -306,10 +389,11 @@ function install(): void {
     configurable: true,
     get(this: THREE.Material): Before {
       const mine = own.get(this)?.before ?? baseBefore;
-      if (!anyOn()) return mine;
+      if (!anyOn() && !everOn) return mine;
       const material = this;
       const wrapped: Before = function (shader, renderer) {
         mine.call(material, shader, renderer);
+        if (everOn) carry(shader, renderer);
         if (anyOn()) addChunk(material, shader, renderer);
       };
       // What a hook set on the material (a flag the code reads back) and what three keys the program by when the material gave no key of its own.
@@ -332,7 +416,7 @@ function install(): void {
         let ref = refs.get(material);
         if (!ref) { ref = new WeakRef(material); refs.set(material, ref); known.add(ref); }
         const key = mine.call(material);
-        return `${key}${zoneHookOn() && eligible(material) ? `|zone${material.userData.zoneWall ? '-wall' : ''}` : ''}${liftHookOn() && eligible(material) ? '|lift' : ''}${memoryHookOn() && memoryEligible(material) ? '|mem' : ''}${cloudHookOn() && eligible(material) ? '|cloud' : ''}`;
+        return `${key}${zoneHookOn() && eligible(material) ? `|zone${material.userData.zoneWall ? '-wall' : ''}` : ''}${liftHookOn() && eligible(material) ? '|lift' : ''}${memoryHookOn() && memoryEligible(material) ? '|mem' : ''}${cloudHookOn() && eligible(material) ? '|cloud' : ''}${greyHookOn() && memoryEligible(material) ? '|grey' : ''}`;
       };
     },
     set(this: THREE.Material, fn: Key) {
@@ -366,6 +450,7 @@ export function detachMemoryRenderer(renderer: THREE.WebGLRenderer): void {
 export function setMemoryLit(renderer: THREE.WebGLRenderer, on: boolean): void {
   if (on === memoryLit.has(renderer)) return;
   if (on) {
+    everOn = true;
     memoryLit.add(renderer);
     if (memoryLit.size === 1) recompile();
   } else {
@@ -389,11 +474,36 @@ export function detachLiftRenderer(renderer: THREE.WebGLRenderer): void {
 export function setLiftLit(renderer: THREE.WebGLRenderer, on: boolean): void {
   if (on === liftLit.has(renderer)) return;
   if (on) {
+    everOn = true;
     liftLit.add(renderer);
     if (liftLit.size === 1) recompile();
   } else {
     liftLit.delete(renderer);
     if (liftLit.size === 0) recompile();
+  }
+}
+
+/** A board's renderer can show the GM's grey on hidden ground, read from `uniforms`. */
+export function attachGreyRenderer(renderer: THREE.WebGLRenderer, uniforms: GreyUniforms): void {
+  install();
+  greyShown.set(renderer, uniforms);
+}
+
+export function detachGreyRenderer(renderer: THREE.WebGLRenderer): void {
+  greyShown.delete(renderer);
+  if (greyLit.delete(renderer) && greyLit.size === 0) recompile();
+}
+
+/** The board of this renderer has hidden ground to show the GM (or has none now): the chunk goes onto every material that takes it (or off), once. */
+export function setGreyLit(renderer: THREE.WebGLRenderer, on: boolean): void {
+  if (on === greyLit.has(renderer)) return;
+  if (on) {
+    everOn = true;
+    greyLit.add(renderer);
+    if (greyLit.size === 1) recompile();
+  } else {
+    greyLit.delete(renderer);
+    if (greyLit.size === 0) recompile();
   }
 }
 
@@ -412,6 +522,7 @@ export function detachCloudRenderer(renderer: THREE.WebGLRenderer): void {
 export function setCloudLit(renderer: THREE.WebGLRenderer, on: boolean): void {
   if (on === cloudLit.has(renderer)) return;
   if (on) {
+    everOn = true;
     cloudLit.add(renderer);
     if (cloudLit.size === 1) recompile();
   } else {
@@ -436,6 +547,7 @@ export function detachZoneRenderer(renderer: THREE.WebGLRenderer): void {
 export function setZoneLit(renderer: THREE.WebGLRenderer, on: boolean): void {
   if (on === lit.has(renderer)) return;
   if (on) {
+    everOn = true;
     lit.add(renderer);
     if (lit.size === 1) recompile();
   } else {
