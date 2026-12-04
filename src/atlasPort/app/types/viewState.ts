@@ -19,7 +19,7 @@ import type { TurnMove } from '../../shims/atlasTypes';
 import type { SavedPlayerFrame } from '../../shims/atlasTypes';
 import type { SceneSound } from '../../shims/atlasTypes';
 import type { FogLook } from '../../shims/atlasTypes';
-import type { SceneWeather } from '../../shims/atlasTypes';
+import type { SceneWeather } from '../lighting/sceneWeather';
 
 /** Data read from a map view, independent of the store and persistence services. */
 export interface ViewState extends ViewUIState {

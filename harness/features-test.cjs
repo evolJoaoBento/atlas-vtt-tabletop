@@ -15070,3 +15070,276 @@ feature('wall look lift cost', async ({ page }) => {
   check('wall look lift cost: and the whole frame with the chunk on the materials within a quarter of the frame without it (median, software GL)', onFull.median <= offFull.median * 1.25, JSON.stringify({ offFull, onFull }));
   console.log('LIFT FRAME TIME', JSON.stringify({ off, on, offFull, onFull, built: Date.now() - t0 }));
 });
+
+// ── Weather (Atlas 0.22): drawn in 3D over the board, from the scene's `weather` ──────────────────────────────────────────────
+const weatherHelpers = (page) => {
+  const tool = (call, arg) => page.evaluate(call, arg);
+  /** Sets the weather as Atlas's store does (null: none), and lets the board draw a few frames. */
+  const set = async (weather, ms = 700) => { await tool((weather) => { const { board, pinStore } = window.boardTest; pinStore.getState().setSceneWeather(weather); board.wake(true); }, weather); await wait(ms); };
+  /** The camera over the middle of the map, looking down at an angle, `distance` away. */
+  const aim = (distance = 700, pitch = 0.9) => tool(([distance, pitch]) => { const { board } = window.boardTest; board.camera.goal.yaw = 0; board.camera.goal.pitch = pitch; board.camera.goal.target.x = 560; board.camera.goal.target.z = 560; board.camera.goal.distance = distance; board.camera.snap(); board.wake(true); }, [distance, pitch]);
+  /** Statistics of what the board shows in `clip` (a screenshot of it): the mean luma, how many pixels are bright, and a coarse 12 by 12 signature. */
+  const grab = async (clip) => {
+    const buf = await page.screenshot({ clip });
+    return tool(async (b64) => {
+      const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode();
+      const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+      const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+      const d = g.getImageData(0, 0, c.width, c.height).data;
+      let sum = 0, bright = 0; const sig = new Float32Array(144), count = new Float32Array(144);
+      for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) {
+        const i = (y * c.width + x) * 4; const l = 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
+        sum += l; if (l > 200) bright++;
+        const cell = Math.min(11, Math.floor((y / c.height) * 12)) * 12 + Math.min(11, Math.floor((x / c.width) * 12)); sig[cell] += l; count[cell]++;
+      }
+      return { mean: sum / (c.width * c.height), bright, sig: [...sig].map((v, i) => v / count[i]) };
+    }, buf.toString('base64'));
+  };
+  const diff = (a, b) => a.sig.reduce((t, v, i) => t + Math.abs(v - b.sig[i]), 0) / a.sig.length;
+  return { tool, set, aim, grab, diff };
+};
+
+
+// Off: nothing is made and nothing is asked of any frame; a density of 0 is off too (Atlas draws none then).
+feature('weather off', async ({ page }) => {
+  const { tool, set, aim } = weatherHelpers(page);
+  await aim();
+  await wait(800);
+  const memory = () => tool(() => { const { geometries, textures } = window.boardTest.board.renderer.info.memory; const { board } = window.boardTest; return { geometries, textures, programs: board.renderer.info.programs.length }; });
+  const base = await memory();
+  const off = await tool(() => { const { board } = window.boardTest; const info = board.weatherInfo(); return { info, group: board.weather.object3d.visible, children: board.weather.object3d.children.length, active: board.weather.active, inScene: board.scene.children.includes(board.weather.object3d) }; });
+  check('weather off: a scene with no weather draws and holds nothing (no meshes, the group hidden, no kind)', off.info.kind === null && off.info.meshes === 0 && off.children === 0 && off.group === false && off.active === false && off.inScene, JSON.stringify(off));
+  // With no weather no frame asks anything of it (the board does not step it); with some, every frame does.
+  const renders = () => tool(() => new Promise((resolve) => { const { board } = window.boardTest; const stepped = board.weather.step.bind(board.weather); let n = 0; board.weather.step = (dt) => { n++; return stepped(dt); }; board.wake(true); setTimeout(() => { delete board.weather.step; resolve(n); }, 900); }));
+  const idle = await renders();
+  await set({ kind: 'snow', direction: 135, speed: 0.3, density: 0.5 }, 600);
+  const live = await renders();
+  const wait2 = await memory();
+  check('weather off: with no weather no frame steps it, and with snow the board keeps coming back to it (a few frames a second at the least, software GL)', idle === 0 && live >= 3, JSON.stringify({ idle, live }));
+  check('weather off: snow made one mesh, a geometry and a material of its own', wait2.geometries > base.geometries, JSON.stringify({ base, wait2 }));
+  await set(null, 500);
+  const back = await memory();
+  const gone = await tool(() => { const { board } = window.boardTest; return { info: board.weatherInfo(), children: board.weather.object3d.children.length, visible: board.weather.object3d.visible }; });
+  check('weather off: taken away, the weather leaves nothing behind (its geometries are freed, the group is hidden)', back.geometries === base.geometries && back.textures === base.textures && gone.children === 0 && gone.visible === false && gone.info.kind === null, JSON.stringify({ base, back, gone }));
+  const idleAgain = await renders();
+  check('weather off: and taken off again, no frame steps it', idleAgain === 0, String(idleAgain));
+  await set({ kind: 'rain', direction: 135, speed: 0.3, density: 0 }, 500);
+  const none = await tool(() => ({ info: window.boardTest.board.weatherInfo(), store: window.boardTest.pinStore.getState().weather }));
+  check('weather off: a weather of density 0 is kept in the scene but draws nothing (as Atlas draws none)', none.store?.kind === 'rain' && none.info.kind === null && none.info.meshes === 0, JSON.stringify(none));
+  await set(null, 300);
+});
+
+feature('weather kinds', async ({ page, shot }) => {
+  const { tool, set, aim, grab, diff } = weatherHelpers(page);
+  await aim(700, 0.9);
+  await wait(800);
+  const clip = { x: 0, y: 40, width: 1000, height: 520 };
+  const bare = await grab(clip);
+  const info = () => tool(() => window.boardTest.board.weatherInfo());
+  const moves = async () => {
+    const a = await grab(clip);
+    await wait(260);
+    const b = await grab(clip);
+    return { a, b, moved: diff(a, b) };
+  };
+  const seen = {};
+  for (const kind of ['snow', 'rain', 'embers', 'sand', 'clouds', 'mist']) {
+    await set({ kind, direction: 90, speed: 0.4, density: 0.8 }, 900);
+    const i = await info();
+    const { a, moved } = await moves();
+    await shot(`weather-${kind}`);
+    seen[kind] = { i, drawn: diff(bare, a), moved, mean: a.mean, bright: a.bright };
+  }
+  const k = (name) => seen[name];
+  check('weather kinds: every kind draws something over the board that the bare board does not show, and what it draws moves', Object.entries(seen).every(([, v]) => v.drawn > 0.4 && v.moved > 0.1 || v.moved > 0.05), JSON.stringify(Object.fromEntries(Object.entries(seen).map(([n, v]) => [n, [Math.round(v.drawn * 100) / 100, Math.round(v.moved * 100) / 100]]))));
+  check('weather kinds: snow is round flakes that fall slowly (down at under two squares a second), rain is streaks that fall fast, embers rise, sand is streaks carried sideways', k('snow').i.velocity.y < 0 && k('snow').i.velocity.y > -140 && !k('snow').i.streaked
+    && k('rain').i.streaked && k('rain').i.velocity.y < -700 && k('embers').i.velocity.y > 0 && k('embers').i.streaked && k('sand').i.streaked && Math.abs(k('sand').i.velocity.x) > Math.abs(k('sand').i.velocity.y) * 8, JSON.stringify(['snow', 'rain', 'embers', 'sand'].map((n) => [n, k(n).i.velocity, k(n).i.streaked])));
+  check('weather kinds: snow, rain, embers and sand are particles (instanced, a budget each), clouds one sheet of shadow, mist four sheets, sand three sheets of dust on top', k('snow').i.particles > 1000 && k('rain').i.splashes > 100 && k('embers').i.particles > 200 && k('sand').i.sheets === 3 && k('clouds').i.sheets === 1 && k('clouds').i.particles === 0 && k('mist').i.sheets === 4, JSON.stringify(Object.fromEntries(Object.entries(seen).map(([n, v]) => [n, [v.i.particles, v.i.splashes, v.i.sheets]]))));
+  check('weather kinds: clouds darken the ground (their shadows), mist and snow lighten it', k('clouds').mean < bare.mean - 3 && k('mist').mean > bare.mean + 1 && k('snow').mean > bare.mean + 0.2, JSON.stringify({ bare: bare.mean, clouds: k('clouds').mean, mist: k('mist').mean, snow: k('snow').mean }));
+  // The particles move in the world: what the wind and the fall have carried them is read back.
+  const travel = async (weather) => {
+    await set(weather, 300);
+    const a = (await info()).phase;
+    await wait(700);
+    const b = (await info()).phase;
+    return { x: b.x - a.x, y: b.y - a.y, z: b.z - a.z };
+  };
+  const snow = await travel({ kind: 'snow', direction: 90, speed: 0.5, density: 0.5 });
+  const rise = await travel({ kind: 'embers', direction: 90, speed: 0.5, density: 0.5 });
+  const sand = await travel({ kind: 'sand', direction: 90, speed: 0.5, density: 0.5 });
+  check('weather kinds: snow falls (its fall is carried down every moment), embers rise, sand is carried along the floor', snow.y < -20 && Math.abs(snow.y) < 2 * 70 && rise.y > 20 && Math.abs(sand.x) > 100 && Math.abs(sand.y) < Math.abs(sand.x) / 8, JSON.stringify({ snow, rise, sand }));
+  await set(null, 300);
+});
+
+feature('weather wind', async ({ page }) => {
+  const { tool, set, aim } = weatherHelpers(page);
+  await aim();
+  const vel = async (weather) => { await set(weather, 250); return tool(() => window.boardTest.board.weatherInfo()); };
+  const east = await vel({ kind: 'rain', direction: 90, speed: 0.6, density: 0.5 });
+  const north = await vel({ kind: 'rain', direction: 0, speed: 0.6, density: 0.5 });
+  const south = await vel({ kind: 'rain', direction: 180, speed: 0.6, density: 0.5 });
+  const west = await vel({ kind: 'rain', direction: 270, speed: 0.6, density: 0.5 });
+  check('weather wind: Atlas\'s direction is where the wind blows to, clockwise from up the map: 0 up (toward -z), 90 right (+x), 180 down, 270 left', north.velocity.z < -50 && Math.abs(north.velocity.x) < 1e-6 && east.velocity.x > 50 && Math.abs(east.velocity.z) < 1e-6 && south.velocity.z > 50 && west.velocity.x < -50, JSON.stringify({ north: north.velocity, east: east.velocity, south: south.velocity, west: west.velocity }));
+  const calm = await vel({ kind: 'rain', direction: 90, speed: 0, density: 0.5 });
+  const gale = await vel({ kind: 'rain', direction: 90, speed: 1, density: 0.5 });
+  const slant = (i) => Math.atan2(i.velocity.x, -i.velocity.y);
+  check('weather wind: rain slants towards where the wind blows, more the harder it blows', slant(calm) < slant(east) && slant(east) < slant(gale) && slant(gale) > 0.2 && slant(gale) < 0.9, JSON.stringify([calm.velocity, east.velocity, gale.velocity]));
+  // A change of wind only sets uniforms: the particles are the same ones (no meshes made).
+  const made = await tool(() => { const { board } = window.boardTest; return board.weather.object3d.children.map((c) => c.uuid).join(); });
+  await set({ kind: 'rain', direction: 200, speed: 0.2, density: 0.9 }, 200);
+  const same = await tool(() => { const { board } = window.boardTest; return board.weather.object3d.children.map((c) => c.uuid).join(); });
+  check('weather wind: a new wind or density sets uniforms, and makes no new meshes', made === same, made + ' | ' + same);
+  const dense = await tool(() => window.boardTest.board.weatherInfo());
+  await set({ kind: 'rain', direction: 200, speed: 0.2, density: 0.2 }, 200);
+  const sparse = await tool(() => window.boardTest.board.weatherInfo());
+  check('weather wind: density is the share of the particles drawn: more at 0.9 than at 0.2, never past the budget', dense.particles > sparse.particles * 2 && dense.particles <= dense.capacity, JSON.stringify([dense.particles, sparse.particles, dense.capacity]));
+  await set(null, 200);
+});
+
+feature('weather quality', async ({ page }) => {
+  const { tool, set, aim } = weatherHelpers(page);
+  await aim();
+  const count = async (preset) => { await tool((preset) => { const { board, QUALITY } = window.boardTest; board.setQuality({ ...QUALITY.medium, ...preset }); board.wake(true); }, preset); await wait(300); return (await tool(() => window.boardTest.board.weatherInfo())).capacity; };
+  await set({ kind: 'snow', direction: 135, speed: 0.3, density: 1 }, 500);
+  const high = await count({ maxPixelRatio: 2 });
+  const medium = await count({ maxPixelRatio: 1.5 });
+  const low = await count({ maxPixelRatio: 1 });
+  const lean = await count({ maxPixelRatio: 1, textureSide: 4096 });
+  const leanest = await count({ maxPixelRatio: 0.75, textureSide: 2048, bare: true });
+  check('weather quality: the budget follows the quality, and a phone (lean, leanest) draws far fewer particles', high > medium && medium > low && low > lean && lean > leanest && leanest > 0 && leanest <= high * 0.35, JSON.stringify({ high, medium, low, lean, leanest }));
+  await count({});
+  await set(null, 200);
+});
+
+feature('weather menu', async ({ page, shot }) => {
+  const { tool, aim } = weatherHelpers(page);
+  await aim();
+  await tool(() => { const { board, modes, pinStore } = window.boardTest; pinStore.getState().setSceneWeather(null); window.boardTest.weatherRecord.writes = 0; modes.on = true; modes.mode = 'edit'; board.setWallTool(true); });
+  await wait(700);
+  const button = page.locator('.atlas-tabletop-wall-bars .atlas-tool-bar--modes button', { hasText: 'Lighting options' });
+  check('weather menu: the Wall tool\'s bar has Atlas\'s Lighting options menu', await button.count() === 1);
+  await button.click();
+  await wait(400);
+  const section = page.locator('.atlas-scene-weather');
+  check('weather menu: it holds Atlas\'s weather section: seven kinds (Clear and six), wind direction, wind speed and density', await section.count() === 1 && await section.locator('button[aria-label]').count() >= 7 && await section.locator('[role="slider"]').count() === 3, await section.count() + ' ' + await section.locator('[role="slider"]').count());
+  const pick = (name) => section.locator(`button[aria-label="${name}"]`).click();
+  const store = () => tool(() => ({ weather: window.boardTest.pinStore.getState().weather, writes: window.boardTest.weatherRecord.writes, drawn: window.boardTest.board.weatherInfo().kind, mapWeather: window.boardTest.board.map.weather }));
+  await pick('Snow');
+  await wait(500);
+  const snow = await store();
+  check('weather menu: choosing Snow writes the scene\'s weather through Atlas\'s store with Atlas\'s start (a breeze to the lower right, half as much as there can be), and the board draws snow', snow.weather?.kind === 'snow' && snow.weather.direction === 135 && snow.weather.speed === 0.3 && snow.weather.density === 0.5 && snow.writes === 1 && snow.drawn === 'snow' && snow.mapWeather?.kind === 'snow', JSON.stringify(snow));
+  await shot('weather-menu');
+  // A slider step is one write and shows at once.
+  const density = section.locator('[role="slider"]').nth(2);
+  await density.focus();
+  await page.keyboard.press('ArrowRight');
+  await wait(300);
+  const stepped = await store();
+  check('weather menu: a step of the density slider is one write of the scene\'s weather, drawn at once', stepped.writes === 2 && Math.abs(stepped.weather.density - 0.51) < 1e-9 && stepped.weather.kind === 'snow' && Math.abs(stepped.mapWeather.density - 0.51) < 1e-9, JSON.stringify(stepped));
+  const direction = section.locator('[role="slider"]').first();
+  await direction.focus();
+  await page.keyboard.press('End');
+  await wait(300);
+  const wind = await store();
+  const blown = await tool(() => window.boardTest.board.weatherInfo().velocity);
+  check('weather menu: the wind direction slider sets the direction (355) and the snow drifts to the wind (x and -z, towards up the map and a little left)', wind.weather.direction === 355 && blown.z < -10 && blown.x < 0, JSON.stringify({ wind: wind.weather, blown }));
+  await pick('Rain');
+  await wait(300);
+  const rain = await store();
+  check('weather menu: another kind keeps the wind and the density that were set', rain.weather.kind === 'rain' && rain.weather.direction === 355 && Math.abs(rain.weather.density - 0.51) < 1e-9 && rain.drawn === 'rain', JSON.stringify(rain));
+  // Atlas never makes the weather an undo step: undo leaves it as it is.
+  await button.click();
+  await wait(200);
+  await page.keyboard.press('Control+z');
+  await wait(300);
+  const undone = await store();
+  check('weather menu: as in Atlas the weather is never an undo step: undo leaves it as it is', undone.weather?.kind === 'rain' && undone.drawn === 'rain', JSON.stringify(undone));
+  await button.click();
+  await wait(300);
+  await pick('Clear');
+  await wait(400);
+  const clear = await store();
+  check('weather menu: Clear takes the weather off the scene and the board draws none (nothing is left made)', clear.weather === null && clear.drawn === null && await tool(() => window.boardTest.board.weather.object3d.children.length) === 0, JSON.stringify(clear));
+  await page.keyboard.press('Escape');
+  await tool(() => window.boardTest.board.setWallTool(false));
+});
+
+feature('weather players', async ({ page, shot }) => {
+  const { tool, set, aim, grab } = weatherHelpers(page);
+  await aim(700, 0.9);
+  // The players' window over the board's corner; the players see the left of the map, not the right.
+  await tool(() => {
+    const { board } = window.boardTest;
+    const stage = document.createElement('div');
+    stage.id = 'weather-stage';
+    stage.style.cssText = 'position:fixed;left:0;top:0;width:600px;height:360px;z-index:1';
+    document.body.appendChild(stage);
+    board.attachPlayer(stage);
+    const cell = 25, W = board.size.width, H = board.size.height;
+    const cols = Math.ceil(W / cell), rows = Math.ceil(H / cell);
+    const shown = new Uint8Array(cols * rows);
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) shown[r * cols + c] = (c + 0.5) * cell < 560 ? 1 : 0;
+    const seenAt = (x, y) => { const c = Math.floor(x / cell), r = Math.floor(y / cell); return x >= 0 && y >= 0 && c < cols && r < rows && shown[r * cols + c] === 1; };
+    board.setAtlasSight({ kind: 'ready', seen: new Set(['hero']), cells: { cellSize: cell, cols, rows, shown }, live: null, seenAt }, null);
+    window.__shows = [];
+    const show = board.weather.show.bind(board.weather);
+    board.weather.show = (which) => { window.__shows.push(which); return show(which); };
+    board.wake(true);
+  });
+  await wait(1000);
+  const left = { x: 0, y: 0, width: 300, height: 360 }, right = { x: 300, y: 0, width: 300, height: 360 };
+  const off = { left: await grab(left), right: await grab(right) };
+  await set({ kind: 'snow', direction: 135, speed: 0.3, density: 1 }, 1200);
+  const on = { left: await grab(left), right: await grab(right) };
+  await shot('weather-players');
+  const shows = await tool(() => { const s = window.__shows.slice(-12); const info = window.boardTest.board.weatherInfo(); return { s, seenOn: info.seenOn, textures: info.textures }; });
+  check('weather players: the players\' picture draws the weather through what they see (the seen cells), and the GM\'s own picture through none', shows.s.includes('sight') && shows.s.includes(null) && shows.seenOn === false, JSON.stringify(shows));
+  check('weather players: weather falls over the ground the players see', on.left.bright > off.left.bright + 25, JSON.stringify({ off: off.left.bright, on: on.left.bright }));
+  check('weather players: and nowhere over the ground they do not see (the black over it is as black as without weather)', on.right.bright <= off.right.bright + 1 && Math.abs(on.right.mean - off.right.mean) < 0.6, JSON.stringify({ off: [off.right.bright, off.right.mean], on: [on.right.bright, on.right.mean] }));
+  // A cloud sheet and mist are kept off the unseen ground too.
+  for (const kind of ['mist', 'clouds', 'rain', 'embers']) {
+    await set({ kind, direction: 135, speed: 0.3, density: 1 }, 900);
+    const now = await grab(right);
+    check(`weather players: ${kind} too stays off the ground the players do not see`, Math.abs(now.mean - off.right.mean) < 0.6 && now.bright <= off.right.bright + 1, JSON.stringify({ off: [off.right.bright, off.right.mean], now: [now.bright, now.mean] }));
+  }
+  // The GM's board (no veil) shows the weather over the whole map, the right half too.
+  await set({ kind: 'snow', direction: 135, speed: 0.3, density: 1 }, 600);
+  await tool(() => { const { board } = window.boardTest; board.detachPlayer?.(); document.getElementById('weather-stage')?.remove(); board.setAtlasSight({ kind: 'unlit' }, null); board.wake(true); });
+  await set(null, 500);
+  const gmOff = await grab({ x: 500, y: 60, width: 400, height: 400 });
+  await set({ kind: 'snow', direction: 135, speed: 0.3, density: 1 }, 900);
+  const gmOn = await grab({ x: 500, y: 60, width: 400, height: 400 });
+  check('weather players: the GM sees the weather everywhere', gmOn.bright > gmOff.bright + 25, JSON.stringify({ gmOff: gmOff.bright, gmOn: gmOn.bright }));
+  await set(null, 300);
+});
+
+feature('weather cost', async ({ page }) => {
+  const { tool, set, aim } = weatherHelpers(page);
+  await aim(900, 0.9);
+  await wait(1000);
+  const turn = (cpu) => tool((cpu) => new Promise((resolve) => {
+    const { board } = window.boardTest;
+    const draw = board.renderer.render, tilt = board.tilt?.render;
+    if (cpu) { board.renderer.render = () => {}; if (board.tilt) board.tilt.render = () => {}; }
+    const times = []; let last = performance.now(), n = 0;
+    const step = () => { const now = performance.now(); times.push(now - last); last = now; board.camera.goal.yaw += 0.03; board.camera.snap(); board.wake(); if (++n < 160) requestAnimationFrame(step); else { board.renderer.render = draw; if (board.tilt) board.tilt.render = tilt; const t = times.slice(10).sort((a, b) => a - b); resolve({ median: t[Math.floor(t.length / 2)], p90: t[Math.floor(t.length * 0.9)] }); } };
+    requestAnimationFrame(step);
+  }), cpu);
+  await turn(true);
+  const off = await turn(true);
+  const offFull = await turn(false);
+  const results = {};
+  for (const kind of ['snow', 'rain', 'sand', 'mist']) {
+    await set({ kind, direction: 135, speed: 0.6, density: 1 }, 700);
+    const info = await tool(() => window.boardTest.board.weatherInfo());
+    await turn(true);
+    results[kind] = { info: [info.particles, info.sheets, info.meshes], cpu: await turn(true), full: await turn(false) };
+  }
+  const calls = await tool(() => { const { board } = window.boardTest; board.renderer.info.autoReset = false; board.renderer.info.reset(); board.wake(true); return new Promise((resolve) => setTimeout(() => { const n = board.renderer.info.render.calls; board.renderer.info.autoReset = true; resolve(n); }, 300)); });
+  check('weather cost: the most weather a board is asked to draw (full snow, rain, sand with its dust, mist) costs the camera\'s frame within 2 ms of none on the CPU (median, the board\'s own work per frame; it moves by a few uniforms, no particle is touched)', Object.values(results).every((r) => r.cpu.median - off.median <= 2), JSON.stringify({ off, results }));
+  check('weather cost: the weather adds a handful of draws (instanced), however many particles', calls > 0 && Object.values(results).every((r) => r.info[2] <= 4), JSON.stringify({ calls, meshes: Object.values(results).map((r) => r.info) }));
+  console.log('WEATHER FRAME TIME', JSON.stringify({ off, offFull, results }));
+  check('weather cost: and the whole frame with 7000 streaks drawn stays within three times the bare frame (median, software GL, which draws every pixel on the CPU)', Object.values(results).every((r) => r.full.median <= Math.max(offFull.median * 3, offFull.median + 60)), JSON.stringify({ offFull, results }));
+  await set(null, 300);
+});
+

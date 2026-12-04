@@ -5,6 +5,7 @@
  * would draw it. Pure, so it is tested without Obsidian.
  */
 import { lightZoneList } from '../atlasPort/app/lighting/lightZones';
+import { readSceneWeather, type SceneWeather } from '../atlasPort/app/lighting/sceneWeather';
 import type { LightZone } from '../atlasPort/app/types/lightingTypes';
 import { readLevelAlignment, readMapStretch, type MapStretch } from './mapStretch';
 import { readFog, type FogOperation } from './fog';
@@ -231,6 +232,8 @@ export interface BoardMap {
   /** Atlas's light zones on the level shown (`lightZoneList`): each with its own ambient light, later over earlier. Unset where the map has none (Connect's). */
   zones?: LightZone[];
   lighting: SceneLighting;
+  /** The weather over the scene (Atlas 0.22): none, or a kind with the wind's direction and speed and a density. Unset: none. */
+  weather?: SceneWeather | null;
   /** Atlas's grid object as stored, for the measuring fields read when the map has no collection rules. */
   rawGrid: unknown;
   /**
@@ -530,6 +533,7 @@ export function readMapState(path: string, given: unknown, viewedLevel?: string 
     lights: readMapLights(objects, level, levels),
     zones: readMapZones(objects, level, levels),
     lighting: readSceneLighting(state.lighting),
+    weather: readSceneWeather(state.weather),
     rawGrid: state.grid ?? null,
     ...readMapMeasures(objects.measures, level, levels),
     liquids: readLiquids(here(objects.liquids)),

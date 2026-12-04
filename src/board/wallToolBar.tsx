@@ -21,7 +21,8 @@ import { useHotkeyLabels } from '../atlasPort/app/keyboard/useMapHotkeys';
 import { MOTION_FAST_MS, easeOut } from '../atlasPort/app/utils/motion';
 import { TooltipProvider } from '../atlasPort/app/packages/components/primitives/tooltip';
 import { DRAW_MODES, LIGHTING_MODES, MEMORY_ACTIONS, MEMORY_SHAPES, ROOM_ACTIONS, ROOM_SHAPES, lightChoices } from '../atlasPort/app/packages/components/toolbar/lightingToolChoices';
-import { MoreHorizontal, Eye } from 'lucide-react';
+import { MoreHorizontal, Eye, CloudSun } from 'lucide-react';
+import { SceneWeatherSection } from '../atlasPort/app/packages/components/toolbar/SceneWeatherSection';
 import { DropdownMenu } from '../atlasPort/app/packages/components/primitives/DropdownMenu';
 import { DropdownMenuItem } from '../atlasPort/app/packages/components/primitives/DropdownMenuItem';
 import { DropdownSliderRow } from '../atlasPort/app/packages/components/primitives/DropdownSliderRow';
@@ -105,6 +106,23 @@ function MemoryTools({ locked }: { locked: string | null }): React.ReactElement 
   );
 }
 
+/**
+ * The lighting options menu: the scene's weather, as Atlas's own lighting menu has it (`SceneWeatherSection`, copied). Each step of a
+ * slider is written to the scene at once through Atlas's store (`setSceneWeather`) and shows on the board; as in Atlas it is saved with
+ * the map and is never an undo step. Nothing of it is made while the menu is shut.
+ */
+function LightingMenu(): React.ReactElement {
+  const [open, setOpen] = React.useState(false);
+  const has = useAtlasStore((state) => typeof state.setSceneWeather === 'function');
+  const label = t('toolbar.lightingOptions');
+  return (
+    <DropdownMenu isOpen={open} onToggle={() => setOpen((before) => !before)} label={label} position="top" align="right"
+      triggerButton={<ToolButton icon={CloudSun} label={label} isActive={false} menuExpanded={open} onClick={() => undefined} disabled={!has} />}>
+      {open && has && <SceneWeatherSection />}
+    </DropdownMenu>
+  );
+}
+
 /** A room's corners snap to the grid's squares only when asked, which Shift does: in Rooms the button is that switch. */
 function SnapSwitch({ mode, locked }: { mode: string; locked: string | null }): React.ReactElement {
   const squares = useAtlasStore((state) => state.grid?.type === 'square' && state.grid.size > 0);
@@ -135,6 +153,7 @@ function WallBars(): React.ReactElement {
         {/* After the modes, where no change of mode moves it. */}
         <GroupBreak />
         <SnapSwitch mode={mode} locked={locked} />
+        <LightingMenu />
       </div>
       <AnimatePresence mode="wait" initial={false}>
         {mode !== 'light-zone' && mode !== 'level-surface' && (

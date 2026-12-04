@@ -110,7 +110,6 @@ export type SavedPlayerFrame<_A = any, _B = any, _C = any> = any;
 export type ScaleDown<_A = any, _B = any, _C = any> = any;
 export type SceneLevel<_A = any, _B = any, _C = any> = any;
 export type SceneSound<_A = any, _B = any, _C = any> = any;
-export type SceneWeather<_A = any, _B = any, _C = any> = any;
 export type Seeing<_A = any, _B = any, _C = any> = any;
 export type SeenSpot<_A = any, _B = any, _C = any> = any;
 export type SenseDefinition<_A = any, _B = any, _C = any> = any;

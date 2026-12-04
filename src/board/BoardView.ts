@@ -46,6 +46,7 @@ import { watchAtlasHistory } from './undoRecorders';
 import { ASSETS_METADATA_PATH, collectionOf, emptyRules, readCollectionRules, type CollectionRules } from './conditions';
 import { beginHistoryTransaction, endHistoryTransaction } from '../atlasPort/app/stores/history';
 import { LEVEL_KEY, capToReach, levelName, levelRise, onFirstLevel, onLevelRecord, propsOnLevel, resolveLevel } from './levels';
+import { readSceneWeather } from '../atlasPort/app/lighting/sceneWeather';
 import { mapStateChanged, readMap, readMapAnnotations, readMapLights, readMapMeasures, readMapState, readMapWalls, readMapZones, type BoardMap, type BoardToken } from './mapModel';
 import { feetPerSquare, readMeasurement } from './measure';
 import { reconcileSpells } from './spellReconciler';
@@ -2569,6 +2570,7 @@ export class BoardView extends ItemView {
       let builtZones = (view.atlasStore.getState().objects as { lightZones?: unknown } | undefined)?.lightZones;
       let builtSurfaces = (view.atlasStore.getState().objects as { levelSurfaces?: unknown } | undefined)?.levelSurfaces;
       let builtLights = (view.atlasStore.getState().objects as { lights?: unknown } | undefined)?.lights;
+      let builtWeather = (view.atlasStore.getState() as unknown as { weather?: unknown }).weather;
       let derived = view.atlasStore.getState().objects;
       let extrasOf3d = view.atlasStore.getState().objects;
       let gmView = readGmView(view.atlasStore.getState());
@@ -2604,6 +2606,16 @@ export class BoardView extends ItemView {
           if (map && map.path === this.path && state.mapLoaded !== false && state.isMapLoading !== true) {
             map.lights = readMapLights(objects as { lights?: unknown; tokens?: unknown }, map.level, map.levels);
             this.board?.lightsChanged();
+          }
+        }
+        // The scene's weather set in the lighting menu (the board's Wall tool, Atlas's own, a reload): drawn at once, ahead of the map's next read, so a slider shows as it moves.
+        const weatherNow = (state as unknown as { weather?: unknown }).weather;
+        if (weatherNow !== builtWeather) {
+          builtWeather = weatherNow;
+          const map = this.map;
+          if (map && map.path === this.path && state.mapLoaded !== false && state.isMapLoading !== true) {
+            map.weather = readSceneWeather(weatherNow);
+            this.board?.weatherChanged();
           }
         }
         // A light zone drawn, reshaped, set or taken off (the board's Light zones mode, Atlas, an undo): its light shows at once.

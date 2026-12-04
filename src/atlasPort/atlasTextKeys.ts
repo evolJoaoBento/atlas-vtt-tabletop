@@ -50,6 +50,19 @@ export const ATLAS_TEXT_KEYS = [
   'sceneLight.memoryNeeded',
   'sceneLight.memory.brushSize',
   'sceneLight.revealAll',
+  // The scene's weather in the Wall tool's lighting menu (`SceneWeatherSection`), and that menu's name.
+  'toolbar.lightingOptions',
+  'sceneLight.weather',
+  'sceneLight.weather.none',
+  'sceneLight.weather.snow',
+  'sceneLight.weather.rain',
+  'sceneLight.weather.embers',
+  'sceneLight.weather.sand',
+  'sceneLight.weather.clouds',
+  'sceneLight.weather.mist',
+  'sceneLight.weather.direction',
+  'sceneLight.weather.speed',
+  'sceneLight.weather.density',
   // Rooms bucket: the notice when a pour found no floor.
   'rooms.bucketFoundNothing',
 ] as const;

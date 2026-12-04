@@ -68,6 +68,7 @@ import { cellShown, UNLIT, type BelowSights, type BoardSight, type SightCells } 
 const EXPLORED_SHOWN = 128;
 type SeenMask = { readonly seenAt: (x: number, y: number) => boolean; readonly cells: SightCells };
 import { SightVeil } from './sightVeil';
+import { BoardWeather, weatherLight, type SeenCells } from './weather';
 import { ExploredLayer } from './exploredLayer';
 import type { ExploredSnapshot } from './exploredMemory';
 import { LayerRuler } from './layerRuler';
@@ -650,6 +651,9 @@ const RING_REVEAL_MS = 220;
 /** The plain looks of a wall (grey stone) and a door (dark wood) before a material is painted on. */
 const PLAIN_WALL = 0x8d8780;
 const PLAIN_DOOR = 0x6e4a2c;
+/** The weather's clock never runs more than this far in one frame (seconds): a slow frame does not slow the snow, a stalled tab does not fling it. */
+const WEATHER_LONGEST_STEP = 0.25;
+
 /** An animated map is redrawn this often, in milliseconds (about thirty frames a second). */
 const VIDEO_FRAME_MS = 33;
 /** The colour a sea of lava lights the board with from below (set from its tint). */
@@ -915,6 +919,8 @@ export class Board {
   private adjustPlacement: Placement = NO_PLACEMENT;
   private readonly veilSight = new SightVeil();
   private readonly veilPov = new SightVeil();
+  /** The scene's weather (Atlas 0.22), in 3D: nothing is made while the scene has none (`weather.ts`). */
+  private readonly weather = new BoardWeather();
   /** What players have explored, laid over the ground (`exploredLayer.ts`): the players' remembered look, and the GM's tint in the Wall tool's Explored memory mode. Made only once there is memory. */
   private readonly explored = new ExploredLayer();
   private exploredSnap: ExploredSnapshot | null = null;
@@ -1224,7 +1230,7 @@ export class Board {
       flipOf: (id) => this.host.doorFlip?.(id) ?? NO_FLIP,
       prop: (glb) => this.model(glb),
     });
-    this.scene.add(this.fog.object3d, this.beam.object3d, this.walls.object3d, this.rig.object3d, this.veilSight.object3d, this.veilPov.object3d, this.explored.object3d);
+    this.scene.add(this.fog.object3d, this.beam.object3d, this.walls.object3d, this.rig.object3d, this.veilSight.object3d, this.veilPov.object3d, this.explored.object3d, this.weather.object3d);
     if (this.audience === 'gm' && this.host.fog) {
       this.fogTool = new FogTool({
         parent: this.scene,
@@ -1674,6 +1680,7 @@ export class Board {
       this.sightMasks = null;
       this.veilSight.clear();
       this.veilPov.clear();
+      this.weather.setSeen({ sight: null, pov: null });
       return had;
     }
     const pieces = [
@@ -1707,14 +1714,18 @@ export class Board {
     // A point of view: what stands where that token sees the map, and the token itself.
     const from = povMask === null ? null : new Set(pieces.filter((piece) => piece.token === this.pov || povMask.seenAt(piece.at.x, piece.at.y)).map((piece) => piece.key));
     this.sightMasks = { sight: sightMask, pov: povMask };
-    const veil = (target: SightVeil, mask: SeenMask | null, shownOf: (cells: SightCells) => Uint8Array = (cells) => cells.shown): void => {
-      if (!mask) { target.clear(); return; }
+    const veil = (target: SightVeil, mask: SeenMask | null, shownOf: (cells: SightCells) => Uint8Array = (cells) => cells.shown): SeenCells | null => {
+      if (!mask) { target.clear(); return null; }
       const { cellSize, cols, rows } = mask.cells;
-      target.update(shownOf(mask.cells), { cols, rows, size: cellSize, startX: 0, startY: 0 }, this.size, veilHeight);
+      const shown = shownOf(mask.cells);
+      target.update(shown, { cols, rows, size: cellSize, startX: 0, startY: 0 }, this.size, veilHeight);
+      return { cols, rows, size: cellSize, shown };
     };
     this.veilSight.setColor(map.lighting.unexploredColor);
-    veil(this.veilSight, sightMask, (cells) => this.withBelowCells((players.kind === 'ready' ? this.liftedCells(cells, players.live) : null) ?? cells.shown, cells, players));
-    veil(this.veilPov, povMask);
+    const seenBySight = veil(this.veilSight, sightMask, (cells) => this.withBelowCells((players.kind === 'ready' ? this.liftedCells(cells, players.live) : null) ?? cells.shown, cells, players));
+    const seenByPov = veil(this.veilPov, povMask);
+    // The weather is kept off the same unseen ground: it reads the cells the veil is made from.
+    this.weather.setSeen({ sight: seenBySight, pov: seenByPov });
     const differs = (a: Set<string> | null, b: Set<string> | null): boolean => (a === null) !== (b === null) || (a !== null && b !== null && (a.size !== b.size || [...a].some((item) => !b.has(item))));
     const changed = differs(seen, this.sight) || differs(from, this.povSight);
     this.sight = seen;
@@ -1876,6 +1887,7 @@ export class Board {
         this.player.tilt = null;
       }
     }
+    this.applyWeather();
     this.governor = new ResolutionGovernor(preset, this.container.ownerDocument.defaultView?.devicePixelRatio ?? 1);
     this.renderer.setPixelRatio(this.governor.ratio);
     this.fit();
@@ -2066,6 +2078,7 @@ export class Board {
     // The shapes wear the map image just read, at the map's size.
     this.drawShapes();
     this.applyGround();
+    this.applyWeather();
   }
 
   /** The ground round the map as its settings say: the table (grown by the extra board) or the plane to the horizon, and the fog. */
@@ -2321,6 +2334,7 @@ export class Board {
     // Walls stand as tall as the fog (never quite flat, so a map with flat fog still shows them).
     this.updateWalls();
     this.applyLighting();
+    this.applyWeather();
     // Combatants kept beside the map (Atlas 0.9) are no part of it: not drawn, not counted, not seen.
     // Tokens on another level (Atlas 0.10) stay in the map for the tracker, but are not drawn.
     const onMap = map.tokens.filter((token) => !token.offMap && !token.offLevel);
@@ -3139,6 +3153,8 @@ export class Board {
     for (const surface of this.liquids.values()) surface.tick(time / 1000);
     if (this.seaPlane.object3d.parent) this.seaPlane.tick(time / 1000);
     if (this.painted.object3d.parent) this.painted.tick(time / 1000);
+    // The weather moves on (a few uniforms; no particle is touched); a scene without weather asks nothing here.
+    if (this.weather.active) this.weather.step(Math.min(interval, WEATHER_LONGEST_STEP));
     // The water brush was put away (another tool, Escape): its outline goes with it.
     if (this.brushRing?.visible && !this.waterTool) this.brushRing.visible = false;
     // A cutscene's camera is set whole each frame, not eased, and asks for a frame after every frame.
@@ -3272,10 +3288,10 @@ export class Board {
     if (this.continuing) this.wake();
     // Flames flicker on a timer, a few times a second, not on every frame the screen can draw; those frames are
     // rests to the resolution governor.
-    else if ((this.rig.animated || [...this.layerViews.values()].some((view) => view.animated) || this.video !== null || this.liquidsMoving || this.seaPlane.object3d.parent !== null || this.painted.moving) && this.flickerTimer === 0) {
+    else if ((this.rig.animated || [...this.layerViews.values()].some((view) => view.animated) || this.video !== null || this.liquidsMoving || this.seaPlane.object3d.parent !== null || this.painted.moving || this.weather.active) && this.flickerTimer === 0) {
       const win = this.frameWin ?? this.container.ownerDocument.defaultView ?? window;
       // Moving water is drawn as often as a playing map, so it flows smoothly.
-      this.flickerTimer = win.setTimeout(() => { this.flickerTimer = 0; this.wake(); }, this.video !== null || this.liquidsMoving || this.seaPlane.object3d.parent !== null || this.painted.moving ? VIDEO_FRAME_MS : FLICKER_MS);
+      this.flickerTimer = win.setTimeout(() => { this.flickerTimer = 0; this.wake(); }, this.video !== null || this.liquidsMoving || this.seaPlane.object3d.parent !== null || this.painted.moving || this.weather.active ? VIDEO_FRAME_MS : FLICKER_MS);
     }
   }
 
@@ -4064,7 +4080,31 @@ export class Board {
     const target = this.camera.goal.target;
     this.castersAt = { x: target.x, z: target.z };
     if (this.rig.castShadows(this.quality.lightShadows, this.castersAt)) this.shadowsDirty = true;
+    this.applyWeather();
     this.wake(true);
+  }
+
+  /**
+   * The scene's weather as the map has it (none, or one of Atlas's six kinds), lit as the scene is: the particles are made or taken
+   * away when the kind, the quality or the map's size changes, and only set when the wind, density or light does.
+   */
+  private applyWeather(): void {
+    const map = this.map;
+    if (!map) return;
+    const ambient = this.ambientShown ?? this.host.ambient();
+    this.weather.set(map.weather ?? null, { width: this.size.width, height: this.size.height, cell: map.grid.size }, this.quality, weatherLight(map.lighting.enabled, ambient));
+  }
+
+  /** The map's weather was read again (the Wall tool's menu, Atlas, a reload): shown in the next frame. */
+  weatherChanged(): void {
+    if (!this.map) return;
+    this.applyWeather();
+    this.wake(true);
+  }
+
+  /** What the weather is drawing, for tests. */
+  weatherInfo(): ReturnType<BoardWeather['info']> {
+    return this.weather.info();
   }
 
   /** Atlas's light zones of the level, laid over the ground while the scene is lit (Atlas draws none in a scene whose lighting is off). */
@@ -8318,6 +8358,7 @@ export class Board {
     // The unseen squares: the players' view always, or the point of view being previewed on the GM's board.
     this.veilPov.object3d.visible = gm && this.povSight !== null;
     this.veilSight.object3d.visible = !revealed && this.sight !== null && !gm;
+    this.weather.show(this.veilPov.object3d.visible ? 'pov' : this.veilSight.object3d.visible ? 'sight' : null);
     this.showExplored(viewer, revealed);
     // The GM's player window shows one scene at a time: what is stacked on it is the GM's. A Connect player's own board
     // shows the scenes stacked with theirs, which Connect sends (their form, never what stands on them).
@@ -10844,6 +10885,7 @@ export class Board {
     this.parked.clear();
     this.veilSight.dispose();
     this.veilPov.dispose();
+    this.weather.dispose();
     this.explored.dispose();
     this.layerRuler?.dispose();
     this.gizmo?.dispose();

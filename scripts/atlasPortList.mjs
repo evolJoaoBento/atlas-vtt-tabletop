@@ -414,6 +414,10 @@ export const NEWER_ENTRIES = [
   // Atlas's lift of dim light perceived as bright (`ambientLift`) and the channels a sense is drawn into (`sightChannels`): the board
   // works out where a sense perceives dim light as bright from the sight regions the view's lighting hands out (`liftSight.ts`).
   'pixi/lighting/engine/senseDrawing.ts',
+  // The scene's weather (Atlas 0.22): its data model and defaults (`readSceneWeather`) and the lighting menu's section that sets it;
+  // the board draws the weather itself (`src/board/weather*.ts`), Atlas's Pixi layer is not copied.
+  'lighting/sceneWeather.ts',
+  'packages/components/toolbar/SceneWeatherSection.tsx',
 ];
 
 /** Floor files the newer Atlas's version replaces (a superset: it only adds what the fog's room logic needs). */
