@@ -50,8 +50,7 @@ export const ATLAS_TEXT_KEYS = [
   'sceneLight.memoryNeeded',
   'sceneLight.memory.brushSize',
   'sceneLight.revealAll',
-  // The scene's weather in the Wall tool's lighting menu (`SceneWeatherSection`), and that menu's name.
-  'toolbar.lightingOptions',
+  // The scene's weather in the board's lighting options bar (`SceneWeatherSection`).
   'sceneLight.weather',
   'sceneLight.weather.none',
   'sceneLight.weather.snow',

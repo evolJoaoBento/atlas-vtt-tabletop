@@ -496,6 +496,8 @@ export interface BoardHost {
   wallTool?: BoardWallTool;
   /** Puts Atlas's Wall tool bars (`wallToolBar.tsx`) in the slot the toolbar gives them. */
   wallBars?(slot: HTMLElement): void;
+  /** Puts Atlas's weather section (`weatherMenu.tsx`) in the slot the lighting options bar gives it. */
+  weatherMenu?(slot: HTMLElement): void;
   /** The keys for the Wall tool, as the shortcut help writes them. */
   wallHotkey?(): string | null;
   /** Drawings selected on the GM's board with the Move tool (`drawSelection.ts`): click, Shift, drag, Delete, Atlas's menu. */
@@ -1431,6 +1433,7 @@ export class Board {
         this.paintDaylight();
         this.wake(true);
       },
+      ...(this.audience === 'gm' && this.host.weatherMenu && { mountWeather: (slot: HTMLElement) => this.host.weatherMenu?.(slot) }),
       ...(this.host.forgetExplored && {
         forgetExplored: () => this.host.forgetExplored?.(),
         forgetExploredOffered: () => this.host.forgetExploredOffered?.() ?? true,

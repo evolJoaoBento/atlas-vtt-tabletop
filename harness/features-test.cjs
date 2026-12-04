@@ -12581,7 +12581,7 @@ feature('wall tool lights', async ({ page, shot }) => {
   await page.locator('.atlas-tabletop-wall-group button').first().click();
   await wait(400);
   const modes = await tool(() => [...document.querySelectorAll('.atlas-tabletop-wall-slot .atlas-tool-bar--modes button')].map((b) => [b.querySelector('.sr-only')?.textContent.trim(), b.disabled || b.getAttribute('aria-disabled') === 'true', b.getAttribute('aria-pressed')]));
-  check('wall tool lights: the modes bar has Rooms, Walls, Lights, Light zones, Openings (not on a scene without levels) and Explored memory, then Snap and Lighting options (its weather menu)', modes.length === 8 && /lighting options/i.test(modes[7][0]) && /light/i.test(modes[2][0]) && /zone/i.test(modes[3][0]) && /opening/i.test(modes[4][0]) && /explored/i.test(modes[5][0]) && /snap/i.test(modes[6][0]) && modes.slice(0, 4).every((m) => m[1] === false) && modes[4][1] === true && modes[5][1] === false, JSON.stringify(modes));
+  check('wall tool lights: the modes bar has Rooms, Walls, Lights, Light zones, Openings (not on a scene without levels) and Explored memory, then Snap (the weather is in the board\'s lighting options bar)', modes.length === 7 &&/light/i.test(modes[2][0]) && /zone/i.test(modes[3][0]) && /opening/i.test(modes[4][0]) && /explored/i.test(modes[5][0]) && /snap/i.test(modes[6][0]) && modes.slice(0, 4).every((m) => m[1] === false) && modes[4][1] === true && modes[5][1] === false, JSON.stringify(modes));
   await modeButton(2).click();
   await page.waitForFunction(() => { const first = document.querySelector('.atlas-tabletop-wall-slot .atlas-tool-bar--tools button .sr-only'); return !!first && !/carve/i.test(first.textContent); }, null, { timeout: 8000 }).catch(() => undefined);
   const presets = await toolButtons();
@@ -15311,10 +15311,14 @@ feature('weather quality', async ({ page }) => {
 feature('weather menu', async ({ page, shot }) => {
   const { tool, aim } = weatherHelpers(page);
   await aim();
-  await tool(() => { const { board, modes, pinStore } = window.boardTest; pinStore.getState().setSceneWeather(null); window.boardTest.weatherRecord.writes = 0; modes.on = true; modes.mode = 'edit'; board.setWallTool(true); });
+  await tool(() => { const { board, modes, pinStore } = window.boardTest; pinStore.getState().setSceneWeather(null); window.boardTest.weatherRecord.writes = 0; modes.on = true; modes.mode = 'edit'; board.setWallTool(false); board.refreshToolbar(); });
   await wait(700);
-  const button = page.locator('.atlas-tabletop-wall-bars .atlas-tool-bar--modes button', { hasText: 'Lighting options' });
-  check('weather menu: the Wall tool\'s bar has Atlas\'s Lighting options menu', await button.count() === 1);
+  // The board's Lighting button opens its bars; the lighting options bar has Weather, after the light level and its tint.
+  await tool(() => window.boardTest.board.toolbar.openLighting());
+  await wait(300);
+  const button = page.locator('.atlas-tabletop-lighting-options [data-bar-popover="weather"]');
+  const order = await tool(() => [...document.querySelectorAll('.atlas-tabletop-lighting-options [data-bar-popover]')].map((b) => b.dataset.barPopover));
+  check('weather menu: the board\'s lighting options bar has Weather, after the light level and the tint', await button.count() === 1 && order.join(',') === 'light,light-tint,weather', JSON.stringify(order));
   await button.click();
   await wait(400);
   const section = page.locator('.atlas-scene-weather');
@@ -15358,7 +15362,6 @@ feature('weather menu', async ({ page, shot }) => {
   const clear = await store();
   check('weather menu: Clear takes the weather off the scene and the board draws none (nothing is left made)', clear.weather === null && clear.drawn === null && await tool(() => window.boardTest.board.weather.object3d.children.length) === 0, JSON.stringify(clear));
   await page.keyboard.press('Escape');
-  await tool(() => window.boardTest.board.setWallTool(false));
 });
 
 feature('weather players', async ({ page, shot }) => {

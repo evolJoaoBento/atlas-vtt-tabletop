@@ -61,6 +61,7 @@ import { BoardDrawSelectionBar } from './drawSelectionBar';
 import { BoardDrawBars } from './drawToolBar';
 import { BoardWallTool } from './wallTool';
 import { BoardWallBars } from './wallToolBar';
+import { BoardWeatherMenu } from './weatherMenu';
 import { presentToEntry } from './sessionMenus';
 import { SpellAskModal } from '../spellAskModal';
 import { conditionChange, conditionStep, resetChange, type ConditionFields } from './tokenEdits';
@@ -312,6 +313,7 @@ export class BoardView extends ItemView {
   /** Atlas's Wall tool (W) on this board (`wallTool.ts`), and its bars above the toolbar (`wallToolBar.tsx`). */
   private wallTool: BoardWallTool | null = null;
   private wallBars: BoardWallBars | null = null;
+  private weatherMenu: BoardWeatherMenu | null = null;
   /** What players have explored of this map, to draw and to edit with the Wall tool's Explored memory mode (`exploredMemory.ts`). */
   private explored: BoardExplored | null = null;
   /**
@@ -581,6 +583,8 @@ export class BoardView extends ItemView {
     this.drawTool = null;
     this.wallBars?.dispose();
     this.wallBars = null;
+    this.weatherMenu?.dispose();
+    this.weatherMenu = null;
     this.wallTool?.dispose();
     this.wallTool = null;
     this.drawSelection?.dispose();
@@ -2062,6 +2066,11 @@ export class BoardView extends ItemView {
       wallBars: (slot) => {
         this.wallBars?.dispose();
         this.wallBars = new BoardWallBars(slot, this.app, this.wallToolOf());
+      },
+      // The scene's weather, in the lighting options bar.
+      weatherMenu: (slot) => {
+        this.weatherMenu?.dispose();
+        this.weatherMenu = new BoardWeatherMenu(slot, this.app, this.wallToolOf());
       },
       wallHotkey: () => { const key = boardBinding(new AtlasBridge(this.app).hotkey('wall')); return key ? formatHotkey(key) : null; },
       // Drawings selected with the Move tool: Atlas's actions for them, its menu and the bar under them.

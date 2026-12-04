@@ -46,6 +46,7 @@ import { decodeExploredMask } from '../packages/atlas-host/src/lighting/explored
 import { readSceneWeather } from '../src/atlasPort/app/lighting/sceneWeather';
 import { DEFAULT_EXPLORED_BRUSH, type ExploredEdit } from '../src/atlasPort/app/lighting/exploredEdits';
 import { BoardWallBars } from '../src/board/wallToolBar';
+import { BoardWeatherMenu } from '../src/board/weatherMenu';
 import { readMapLights, readMapWalls } from '../src/board/mapModel';
 import { addObjectIn, patchObjectIn, removeObjectsIn } from '../src/atlasPort/app/stores/sceneObjectWrites';
 import { BoardDrawSelection } from '../src/board/drawSelection';
@@ -1042,6 +1043,7 @@ async function main(): Promise<void> {
   });
   host.wallTool = wallTool;
   host.wallBars = (slot) => { new BoardWallBars(slot, pinApp as never, wallTool); };
+  host.weatherMenu = (slot) => { new BoardWeatherMenu(slot, pinApp as never, wallTool); };
   host.wallHotkey = () => 'Shift + W';
   // Drawings selected with the Move tool (`drawSelection.ts`), over the same store.
   const drawSelection = new BoardDrawSelection({ store: () => pinStore as never, board: () => pinBoard, level: () => pinLevel.board, changed: () => undefined });

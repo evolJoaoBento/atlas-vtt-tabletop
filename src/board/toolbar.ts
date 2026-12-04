@@ -252,11 +252,14 @@ export interface ToolbarActions {
   forgetExplored?(): void;
   /** Whether Atlas can do it (a newer Atlas than the floor may be needed). Absent: it can. */
   forgetExploredOffered?(): boolean;
+  /** Puts Atlas's weather section (`weatherMenu.tsx`) in the lighting options bar's Weather popover. Absent: not the GM's to set. */
+  mountWeather?(slot: HTMLElement): void;
 }
 
 /** Lucide's `rotate-ccw` (ISC), the icon of Atlas's Forget explored areas button. */
 const FORGET_EXPLORED_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>';
 /** Lucide's `sun-dim` (ISC): the light level. */
+const CLOUD_SUN_SVG = lucide2('<path d="M12 2v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="M20 12h2"/><path d="m19.07 4.93-1.41 1.41"/><path d="M15.947 12.65a4 4 0 0 0-5.925-4.128"/><path d="M13 22H7a5 5 0 1 1 4.9-6H13a3 3 0 0 1 0 6Z"/>');
 const SUN_DIM_SVG = lucide2('<circle cx="12" cy="12" r="4"/><path d="M12 4h.01"/><path d="M20 12h.01"/><path d="M12 20h.01"/><path d="M4 12h.01"/><path d="M17.657 6.343h.01"/><path d="M17.657 17.657h.01"/><path d="M6.343 17.657h.01"/><path d="M6.343 6.343h.01"/>');
 /** What the light level's slider says while the scene's lighting is off in Atlas. */
 export const LIGHTING_OFF_TITLE = 'Turn on lighting in Atlas to set the light level.';
@@ -346,7 +349,7 @@ const THUMB_PX = 16;
 const lucide = (body: string): string => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
 
 /** The popovers on the option bars above the toolbar: the Water bar's and the Lighting bar's. */
-type BarPopover = 'brush' | 'tint' | 'motion' | 'light' | 'light-tint';
+type BarPopover = 'brush' | 'tint' | 'motion' | 'light' | 'light-tint' | 'weather';
 const WATER_POPOVERS: readonly BarPopover[] = ['brush', 'tint', 'motion'];
 const LIGHTING_POPOVERS: readonly BarPopover[] = ['light', 'light-tint'];
 
@@ -1290,6 +1293,13 @@ export class BoardToolbar {
       this.syncLightingBar();
     });
     el('div', 'atlas-tabletop-palette__hint', tintSection, t('lighting.tintHint'));
+    // The scene's weather (Atlas's lighting menu's weather section): snow, rain, embers, sand, clouds or mist, and its wind.
+    if (this.actions.mountWeather) {
+      const weatherPop = this.barPopover(lightBar, 'weather', at('sceneLight.weather'), 'center');
+      setSvg(weatherPop.trigger, CLOUD_SUN_SVG);
+      this.viewTooltip.attach(weatherPop.trigger.parentElement!, () => ({ label: at('sceneLight.weather') }));
+      this.actions.mountWeather(weatherPop.panel);
+    }
     // Atlas's Lighting settings action, Forget explored areas, after a divider.
     if (this.actions.forgetExplored) {
       el('div', 'atlas-tabletop-bar-sep', lightBar).setAttribute('aria-hidden', 'true');
