@@ -5,6 +5,7 @@
  * in a box that follows the camera, so what is here is the box, the winds, the budgets and the noise the shaders read.
  */
 import type { SceneWeather, WeatherKind } from '../atlasPort/app/lighting/sceneWeather';
+import type { FogArea } from './fog';
 import type { QualityPreset } from './quality';
 
 export type { SceneWeather, WeatherKind };
@@ -208,3 +209,44 @@ export const TINTS: Readonly<Record<WeatherKind, readonly [number, number, numbe
   clouds: [0, 0.01, 0.03],
   mist: [0.82, 0.85, 0.9],
 };
+
+/** The most cells a side of the seen mask has, so a very large map keeps a small texture. */
+const MASK_SIDE = 320;
+
+/**
+ * The ground a Connect player is shown, from what covers it: `covers` are the areas of the GM's fog and of the lighting's darkness (each list
+ * its own, so two lists that overlap never cancel). A cell is seen (1) where no area holds its centre, in the cells of half a grid square, or
+ * larger on a very large map. Null where nothing covers the map: nothing is kept from the weather then.
+ */
+export function seenOutside(covers: ReadonlyArray<readonly FogArea[]>, width: number, height: number, cell: number): { cols: number; rows: number; size: number; shown: Uint8Array } | null {
+  if (covers.every((areas) => areas.length === 0) || !(width > 0) || !(height > 0)) return null;
+  const size = Math.max(cell / 2, Math.max(width, height) / MASK_SIDE, 1);
+  const cols = Math.max(1, Math.ceil(width / size));
+  const rows = Math.max(1, Math.ceil(height / size));
+  const shown = new Uint8Array(cols * rows).fill(1);
+  for (const areas of covers) {
+    // Each list is one even-odd shape (outlines and their holes, islands in a hole being outlines of their own): its spans along each row.
+    const edges: Array<{ ax: number; ay: number; bx: number; by: number }> = [];
+    for (const area of areas) for (const ring of [area.outer, ...area.holes]) {
+      for (let i = 0; i < ring.length; i++) {
+        const a = ring[i]!;
+        const b = ring[(i + 1) % ring.length]!;
+        if (a.y !== b.y) edges.push({ ax: a.x, ay: a.y, bx: b.x, by: b.y });
+      }
+    }
+    for (let row = 0; row < rows; row++) {
+      const y = (row + 0.5) * size;
+      const hits: number[] = [];
+      for (const edge of edges) {
+        if ((edge.ay > y) !== (edge.by > y)) hits.push(edge.ax + ((y - edge.ay) / (edge.by - edge.ay)) * (edge.bx - edge.ax));
+      }
+      hits.sort((p, q) => p - q);
+      for (let k = 0; k + 1 < hits.length; k += 2) {
+        const from = Math.max(0, Math.ceil(hits[k]! / size - 0.5));
+        const to = Math.min(cols - 1, Math.ceil(hits[k + 1]! / size - 0.5) - 1);
+        for (let col = from; col <= to; col++) shown[row * cols + col] = 0;
+      }
+    }
+  }
+  return { cols, rows, size, shown };
+}

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readSceneWeather, WEATHER_KINDS, WEATHER_START } from '../src/atlasPort/app/lighting/sceneWeather';
-import { BOX_STEP, PARTICLES, densityShare, focusOf, isParticleKind, particleCount, particleSeeds, particleVelocity, qualityShare, sheetPace, tileableNoise, weatherBox, weatherLight, windOnFloor } from '../src/board/weatherModel';
+import { BOX_STEP, PARTICLES, densityShare, focusOf, isParticleKind, particleCount, particleSeeds, particleVelocity, qualityShare, sheetPace, seenOutside, tileableNoise, weatherBox, weatherLight, windOnFloor } from '../src/board/weatherModel';
 
 const close = (a: number, b: number, eps = 1e-9): void => assert.ok(Math.abs(a - b) <= eps, `${a} is not ${b}`);
 
@@ -149,4 +149,29 @@ test('the weather is as bright as the scene: full in an unlit scene, dimmer in t
   assert.equal(weatherLight(true, 1), 1);
   assert.ok(weatherLight(true, 0) > 0.2 && weatherLight(true, 0) < weatherLight(true, 0.5));
   assert.equal(weatherLight(true, Number.NaN), 1);
+});
+
+test('the ground a Connect player is shown is what no fog or darkness covers: cells of half a square, holes lift it, lists that overlap never cancel', () => {
+  const rect = (x0: number, y0: number, x1: number, y1: number) => [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }];
+  assert.equal(seenOutside([[], []], 700, 700, 70), null);
+  assert.equal(seenOutside([], 700, 700, 70), null);
+  const seen = seenOutside([[{ outer: rect(350, 0, 700, 700), holes: [rect(420, 140, 560, 280)] }]], 700, 700, 70)!;
+  assert.equal(seen.size, 35);
+  assert.equal(seen.cols, 20);
+  assert.equal(seen.rows, 20);
+  const at = (x: number, y: number): number => seen.shown[Math.floor(y / seen.size) * seen.cols + Math.floor(x / seen.size)]!;
+  assert.equal(at(100, 300), 1);
+  assert.equal(at(349, 10), 1);
+  assert.equal(at(360, 10), 0);
+  assert.equal(at(650, 650), 0);
+  assert.equal(at(490, 200), 1);
+  assert.equal(at(430, 150), 1);
+  assert.equal(at(580, 200), 0);
+  // The fog and the darkness both over one place: still covered, where an even-odd of both together would show it.
+  const both = seenOutside([[{ outer: rect(0, 0, 350, 700), holes: [] }], [{ outer: rect(0, 0, 350, 700), holes: [] }]], 700, 700, 70)!;
+  assert.equal(both.shown[10 * both.cols + 2], 0);
+  assert.equal(both.shown[10 * both.cols + 15], 1);
+  // A large map keeps the mask small.
+  const big = seenOutside([[{ outer: rect(0, 0, 100, 100), holes: [] }]], 70000, 35000, 70)!;
+  assert.ok(big.cols <= 321 && big.rows <= 321 && big.shown.length <= 321 * 321, `${big.cols} x ${big.rows}`);
 });

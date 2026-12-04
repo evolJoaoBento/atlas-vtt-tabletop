@@ -14021,6 +14021,103 @@ playerFeature('connect below', async ({ page }) => {
   check('connect below: sent again without it, no level is drawn, nothing is held, and the darkness is whole again', gone.keys.length === 0 && !gone.held && !red(await onFloor(315, 395)), JSON.stringify(gone));
 });
 
+// ── A Connect player's board: the scene's weather Connect sends (`BoardExtras.weather`) falls only over the ground players are shown ──
+playerFeature('connect weather', async ({ page, shot }) => {
+  await prepare(page);
+  const tool = (call, arg) => page.evaluate(call, arg);
+  // Unlit, so the weather is as bright as it is drawn. The board looks straight down at the middle of the map (1400 x 1000), where the fog (or the darkness) lies
+  // as a patch: a flake high over the ground beside it shows from the camera further out than where it stands, so only a patch at the middle of the picture is
+  // out of reach of the weather over the seen ground.
+  const PATCH = [{ x: 500, y: 350 }, { x: 900, y: 350 }, { x: 900, y: 650 }, { x: 500, y: 650 }];
+  const send = (weather, cover = null) => tool(([weather, cover, patch]) => {
+    const t = window.playerTest;
+    const fog = cover === 'fog' ? { f1: { type: 'rectangle', erase: false, order: 1, x: 500, y: 350, width: 400, height: 300 } }
+      : cover === 'darkness' ? { 'atlas-lighting-darkness': { type: 'lasso', erase: false, order: 9, points: patch } } : {};
+    t.handle.setScene({ ...t.scene, fog });
+    t.handle.setExtras({ ...t.extras, lighting: { enabled: false, ambient: 1, ambientColor: null }, ...(weather ? { weather } : {}) });
+    const { board } = t;
+    board.camera.goal.yaw = 0; board.camera.goal.pitch = 1.5; board.camera.goal.target.x = 700; board.camera.goal.target.z = 500; board.camera.goal.distance = 1900; board.camera.snap(); board.wake(true);
+  }, [weather, cover, PATCH]);
+  const info = () => tool(() => { const { board } = window.playerTest; board.showFor('player'); return { ...board.weatherInfo(), shows: board.weather.which, fogSeen: board.fogSeen !== null, children: board.weather.object3d.children.length }; });
+  const grab = async (x0, y0, x1, y1) => {
+    const at = await tool(([a, b, c, d]) => { const { project } = window.playerTest; const p = project(a, b), q = project(c, d); return { x: Math.min(p.x, q.x), y: Math.min(p.y, q.y), width: Math.abs(q.x - p.x), height: Math.abs(q.y - p.y) }; }, [x0, y0, x1, y1]);
+    const buf = await page.screenshot({ clip: { x: Math.max(0, at.x), y: Math.max(0, at.y), width: Math.max(8, at.width), height: Math.max(8, at.height) } });
+    return tool(async (b64) => {
+      const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode();
+      const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+      const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+      const d = g.getImageData(0, 0, c.width, c.height).data;
+      let sum = 0, bright = 0;
+      for (let i = 0; i < d.length; i += 4) { const l = 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]; sum += l; if (l > 200) bright++; }
+      return { mean: sum / (d.length / 4), bright };
+    }, buf.toString('base64'));
+  };
+  // The ground players see (the left of the map) and the patch they are shown nothing of (a little inside it, clear of its edge).
+  const regions = async () => ({ seen: await grab(80, 100, 420, 900), hidden: await grab(580, 410, 820, 590) });
+  const SNOW = { kind: 'snow', direction: 135, speed: 0.3, density: 1 };
+  const kept = (now, off) => now.bright <= off.bright + 1 && Math.abs(now.mean - off.mean) < 0.6;
+
+  // Nothing sent: no weather, nothing made, nothing masked.
+  await send(null, 'fog');
+  await wait(1100);
+  const none = await info();
+  check('connect weather: with none sent the board has none (no kind, no meshes, nothing held for it)', none.kind === null && none.meshes === 0 && none.children === 0 && none.fogSeen === false, JSON.stringify(none));
+  const off = await regions();
+
+  // Snow over a scene with a patch of fog.
+  await send(SNOW, 'fog');
+  await wait(1300);
+  const on = await info();
+  check('connect weather: what Connect sent is drawn as snow, for a viewer who sees through the ground outside the fog', on.kind === 'snow' && on.meshes > 0 && on.fogSeen === true && on.shows === 'sight' && on.seenOn === true, JSON.stringify(on));
+  const snowing = await regions();
+  await shot('connect-weather');
+  check('connect weather: the ground players see has the snow over it', snowing.seen.bright > off.seen.bright + 60 && snowing.seen.mean > off.seen.mean + 0.8, JSON.stringify({ off: off.seen, on: snowing.seen }));
+  check('connect weather: and the ground under the fog has none (as black as without it)', kept(snowing.hidden, off.hidden), JSON.stringify({ off: off.hidden, on: snowing.hidden }));
+
+  // Every kind keeps off the fog (a sheet is clipped by the mask, as the particles are).
+  for (const kind of ['rain', 'embers', 'sand', 'clouds', 'mist']) {
+    await send({ kind, direction: 90, speed: 0.4, density: 1 }, 'fog');
+    await wait(1000);
+    const now = await regions();
+    check(`connect weather: ${kind} stays off the ground under the fog`, kept(now.hidden, off.hidden), JSON.stringify({ off: off.hidden, now: now.hidden }));
+  }
+
+  // The lighting's darkness (Connect sends it as fog of its own) keeps it off too.
+  await send(null, 'darkness');
+  await wait(900);
+  const darkOff = await regions();
+  await send(SNOW, 'darkness');
+  await wait(1300);
+  const darkOn = await regions();
+  check('connect weather: the darkness hides it too, and the ground beside it still has it', kept(darkOn.hidden, darkOff.hidden) && darkOn.seen.bright > darkOff.seen.bright + 60, JSON.stringify({ off: darkOff, on: darkOn }));
+
+  // A scene with nothing over its ground is snowed on everywhere, the patch's place too.
+  await send(null, null);
+  await wait(900);
+  const clearOff = await regions();
+  await send(SNOW, null);
+  await wait(1300);
+  const clearOn = await regions();
+  const open = await info();
+  check('connect weather: with no fog or darkness nothing is masked and it snows over the whole map', open.fogSeen === false && open.shows === null && clearOn.hidden.bright > clearOff.hidden.bright + 15, JSON.stringify({ open, clearOff: clearOff.hidden, clearOn: clearOn.hidden }));
+
+  // A kind this Tabletop does not know (a newer Connect) is none, and a wind out of range is brought into it.
+  await send({ kind: 'hail', direction: 10, speed: 0.5, density: 1 }, 'fog');
+  await wait(900);
+  const unknown = await info();
+  check('connect weather: a kind it does not know is none', unknown.kind === null && unknown.meshes === 0, JSON.stringify(unknown));
+  await send({ kind: 'rain', direction: -90, speed: 5, density: 9 }, 'fog');
+  await wait(900);
+  const clamped = await tool(() => window.playerTest.board.map.weather);
+  check('connect weather: numbers out of range are brought into it, as Atlas reads them', JSON.stringify(clamped) === JSON.stringify({ kind: 'rain', direction: 270, speed: 1, density: 1 }), JSON.stringify(clamped));
+
+  // Sent again without it: the weather goes, with what it held.
+  await send(null, 'fog');
+  await wait(1100);
+  const gone = await info();
+  check('connect weather: sent again without it, it is gone, with its meshes and the mask', gone.kind === null && gone.meshes === 0 && gone.children === 0 && gone.fogSeen === false, JSON.stringify(gone));
+});
+
 // ── The Wall tool's Rooms mode, polish: the rock's shade, the ring under a still pointer ────────────────────────────────
 feature('wall tool rooms polish', async ({ page }) => {
   const tool = (call, arg) => page.evaluate(call, arg);

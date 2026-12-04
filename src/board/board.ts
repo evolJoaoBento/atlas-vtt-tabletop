@@ -69,6 +69,7 @@ const EXPLORED_SHOWN = 128;
 type SeenMask = { readonly seenAt: (x: number, y: number) => boolean; readonly cells: SightCells };
 import { SightVeil } from './sightVeil';
 import { BoardWeather, weatherLight, type SeenCells } from './weather';
+import { seenOutside } from './weatherModel';
 import { ExploredLayer } from './exploredLayer';
 import type { ExploredSnapshot } from './exploredMemory';
 import { LayerRuler } from './layerRuler';
@@ -921,6 +922,15 @@ export class Board {
   private readonly veilPov = new SightVeil();
   /** The scene's weather (Atlas 0.22), in 3D: nothing is made while the scene has none (`weather.ts`). */
   private readonly weather = new BoardWeather();
+  /**
+   * What a Connect player's board keeps the weather from: the ground under the GM's fog and the lighting's darkness (the sight of a lit scene is the
+   * GM's board's, through `atlasSight`). Null where nothing covers the map. Made only while the scene has weather, and again when the fog, the
+   * darkness or the map's size changes (`fogSeenKey`).
+   */
+  private fogSeen: SeenCells | null = null;
+  private fogSeenKey: readonly unknown[] = [];
+  /** The cells the veils are made from, last given to the weather (`pushWeatherSeen`). */
+  private veilSeen: { sight: SeenCells | null; pov: SeenCells | null } = { sight: null, pov: null };
   /** What players have explored, laid over the ground (`exploredLayer.ts`): the players' remembered look, and the GM's tint in the Wall tool's Explored memory mode. Made only once there is memory. */
   private readonly explored = new ExploredLayer();
   private exploredSnap: ExploredSnapshot | null = null;
@@ -1680,7 +1690,7 @@ export class Board {
       this.sightMasks = null;
       this.veilSight.clear();
       this.veilPov.clear();
-      this.weather.setSeen({ sight: null, pov: null });
+      this.pushWeatherSeen(null, null);
       return had;
     }
     const pieces = [
@@ -1725,7 +1735,7 @@ export class Board {
     const seenBySight = veil(this.veilSight, sightMask, (cells) => this.withBelowCells((players.kind === 'ready' ? this.liftedCells(cells, players.live) : null) ?? cells.shown, cells, players));
     const seenByPov = veil(this.veilPov, povMask);
     // The weather is kept off the same unseen ground: it reads the cells the veil is made from.
-    this.weather.setSeen({ sight: seenBySight, pov: seenByPov });
+    this.pushWeatherSeen(seenBySight, seenByPov);
     const differs = (a: Set<string> | null, b: Set<string> | null): boolean => (a === null) !== (b === null) || (a !== null && b !== null && (a.size !== b.size || [...a].some((item) => !b.has(item))));
     const changed = differs(seen, this.sight) || differs(from, this.povSight);
     this.sight = seen;
@@ -4092,7 +4102,28 @@ export class Board {
     const map = this.map;
     if (!map) return;
     const ambient = this.ambientShown ?? this.host.ambient();
+    this.refreshFogSeen(map.weather != null);
     this.weather.set(map.weather ?? null, { width: this.size.width, height: this.size.height, cell: map.grid.size }, this.quality, weatherLight(map.lighting.enabled, ambient));
+  }
+
+  /** Gives the weather the cells its viewers see through: the veils' own, else on a Connect player's board the ground outside its fog and darkness. */
+  private pushWeatherSeen(sight: SeenCells | null, pov: SeenCells | null): void {
+    this.veilSeen = { sight, pov };
+    this.weather.setSeen({ sight: sight ?? this.fogSeen, pov });
+  }
+
+  /**
+   * A Connect player's board has no sight to read: what it is not shown of the ground is the fog and the darkness drawn over it, and the weather above them
+   * would show over it (the fog stands only so high). So the weather reads the ground outside both, as the veil's cells say it on the GM's board.
+   */
+  private refreshFogSeen(weather: boolean): void {
+    const map = this.map;
+    const covers = weather && map && this.audience === 'player' ? [this.fog.areas, this.darkness.areas] : null;
+    const key = covers ? [this.fog.areas, this.darkness.areas, this.size.width, this.size.height, map!.grid.size] : [];
+    if (key.length === this.fogSeenKey.length && key.every((part, index) => part === this.fogSeenKey[index])) return;
+    this.fogSeenKey = key;
+    this.fogSeen = covers ? seenOutside(covers, this.size.width, this.size.height, map!.grid.size) : null;
+    this.pushWeatherSeen(this.veilSeen.sight, this.veilSeen.pov);
   }
 
   /** The map's weather was read again (the Wall tool's menu, Atlas, a reload): shown in the next frame. */
@@ -8358,7 +8389,8 @@ export class Board {
     // The unseen squares: the players' view always, or the point of view being previewed on the GM's board.
     this.veilPov.object3d.visible = gm && this.povSight !== null;
     this.veilSight.object3d.visible = !revealed && this.sight !== null && !gm;
-    this.weather.show(this.veilPov.object3d.visible ? 'pov' : this.veilSight.object3d.visible ? 'sight' : null);
+    // A Connect player's board (no sight of its own) keeps it off the ground under its fog and darkness, unless a cutscene shows it all.
+    this.weather.show(this.veilPov.object3d.visible ? 'pov' : this.veilSight.object3d.visible || (!gm && !revealed && this.audience === 'player' && this.fogSeen !== null) ? 'sight' : null);
     this.showExplored(viewer, revealed);
     // The GM's player window shows one scene at a time: what is stacked on it is the GM's. A Connect player's own board
     // shows the scenes stacked with theirs, which Connect sends (their form, never what stands on them).

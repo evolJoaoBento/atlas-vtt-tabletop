@@ -4,7 +4,7 @@
  * tokens, rather than stood up as the fog's solid wall.
  */
 import * as THREE from 'three';
-import { fogAreas, type FogOperation } from './fog';
+import { fogAreas, type FogArea, type FogOperation } from './fog';
 
 /** Just over the map and its grid, under everything standing on it. */
 const LIFT = 0.6;
@@ -13,6 +13,8 @@ export class DarknessLayer {
   readonly object3d = new THREE.Group();
   private readonly material = new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.DoubleSide, depthWrite: false });
   private key = '';
+  /** The dark areas now laid (what the weather is kept from). */
+  areas: FogArea[] = [];
 
   constructor() {
     this.object3d.name = 'darkness';
@@ -24,7 +26,8 @@ export class DarknessLayer {
     if (key === this.key) return;
     this.key = key;
     this.clear();
-    for (const area of fogAreas(operations)) {
+    this.areas = fogAreas(operations);
+    for (const area of this.areas) {
       if (area.outer.length < 3) continue;
       const shape = new THREE.Shape(area.outer.map((point) => new THREE.Vector2(point.x, point.y)));
       for (const hole of area.holes) if (hole.length >= 3) shape.holes.push(new THREE.Path(hole.map((point) => new THREE.Vector2(point.x, point.y))));
