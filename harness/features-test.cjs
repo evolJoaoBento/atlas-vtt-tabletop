@@ -14123,6 +14123,86 @@ playerFeature('connect weather', async ({ page, shot }) => {
   check('connect weather: sent again without it, it is gone, with its meshes and the mask', gone.kind === null && gone.meshes === 0 && gone.children === 0 && gone.fogSeen === false, JSON.stringify(gone));
 });
 
+// ── A Connect player's board: the picture the GM's fog wears (`BoardExtras.fogLook`, the picture by asset id) is drawn where the fog covers ──
+playerFeature('connect fog picture', async ({ page, shot }) => {
+  await prepare(page);
+  const tool = (call, arg) => page.evaluate(call, arg);
+  // Unlit, the whole map under fog, the camera straight down over its middle (1400 x 1000).
+  const send = (fogLook, fog = true) => tool(([fogLook, fog]) => {
+    const t = window.playerTest;
+    t.handle.setScene({ ...t.scene, fog: fog ? { f1: { type: 'rectangle', erase: false, order: 1, x: 0, y: 0, width: 1400, height: 1000 } } : {} });
+    t.handle.setExtras({ ...t.extras, lighting: { enabled: false, ambient: 1, ambientColor: null }, ...(fogLook ? { fogLook } : {}) });
+    const { board } = t;
+    board.showFor('player');
+    board.camera.goal.yaw = 0; board.camera.goal.pitch = 1.5; board.camera.goal.target.x = 700; board.camera.goal.target.z = 500; board.camera.goal.distance = 1500; board.camera.snap(); board.wake(true);
+  }, [fogLook, fog]);
+  const info = () => tool(() => ({ ...window.playerTest.board.fogPictureInfo(), made: window.playerTest.board.fogPictures !== null, textures: window.playerTest.board.renderer.info.memory.textures, look: window.playerTest.board.map.fogLook }));
+  const colorsAt = async (spots) => {
+    const points = await tool((spots) => spots.map(([x, y]) => window.playerTest.project(x, y, 30)), spots);
+    const buf = await page.screenshot();
+    return tool(async ([b64, points]) => {
+      const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode();
+      const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+      const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+      return points.map((p) => [...g.getImageData(Math.round(p.x), Math.round(p.y), 1, 1).data].slice(0, 3));
+    }, [buf.toString('base64'), points]);
+  };
+  const which = ([r, g, b]) => (r > 150 && g < 100 && b < 100 ? 'R' : g > 140 && r < 110 && b < 110 ? 'G' : b > 150 && r < 100 && g < 100 ? 'B' : r > 170 && g > 170 && b < 110 ? 'Y' : '?');
+  const FOGPIC = await tool(() => window.playerTest.FOGPIC);
+  const spots = [[350, 250], [1050, 250], [350, 750], [1050, 750]];
+
+  // Nothing sent: plain fog, nothing made.
+  await send(null);
+  await wait(1200);
+  const bare = await info();
+  const blind = await colorsAt(spots);
+  check('connect fog picture: with none sent the fog is plain black and nothing is made for a picture', bare.look.kind === 'plain' && !bare.pictured && !bare.held && !bare.made && blind.every(([r, g, b]) => r < 30 && g < 30 && b < 30), JSON.stringify({ bare, blind }));
+
+  // Stretched over the map: its four quarters are the map's.
+  await send({ picture: FOGPIC, fit: 'stretch' });
+  await wait(1500);
+  const stretched = await colorsAt(spots);
+  await shot('connect-fog-picture-stretch');
+  const made = await info();
+  check('connect fog picture: stretched, the picture lies over the map where the players\' fog covers it (red, green over blue, yellow)', stretched.map(which).join('') === 'RGBY' && made.pictured && made.held, JSON.stringify({ stretched, made }));
+  check('connect fog picture: the look is read as Atlas reads it (the picture\'s asset id where a path would be)', made.look.kind === 'picture' && made.look.path === FOGPIC && made.look.fit.mode === 'stretch', JSON.stringify(made.look));
+
+  // Tiled from the corner at the picture's own size, 256 x 128 at a scale of 1 and half that at 0.5.
+  await send({ picture: FOGPIC, fit: 'tile', scale: 1 });
+  await wait(1000);
+  const tileSpots = [[320, 160], [448, 160], [320, 224], [448, 224], [320 + 512, 160], [448 + 512, 224]];
+  const tiled = await colorsAt(tileSpots);
+  await shot('connect-fog-picture-tile');
+  const same = await info();
+  check('connect fog picture: tiled, it repeats from the map\'s corner at the picture\'s size (red, green, blue, yellow, and again two tiles on), reading nothing again', tiled.map(which).join('') === 'RGBYRY' && same.textures === made.textures, JSON.stringify({ tiled, made, same }));
+  await send({ picture: FOGPIC, fit: 'tile', scale: 4 });
+  await wait(900);
+  const big = await colorsAt([[350, 250], [700, 250], [350, 400], [700, 400]]);
+  check('connect fog picture: the scale sets the tile (at 4 times it is 1024 x 512: red, green, blue, yellow over its four quarters)', big.map(which).join('') === 'RGBY', JSON.stringify(big));
+
+  // A fog that covers nothing shows no picture; fog again, it is there.
+  await send({ picture: FOGPIC, fit: 'stretch' }, false);
+  await wait(900);
+  const open = await colorsAt(spots);
+  check('connect fog picture: with no fog over the ground the picture shows nowhere (the map itself)', open.every((c) => which(c) === '?'), JSON.stringify(open));
+
+  // A picture that never arrives is plain fog.
+  await send({ picture: 'Z'.repeat(43), fit: 'stretch' });
+  await wait(1200);
+  const lost = await info();
+  const lostColors = await colorsAt(spots);
+  check('connect fog picture: a picture that did not arrive leaves the fog plain', !lost.pictured && lostColors.every(([r, g, b]) => r < 30 && g < 30 && b < 30), JSON.stringify({ lost, lostColors }));
+
+  // Sent again without it: plain, the picture's texture let go.
+  await send({ picture: FOGPIC, fit: 'stretch' });
+  await wait(1200);
+  await send(null);
+  await wait(1000);
+  const gone = await info();
+  const goneColors = await colorsAt(spots);
+  check('connect fog picture: sent again without it, the fog is plain and the texture let go', !gone.pictured && !gone.held && gone.textures <= made.textures - 1 && goneColors.every(([r, g, b]) => r < 30 && g < 30 && b < 30), JSON.stringify({ gone, made, goneColors }));
+});
+
 // ── The Wall tool's Rooms mode, polish: the rock's shade, the ring under a still pointer ────────────────────────────────
 feature('wall tool rooms polish', async ({ page }) => {
   const tool = (call, arg) => page.evaluate(call, arg);

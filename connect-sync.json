@@ -1,6 +1,6 @@
 {
   "connect": {
-    "commit": "adec4375e93c6d33801a465cb8b163efd976204c"
+    "commit": "13b3a43c2f510a62a8d4c20f7152bb922689c914"
   },
   "files": {
     "packages/atlas-shared/README.md": "4fde8a0601b6ef91d03051dbbda39e0faecf5ada86f9c7ccbad71308c6b70c5e",
@@ -111,6 +111,6 @@
     "packages/atlas-host/src/sheets/templateSheets.ts": "f097aaa600f5b946d89c80d4c51d0ee1d351f57a997826f1092bb181e2e00968",
     "packages/atlas-host/src/spellMeasure.ts": "38e26a2689d5712ac4232389499730a6faff6efb4fcc940cdd3490c3437bb687",
     "packages/atlas-host/src/wake.ts": "28986ec0911ac5e18b9cab496d71f8ad56f2f22c2a05edc2e4b70b8c77798cb2",
-    "src/connectWire.ts": "1a24ad5e2a3d5a3bb1686a680590f4b7992f155ede57b578678219effd47901c"
+    "src/connectWire.ts": "540fb60d54681fc1e1f2b8e19d268fd63e5667576f7afe8eebbbaee9623c8258"
   }
 }

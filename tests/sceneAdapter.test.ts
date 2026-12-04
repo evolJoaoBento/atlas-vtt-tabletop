@@ -235,3 +235,13 @@ test('a lift of the darkness is a few rectangles for a few cells, and none where
   assert.equal(liftOf(new Map([['a', cells((c, r) => c >= 10 && c < 40 && r >= 5 && r < 30 && !(c === 20 && r === 10))]]), 1).length, 4);
   assert.equal(liftOf(new Map([['a', cells((c, r) => (c + r) % 2 === 0)]]), 1).length, 0);
 });
+
+test("the picture the GM's fog wears reaches the board's map as Atlas reads a scene file's look: the asset id where a path would be, a tile scale in its range, plain where none", () => {
+  const look = (fogLook?: unknown) => boardFromScene(scene(), { ...extras, ...(fogLook === undefined ? {} : { fogLook }) } as BoardExtras).map.fogLook;
+  assert.deepEqual(look(), { kind: 'plain' });
+  assert.deepEqual(look({ picture: 'PIC', fit: 'stretch' }), { kind: 'picture', path: 'PIC', fit: { mode: 'stretch' } });
+  assert.deepEqual(look({ picture: 'PIC', fit: 'tile', scale: 0.5 }), { kind: 'picture', path: 'PIC', fit: { mode: 'tile', scale: 0.5 } });
+  assert.deepEqual(look({ picture: 'PIC', fit: 'tile', scale: 9 }), { kind: 'picture', path: 'PIC', fit: { mode: 'tile', scale: 4 } });
+  assert.deepEqual(look({ picture: '', fit: 'stretch' }), { kind: 'plain' });
+  assert.deepEqual(look({ fit: 'tile' }), { kind: 'plain' });
+});

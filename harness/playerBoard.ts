@@ -51,6 +51,7 @@ const MAP2 = 'N'.repeat(43);
 const ART = 'A'.repeat(43);
 const GLB = 'G'.repeat(43);
 const TEX = 'T'.repeat(43);
+const FOGPIC = 'F'.repeat(43);
 
 const scene = {
   sceneId: 's1',
@@ -84,6 +85,13 @@ async function main(): Promise<void> {
   late.set(MAP, drawn(1400, 1000, (context) => { context.fillStyle = '#9c8a6e'; context.fillRect(0, 0, 1400, 1000); }));
   files.set(MAP2, drawn(1000, 800, (context) => { context.fillStyle = '#6e8a9c'; context.fillRect(0, 0, 1000, 800); }));
   files.set(ART, drawn(64, 64, (context) => { context.fillStyle = '#3a8a3a'; context.fillRect(0, 0, 64, 64); }));
+  // The picture the GM's fog wears (Atlas 0.22's fog look), as a Connect player is given it: held by asset id. Four plain quarters (red, green over blue, yellow).
+  files.set(FOGPIC, drawn(256, 128, (context) => {
+    context.fillStyle = '#d02020'; context.fillRect(0, 0, 128, 64);
+    context.fillStyle = '#20c020'; context.fillRect(128, 0, 128, 64);
+    context.fillStyle = '#2020d0'; context.fillRect(0, 64, 128, 64);
+    context.fillStyle = '#e0e020'; context.fillRect(128, 64, 128, 64);
+  }));
   files.set(GLB, await heroGlb());
   files.set(TEX, drawn(64, 64, (context) => { context.fillStyle = '#884422'; context.fillRect(0, 0, 64, 64); }));
   const record = {
@@ -181,7 +189,7 @@ async function main(): Promise<void> {
   }
   files.set('W'.repeat(43), URL.createObjectURL(new Blob([await encodeLayer(thin.props, layers.size, document)], { type: 'image/png' })));
   const paintedProps = { ...painted, props: PROPS, settings: { ...painted.settings, props: [{ name: 'Pines', props: [TREE], density: 4, scale: 1 }] } };
-  Object.assign(window, { playerTest: { handle, board, record, project, deliver, scene, extras, files, late, hold, spawn, setSpellNotes, painted, paintedProps, PROPS, MAP, MAP2, ready: true } });
+  Object.assign(window, { playerTest: { handle, board, record, project, deliver, scene, extras, files, late, hold, spawn, setSpellNotes, painted, paintedProps, PROPS, MAP, MAP2, FOGPIC, ready: true } });
 }
 
 main().catch((error: unknown) => { (window as unknown as { boardError: string }).boardError = String(error); console.error(error); });

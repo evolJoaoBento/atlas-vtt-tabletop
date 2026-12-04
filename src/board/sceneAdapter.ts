@@ -12,6 +12,7 @@ import type { ElevationLayerData } from './elevationLayer';
 import type { CollectionRules, ConditionDefinition } from './conditions';
 import type { FogOperation } from './fog';
 import { readSceneWeather } from '../atlasPort/app/lighting/sceneWeather';
+import { readBoardFogLook } from './mapModel';
 import { readInitiative, DEFAULT_INITIATIVE_RULES } from './initiative';
 import type { BoardGrid, BoardIcon, BoardInk, BoardMap, BoardPin, BoardText, BoardToken, Meter } from './mapModel';
 import type { ResourceDefinition } from './resources';
@@ -449,6 +450,8 @@ export function boardFromScene(scene: PlayerSceneLike, given: BoardExtras | null
       lighting: extras ? { ...extras.lighting } : { enabled: false, ambient: 1, ambientColor: null },
       // The scene's weather as Connect sent it, read as Atlas reads it (a kind this board does not know, or a number that is none, reads as none or the start's).
       weather: readSceneWeather(extras?.weather),
+      // The picture the GM's fog wears as Connect sent it (its asset id where a path would be: the players' host reads it by that id), read as Atlas reads a scene file's look.
+      fogLook: readBoardFogLook(extras?.fogLook),
       // The GM's light zones as Connect sent them: the board lights them as it does the GM's (`zoneLight.ts`).
       ...(extras?.zones?.length ? { zones: extras.zones.map((zone, i) => ({ id: `zone-${i}`, kind: 'light-zone' as const, polygon: zone.polygon.map((p) => ({ ...p })), ambient: zone.ambient, ...(zone.ambientColor ? { ambientColor: zone.ambientColor } : {}) })) } : {}),
       rawGrid: null,
