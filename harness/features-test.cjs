@@ -15287,8 +15287,8 @@ feature('weather off', async ({ page }) => {
   const { tool, set, aim } = weatherHelpers(page);
   await aim();
   // The weather reads the zone picture's two neutral textures once (the floor's, kept for good): made before the count starts.
-  await set({ kind: 'snow', direction: 135, speed: 0.3, density: 0.5 }, 500);
-  await set(null, 500);
+  await set({ kind: 'snow', direction: 135, speed: 0.3, density: 0.5 }, 2500);
+  await set(null, 700);
   await wait(300);
   const memory = () => tool(() => { const { geometries, textures } = window.boardTest.board.renderer.info.memory; const { board } = window.boardTest; return { geometries, textures, programs: board.renderer.info.programs.length }; });
   const base = await memory();
