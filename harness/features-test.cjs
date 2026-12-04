@@ -15448,3 +15448,196 @@ feature('weather cost', async ({ page }) => {
   await set(null, 300);
 });
 
+
+// ── The fog's look (Atlas 0.22): the More menu's section, and the picture the fog wears where it covers ──────────────────────────
+const fogPictureHelpers = (page) => {
+  const tool = (call, arg) => page.evaluate(call, arg);
+  /** The map under fog, seen from nearly above with the camera over its middle; the GM sees the fog at `opacity`. */
+  const stage = async (opacity = 1) => {
+    await tool((opacity) => {
+      const { board, modes, fog } = window.boardTest;
+      fog.reset();
+      modes.on = true; modes.mode = 'edit';
+      board.map.fog = [{ id: 'cover', type: 'rectangle', timestamp: 1, isErasing: false, offsetX: 0, offsetY: 0, x: -400, y: -400, width: 2200, height: 1800 }];
+      fog.state.gmOpacity = opacity;
+      board.refreshFogOpacity();
+      board.refresh();
+      board.camera.goal.yaw = 0; board.camera.goal.pitch = 1.5; board.camera.goal.target.x = 700; board.camera.goal.target.z = 500; board.camera.goal.distance = 1500; board.camera.snap(); board.wake(true);
+    }, opacity);
+    await wait(900);
+  };
+  const look = (value) => tool((value) => { window.boardTest.pinStore.getState().setFogLook(value); window.boardTest.board.wake(true); }, value);
+  /** The colours of the page at `points` (screen pixels), read from a screenshot. */
+  const colorsAt = async (points, clip = undefined) => {
+    const buf = await page.screenshot(clip ? { clip } : {});
+    return tool(async ([b64, points, origin]) => {
+      const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode();
+      const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+      const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+      return points.map((p) => [...g.getImageData(Math.round(p.x - origin.x), Math.round(p.y - origin.y), 1, 1).data].slice(0, 3));
+    }, [buf.toString('base64'), points, { x: clip?.x ?? 0, y: clip?.y ?? 0 }]);
+  };
+  const at = (points, h = 30) => tool(([points, h]) => points.map(([x, y]) => window.boardTest.project(x, y, h)), [points, h]);
+  /** Which of the picture's four colours a pixel is: R(ed), G(reen), B(lue), Y(ellow), or '?' . */
+  const which = ([r, g, b]) => (r > 150 && g < 100 && b < 100 ? 'R' : g > 140 && r < 110 && b < 110 ? 'G' : b > 150 && r < 100 && g < 100 ? 'B' : r > 170 && g > 170 && b < 110 ? 'Y' : '?');
+  return { tool, stage, look, colorsAt, at, which };
+};
+
+feature('fog picture menu', async ({ page, shot }) => {
+  const { tool, look } = fogPictureHelpers(page);
+  const q = (selector) => page.locator(selector);
+  await tool(() => { const { board, modes, fog } = window.boardTest; fog.reset(); modes.on = true; modes.mode = 'edit'; board.toolbarActions().fog.start(); board.refreshToolbar(); });
+  await q('.atlas-tabletop-fog-bars [data-fog-popover="more"]').click();
+  await wait(300);
+  const section = () => tool(() => {
+    const panel = document.querySelector('.atlas-tabletop-fog-popover--more');
+    const groups = [...panel.querySelectorAll('.atlas-tabletop-fog-look [role="radiogroup"], .atlas-tabletop-fog-look [role="tablist"], .atlas-tabletop-fog-look .atlas-segmented')].map((g) => g.getAttribute('aria-label'));
+    const buttons = [...panel.querySelectorAll('.atlas-tabletop-fog-look button')].map((b) => [b.textContent.trim() || b.getAttribute('aria-label'), b.disabled || b.getAttribute('aria-disabled') === 'true', b.getAttribute('aria-checked') ?? b.getAttribute('aria-pressed') ?? b.dataset.state ?? '']);
+    const slider = panel.querySelector('.atlas-tabletop-fog-look [role="slider"], .atlas-tabletop-fog-look input[type=range]');
+    return { shown: !panel.hidden, before: !!panel.querySelector('.atlas-tabletop-fog-look') && panel.firstElementChild.className.includes('fog-look'), groups, buttons, slider: slider ? [slider.getAttribute('aria-valuenow') ?? slider.value, String(slider.hasAttribute('data-disabled') || slider.getAttribute('aria-disabled') === 'true' || slider.disabled === true || slider.closest('[data-disabled]') !== null)] : null };
+  });
+  const plain = await section();
+  console.log('FOG LOOK MENU PLAIN', JSON.stringify(plain));
+  check('fog picture menu: the More menu opens with Atlas\'s fog look section first (Plain, Picture, Choose picture, Stretch, Tile, Tile size)', plain.shown && plain.before && plain.buttons.map((b) => b[0]).join('|').startsWith('Plain|Picture|Choose picture|Stretch|Tile'), JSON.stringify(plain));
+  check('fog picture menu: with plain fog the picture\'s rows are there, off', plain.buttons.filter((b) => /Choose picture|Stretch|Tile/.test(b[0])).every((b) => b[1]) && plain.slider && plain.slider[1] === 'true', JSON.stringify(plain));
+  await shot('fog-look-menu');
+  // Picture with no picture kept asks for one: the vault of the harness has no images, so nothing is written.
+  const writes = () => tool(() => window.boardTest.fogLookRecord.writes);
+  const steps = () => tool(() => window.boardTest.pinStore.temporal?.getState?.().pastStates?.length ?? null);
+  const w0 = await writes();
+  await q('.atlas-tabletop-fog-look button:has-text("Picture")').first().click();
+  await wait(300);
+  check('fog picture menu: Picture with none kept asks for one (the closed menu, no write while none is chosen)', (await writes()) === w0 && (await tool(() => document.querySelector('.atlas-tabletop-fog-popover--more').hidden)), String(await writes()));
+  // What the picker hands back is written as Atlas writes it.
+  await tool(() => { const { board } = window.boardTest; board.toolbar?.fogBars?.closePopovers?.(); });
+  const s0 = await steps();
+  await look({ kind: 'picture', path: 'fogpic.png', fit: { mode: 'stretch' } });
+  await q('.atlas-tabletop-fog-bars [data-fog-popover="more"]').click();
+  await wait(300);
+  const picture = await section();
+  check('fog picture menu: with a picture its rows come on (Choose picture names the file, Stretch is chosen)', picture.buttons.filter((b) => /fogpic|Stretch|Tile/.test(b[0])).every((b) => !b[1]) && picture.buttons.some((b) => b[0] === 'fogpic.png') && picture.buttons.find((b) => b[0] === 'Stretch')[2] !== picture.buttons.find((b) => b[0] === 'Tile')[2], JSON.stringify(picture));
+  const w1 = await writes();
+  await q('.atlas-tabletop-fog-look button:has-text("Tile")').first().click();
+  await wait(300);
+  const tiled = await tool(() => window.boardTest.pinStore.getState().fogLook);
+  check('fog picture menu: Tile is written to the scene at the tile\'s own size (a scale of 1)', JSON.stringify(tiled) === JSON.stringify({ kind: 'picture', path: 'fogpic.png', fit: { mode: 'tile', scale: 1 } }) && (await writes()) === w1 + 1, JSON.stringify(tiled));
+  const slider = q('.atlas-tabletop-fog-look [role="slider"]').first();
+  await slider.focus();
+  for (let i = 0; i < 5; i += 1) await page.keyboard.press('ArrowLeft');
+  await wait(300);
+  const smaller = await tool(() => window.boardTest.pinStore.getState().fogLook);
+  check('fog picture menu: the tile size slider writes a scale to the scene as it moves (steps of 10 %)', smaller.fit.mode === 'tile' && Math.abs(smaller.fit.scale - 0.5) < 0.001, JSON.stringify(smaller));
+  await q('.atlas-tabletop-fog-look button:has-text("Plain")').first().click();
+  await wait(300);
+  check('fog picture menu: Plain sets plain fog', await tool(() => window.boardTest.pinStore.getState().fogLook.kind) === 'plain');
+  await q('.atlas-tabletop-fog-look button:has-text("Picture")').first().click();
+  await wait(300);
+  const back = await tool(() => window.boardTest.pinStore.getState().fogLook);
+  check('fog picture menu: Picture brings back the picture chosen last, laid as it was', back.kind === 'picture' && back.path === 'fogpic.png' && back.fit.mode === 'tile' && Math.abs(back.fit.scale - 0.5) < 0.001, JSON.stringify(back));
+  check('fog picture menu: the fog\'s look is never an undo step (Atlas keeps it out of history)', (await steps()) === s0, JSON.stringify([s0, await steps()]));
+  await look({ kind: 'plain' });
+});
+
+feature('fog picture look', async ({ page, shot }) => {
+  const { tool, stage, look, colorsAt, at, which } = fogPictureHelpers(page);
+  const info = () => tool(() => ({ ...window.boardTest.board.fogPictureInfo(), made: window.boardTest.board.fogPictures !== null, textures: window.boardTest.board.renderer.info.memory.textures, shader: window.boardTest.board.fog.pictured }));
+  await stage(1);
+  const bare = await info();
+  check('fog picture: plain fog makes nothing (no picture kept, none asked for, the fog shader without it)', !bare.pictured && !bare.held && !bare.made && !bare.shader, JSON.stringify(bare));
+  const spots = [[350, 250], [1050, 250], [350, 750], [1050, 750]];
+  const blind = await colorsAt(await at(spots));
+  check('fog picture: plain fog is black where it covers', blind.every(([r, g, b]) => r < 30 && g < 30 && b < 30), JSON.stringify(blind));
+  // Stretched over the map: its four quarters are the map's.
+  await look({ kind: 'picture', path: 'fogpic.png', fit: { mode: 'stretch' } });
+  await wait(1200);
+  const stretched = await colorsAt(await at(spots));
+  await shot('fog-picture-stretch');
+  check('fog picture: stretched, the picture lies over the map (red, green over blue, yellow, the top of the picture at the top of the map)', stretched.map(which).join('') === 'RGBY', JSON.stringify(stretched));
+  const made = await info();
+  check('fog picture: it is read once and held (one more texture, the fog shader with the picture)', made.pictured && made.held && made.textures === bare.textures + 1 && made.shader, JSON.stringify({ bare, made }));
+  // Tiled: from the map's top left corner, 256 by 128 at a scale of 1.
+  await look({ kind: 'picture', path: 'fogpic.png', fit: { mode: 'tile', scale: 1 } });
+  await wait(900);
+  const tileSpots = [[320, 160], [448, 160], [320, 224], [448, 224], [320 + 512, 160], [448 + 512, 224]];
+  const tiled = await colorsAt(await at(tileSpots));
+  await shot('fog-picture-tile');
+  check('fog picture: tiled at the picture\'s size, it repeats from the map\'s corner (red, green, blue, yellow, and again two tiles on)', tiled.map(which).join('') === 'RGBYRY', JSON.stringify(tiled));
+  const same = await info();
+  check('fog picture: laying it another way reads nothing again', same.textures === made.textures && same.held, JSON.stringify({ made, same }));
+  // Half the size: the tile is 128 by 64, so the same spots fall in other quarters.
+  await look({ kind: 'picture', path: 'fogpic.png', fit: { mode: 'tile', scale: 0.5 } });
+  await wait(900);
+  const small = await colorsAt(await at([[350, 250], [1050, 250]], 30));
+  check('fog picture: the tile size sets the tile (at half size the spots that were red and green are yellow and yellow-or-blue)', small.map(which).join('') !== 'RG' && small.every((c) => which(c) !== '?'), JSON.stringify(small));
+  // The GM sees the fog at its opacity: at 100 % the picture whole, below it blended with the map as Atlas blends.
+  await tool(() => { const { fog, board } = window.boardTest; fog.state.gmOpacity = 0.5; board.refreshFogOpacity(); });
+  await look({ kind: 'picture', path: 'fogpic.png', fit: { mode: 'stretch' } });
+  await wait(900);
+  const half = await colorsAt(await at(spots));
+  const strengths = await tool(() => window.boardTest.board.fog.material.uniforms.uStrength.value);
+  check('fog picture: at 50 % the GM sees the picture through the fog (its colours, softened over the map), at 100 % whole', strengths === 0.5 && half.every(([r, g, b], i) => { const full = stretched[i]; return Math.abs(r - full[0]) + Math.abs(g - full[1]) + Math.abs(b - full[2]) > 40 && Math.max(r, g, b) - Math.min(r, g, b) > 25; }), JSON.stringify({ half, stretched }));
+  await tool(() => { const { fog, board } = window.boardTest; fog.state.gmOpacity = 1; board.refreshFogOpacity(); board.wake(true); });
+  await wait(600);
+  // The players' window shows the picture at full strength, whatever the GM sees.
+  await tool(() => { const { board } = window.boardTest; const stage = document.createElement('div'); stage.id = 'fog-stage'; stage.style.cssText = 'position:fixed;left:0;top:0;width:480px;height:300px;z-index:1'; document.body.appendChild(stage); board.attachPlayer(stage); board.wake(true); });
+  await wait(1200);
+  await tool(() => { window.boardTest.fog.state.gmOpacity = 0.2; window.boardTest.board.refreshFogOpacity(); });
+  await wait(900);
+  const share = async () => {
+    const buf = await page.screenshot({ clip: { x: 0, y: 0, width: 480, height: 300 } });
+    return tool(async (b64) => {
+      const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode();
+      const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+      const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+      const d = g.getImageData(0, 0, c.width, c.height).data; let near = 0, black = 0;
+      const colors = [[208, 32, 32], [32, 192, 32], [32, 32, 208], [224, 224, 32]];
+      for (let i = 0; i < d.length; i += 4) { if (colors.some((k) => Math.abs(d[i] - k[0]) + Math.abs(d[i + 1] - k[1]) + Math.abs(d[i + 2] - k[2]) < 60)) near++; if (d[i] + d[i + 1] + d[i + 2] < 45) black++; }
+      return { near: near / (d.length / 4), black: black / (d.length / 4) };
+    }, buf.toString('base64'));
+  };
+  const players = await share();
+  await shot('fog-picture-players');
+  check('fog picture: the players\' window shows the picture whole where the fog covers (most of its pixels are the picture\'s own colours, whatever the GM\'s fog opacity)', players.near > 0.5, JSON.stringify(players));
+  await look({ kind: 'plain' });
+  await wait(900);
+  const plainPlayers = await share();
+  check('fog picture: plain again, the players\' window is black fog', plainPlayers.near < 0.05 && plainPlayers.black > 0.5, JSON.stringify(plainPlayers));
+  await tool(() => { window.boardTest.board.detachPlayer(); document.getElementById('fog-stage')?.remove(); window.boardTest.fog.state.gmOpacity = 0.5; window.boardTest.board.refreshFogOpacity(); });
+  const gone = await info();
+  check('fog picture: plain again lets the picture go (its texture freed, the fog shader plain)', !gone.pictured && !gone.held && !gone.shader && gone.textures <= bare.textures, JSON.stringify({ bare, gone }));
+  // A picture that is no longer in the vault is plain fog (Atlas: `shownFogLook`).
+  await look({ kind: 'picture', path: 'gone.png', fit: { mode: 'stretch' } });
+  await wait(600);
+  const missing = await info();
+  check('fog picture: a picture whose file is gone from the vault is plain fog', !missing.pictured && !missing.held, JSON.stringify(missing));
+  // The map's own file (the other way Atlas holds it: `picture`, `fit`, `scale`) reads to the same look.
+  const read = await tool(() => { const { readMap } = window.boardTest; const base = { objects: { tokens: {}, pins: {} } }; const a = readMap('m.atlasmap', JSON.stringify({ state: { ...base, fogLook: { picture: 'fogpic.png', fit: 'tile', scale: 9 } } })); const b = readMap('m.atlasmap', JSON.stringify({ state: base })); return [a.fogLook, b.fogLook]; });
+  check('fog picture: a map file\'s fog look is read as Atlas reads it (a scale into its range, plain where there is none)', read[0]?.kind === 'picture' && read[0].path === 'fogpic.png' && read[0].fit.mode === 'tile' && read[0].fit.scale === 4 && read[1]?.kind === 'plain', JSON.stringify(read));
+  await look({ kind: 'plain' });
+});
+
+feature('fog picture cost', async ({ page }) => {
+  const { tool, stage, look } = fogPictureHelpers(page);
+  await stage(1);
+  const turn = (cpu) => tool((cpu) => new Promise((resolve) => {
+    const { board } = window.boardTest;
+    const draw = board.renderer.render, tilt = board.tilt?.render;
+    if (cpu) { board.renderer.render = () => {}; if (board.tilt) board.tilt.render = () => {}; }
+    const applied = board.applyFogLook; let asked = 0; board.applyFogLook = (...args) => { asked += 1; return applied.apply(board, args); };
+    const times = []; let last = performance.now(), n = 0;
+    const step = () => { const now = performance.now(); times.push(now - last); last = now; board.camera.goal.yaw += 0.03; board.camera.snap(); board.wake(); if (++n < 160) requestAnimationFrame(step); else { board.renderer.render = draw; if (board.tilt) board.tilt.render = tilt; board.applyFogLook = applied; const t = times.slice(10).sort((a, b) => a - b); resolve({ median: t[Math.floor(t.length / 2)], p90: t[Math.floor(t.length * 0.9)], asked }); } };
+    requestAnimationFrame(step);
+  }), cpu);
+  await turn(true);
+  const off = await turn(true);
+  const offFull = await turn(false);
+  await look({ kind: 'picture', path: 'fogpic.png', fit: { mode: 'tile', scale: 1 } });
+  await wait(1200);
+  await turn(true);
+  const on = await turn(true);
+  const onFull = await turn(false);
+  console.log('FOG PICTURE FRAME TIME', JSON.stringify({ off, on, offFull, onFull }));
+  check('fog picture cost: turning the camera under a picture costs the board within 2 ms of plain fog (median, its own work per frame) and asks nothing of the look in any frame', on.median - off.median <= 2 && on.asked === 0 && off.asked === 0, JSON.stringify({ off, on }));
+  check('fog picture cost: and the whole frame with the picture stays within twice the plain fog\'s (median, software GL)', onFull.median <= offFull.median * 2 + 5, JSON.stringify({ offFull, onFull }));
+  await look({ kind: 'plain' });
+});

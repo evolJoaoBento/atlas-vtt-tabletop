@@ -16,6 +16,7 @@
 import * as THREE from 'three';
 import { fogAreas, type FogArea, type FogOperation } from './fog';
 import { cloudFrame, cloudNoise, type CloudFrame } from './fogCloud';
+import type { FogArt } from './fogPicture';
 import { DEFAULT_GM_FOG_OPACITY, readGmFogOpacity } from '../atlasPort/gmFogOpacity';
 
 /** Atlas shows the GM the fog at half strength unless the GM chose otherwise (its setting `getGmFogOpacity`). */
@@ -46,6 +47,15 @@ uniform float uHeight;
 uniform float uCell;
 uniform float uStrength;
 varying vec3 vWorld;
+#ifdef PICTURE
+// The fog's picture (Atlas's fog look), laid on the map: stretched over its rectangle or repeated from its corner.
+uniform sampler2D uPicture;
+uniform vec4 uRect;
+vec3 picture(vec2 xz) {
+  vec2 t = (xz - uRect.xy) / uRect.zw;
+  return texture2D(uPicture, vec2(t.x, 1.0 - t.y)).rgb;
+}
+#endif
 
 // How deep in the cloud a point of the map is: 1 well inside the fog, 0.5 on its outline, 0 a little past it.
 float shape(vec2 xz) {
@@ -70,6 +80,10 @@ void main() {
 
   float stepLength = (far - near) / ${STEPS}.0;
   float crossed = 0.0;
+#ifdef PICTURE
+  vec2 where = vec2(0.0);
+  float weight = 0.0;
+#endif
   for (int i = 0; i < ${STEPS}; i++) {
     vec3 p = origin + dir * (near + (float(i) + 0.5) * stepLength);
     float c = shape(p.xz);
@@ -77,17 +91,30 @@ void main() {
     float top = uFloor + uHeight * smoothstep(0.0, 0.75, c);
     float density = smoothstep(0.05, 0.5, c) * clamp((top - p.y) / (uCell * 0.35), 0.0, 1.0);
     crossed += density * stepLength;
+#ifdef PICTURE
+    where += p.xz * density;
+    weight += density;
+#endif
   }
   float alpha = 1.0 - exp(-crossed * 4.0 / uCell);
 
+  // Black fog; a picture's colour where the fog has one, taken where the ray is deepest in the cloud.
+  vec3 color = vec3(0.0);
+#ifdef PICTURE
+  if (weight > 0.0001) color = picture(where / weight);
+#endif
   // Where the ray meets the map under the fog, the fog hides it completely (only the soft edge past it shows the map).
   if (dir.y < 0.0) {
     vec3 ground = origin + dir * ((uFloor - origin.y) / dir.y);
-    alpha = max(alpha, smoothstep(0.3, 0.5, shape(ground.xz)));
+    float covered = smoothstep(0.3, 0.5, shape(ground.xz));
+#ifdef PICTURE
+    color = mix(color, picture(ground.xz), clamp((covered - alpha) / max(covered, 0.0001), 0.0, 1.0));
+#endif
+    alpha = max(alpha, covered);
   }
   alpha *= uStrength;
   if (alpha < 0.003) discard;
-  gl_FragColor = vec4(0.0, 0.0, 0.0, alpha);
+  gl_FragColor = vec4(color, alpha);
 }`;
 
 export class FogVolume {
@@ -126,6 +153,8 @@ export class FogVolume {
         uHeight: { value: 0 },
         uCell: { value: 70 },
         uStrength: { value: GM_STRENGTH },
+        uPicture: { value: null },
+        uRect: { value: new THREE.Vector4(0, 0, 1, 1) },
       },
       transparent: true,
       depthWrite: false,
@@ -163,6 +192,27 @@ export class FogVolume {
     this.cloud = new THREE.Mesh(geometry, this.material);
     this.cloud.renderOrder = 5;
     this.object3d.add(this.cloud);
+  }
+
+  /**
+   * Dresses the fog in a picture (Atlas's fog look) where it covers, or back in plain black (null). The shader is compiled with the
+   * picture only while there is one, so plain fog costs nothing more than it did.
+   */
+  setPicture(art: FogArt | null): void {
+    const uniforms = this.material.uniforms;
+    const had = this.material.defines?.PICTURE !== undefined;
+    if (art) {
+      uniforms.uPicture.value = art.texture;
+      (uniforms.uRect.value as THREE.Vector4).set(...art.rect);
+    } else uniforms.uPicture.value = null;
+    if (had === (art !== null)) return;
+    this.material.defines = art ? { PICTURE: '' } : {};
+    this.material.needsUpdate = true;
+  }
+
+  /** Whether the fog wears a picture now. */
+  get pictured(): boolean {
+    return this.material.defines?.PICTURE !== undefined;
   }
 
   /** How strong the GM sees the fog (Atlas's "Fog opacity in GM view", 0.1 to 1); players always see it whole. */

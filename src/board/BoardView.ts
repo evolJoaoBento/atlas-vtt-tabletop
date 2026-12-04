@@ -47,7 +47,7 @@ import { ASSETS_METADATA_PATH, collectionOf, emptyRules, readCollectionRules, ty
 import { beginHistoryTransaction, endHistoryTransaction } from '../atlasPort/app/stores/history';
 import { LEVEL_KEY, capToReach, levelName, levelRise, onFirstLevel, onLevelRecord, propsOnLevel, resolveLevel } from './levels';
 import { readSceneWeather } from '../atlasPort/app/lighting/sceneWeather';
-import { mapStateChanged, readMap, readMapAnnotations, readMapLights, readMapMeasures, readMapState, readMapWalls, readMapZones, type BoardMap, type BoardToken } from './mapModel';
+import { mapStateChanged, readBoardFogLook, readMap, readMapAnnotations, readMapLights, readMapMeasures, readMapState, readMapWalls, readMapZones, type BoardMap, type BoardToken } from './mapModel';
 import { feetPerSquare, readMeasurement } from './measure';
 import { reconcileSpells } from './spellReconciler';
 import { defeatedResources, isDefeated, tokenFromFile } from './resources';
@@ -62,6 +62,7 @@ import { BoardDrawBars } from './drawToolBar';
 import { BoardWallTool } from './wallTool';
 import { BoardWallBars } from './wallToolBar';
 import { BoardWeatherMenu } from './weatherMenu';
+import { BoardFogLookMenu } from './fogLookMenu';
 import { presentToEntry } from './sessionMenus';
 import { SpellAskModal } from '../spellAskModal';
 import { conditionChange, conditionStep, resetChange, type ConditionFields } from './tokenEdits';
@@ -314,6 +315,7 @@ export class BoardView extends ItemView {
   private wallTool: BoardWallTool | null = null;
   private wallBars: BoardWallBars | null = null;
   private weatherMenu: BoardWeatherMenu | null = null;
+  private fogLookMenu: BoardFogLookMenu | null = null;
   /** What players have explored of this map, to draw and to edit with the Wall tool's Explored memory mode (`exploredMemory.ts`). */
   private explored: BoardExplored | null = null;
   /**
@@ -585,6 +587,8 @@ export class BoardView extends ItemView {
     this.wallBars = null;
     this.weatherMenu?.dispose();
     this.weatherMenu = null;
+    this.fogLookMenu?.dispose();
+    this.fogLookMenu = null;
     this.wallTool?.dispose();
     this.wallTool = null;
     this.drawSelection?.dispose();
@@ -2072,6 +2076,12 @@ export class BoardView extends ItemView {
         this.weatherMenu?.dispose();
         this.weatherMenu = new BoardWeatherMenu(slot, this.app, this.wallToolOf());
       },
+      // The fog's look, in the fog tool's More menu.
+      fogLookMenu: (slot, closeMenu) => {
+        this.fogLookMenu?.dispose();
+        this.fogLookMenu = new BoardFogLookMenu(slot, this.app, this.wallToolOf(), closeMenu);
+      },
+      fileExists: (path) => this.app.vault.getAbstractFileByPath(path) instanceof TFile,
       wallHotkey: () => { const key = boardBinding(new AtlasBridge(this.app).hotkey('wall')); return key ? formatHotkey(key) : null; },
       // Drawings selected with the Move tool: Atlas's actions for them, its menu and the bar under them.
       drawSelection: this.drawSelectionOf(),
@@ -2580,6 +2590,7 @@ export class BoardView extends ItemView {
       let builtSurfaces = (view.atlasStore.getState().objects as { levelSurfaces?: unknown } | undefined)?.levelSurfaces;
       let builtLights = (view.atlasStore.getState().objects as { lights?: unknown } | undefined)?.lights;
       let builtWeather = (view.atlasStore.getState() as unknown as { weather?: unknown }).weather;
+      let builtFogLook = (view.atlasStore.getState() as unknown as { fogLook?: unknown }).fogLook;
       let derived = view.atlasStore.getState().objects;
       let extrasOf3d = view.atlasStore.getState().objects;
       let gmView = readGmView(view.atlasStore.getState());
@@ -2625,6 +2636,16 @@ export class BoardView extends ItemView {
           if (map && map.path === this.path && state.mapLoaded !== false && state.isMapLoading !== true) {
             map.weather = readSceneWeather(weatherNow);
             this.board?.weatherChanged();
+          }
+        }
+        // The fog's look set in the fog tool's More menu (the board's, Atlas's own, a reload): drawn at once, ahead of the map's next read.
+        const fogLookNow = (state as unknown as { fogLook?: unknown }).fogLook;
+        if (fogLookNow !== builtFogLook) {
+          builtFogLook = fogLookNow;
+          const map = this.map;
+          if (map && map.path === this.path && state.mapLoaded !== false && state.isMapLoading !== true) {
+            map.fogLook = readBoardFogLook(fogLookNow);
+            this.board?.fogLookChanged();
           }
         }
         // A light zone drawn, reshaped, set or taken off (the board's Light zones mode, Atlas, an undo): its light shows at once.

@@ -43,7 +43,6 @@ export type FeatureTerrain<_A = any, _B = any, _C = any> = any;
 export type FieldPath<_A = any, _B = any, _C = any> = any;
 export type FloorsChoice<_A = any, _B = any, _C = any> = any;
 export type FloorsRequest<_A = any, _B = any, _C = any> = any;
-export type FogLook<_A = any, _B = any, _C = any> = any;
 export type FramePlacement<_A = any, _B = any, _C = any> = any;
 export type GridGeometry<_A = any, _B = any, _C = any> = any;
 export type GridState<_A = any, _B = any, _C = any> = any;

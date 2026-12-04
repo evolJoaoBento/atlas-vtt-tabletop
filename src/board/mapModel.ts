@@ -6,6 +6,7 @@
  */
 import { lightZoneList } from '../atlasPort/app/lighting/lightZones';
 import { readSceneWeather, type SceneWeather } from '../atlasPort/app/lighting/sceneWeather';
+import { fogLookForFile, PLAIN_FOG_LOOK, readFogLook, type FogLook } from '../atlasPort/app/fog/fogLook';
 import type { LightZone } from '../atlasPort/app/types/lightingTypes';
 import { readLevelAlignment, readMapStretch, type MapStretch } from './mapStretch';
 import { readFog, type FogOperation } from './fog';
@@ -234,6 +235,8 @@ export interface BoardMap {
   lighting: SceneLighting;
   /** The weather over the scene (Atlas 0.22): none, or a kind with the wind's direction and speed and a density. Unset: none. */
   weather?: SceneWeather | null;
+  /** What the fog looks like where it covers (Atlas 0.22): plain, or a picture of the vault, stretched over the map or tiled. Unset: plain. */
+  fogLook?: FogLook;
   /** Atlas's grid object as stored, for the measuring fields read when the map has no collection rules. */
   rawGrid: unknown;
   /**
@@ -473,6 +476,16 @@ export function readMapAnnotations(objects: { drawings?: unknown; texts?: unknow
 }
 
 /**
+ * The fog's look from what holds it: Atlas's store keeps it read (a `FogLook`), a scene's file keeps it as `fogLookForFile` writes it;
+ * both come to the board here (Atlas's own `readFogLook` does the reading).
+ */
+export function readBoardFogLook(raw: unknown): FogLook {
+  if (isObj(raw) && raw.kind === 'plain') return PLAIN_FOG_LOOK;
+  if (isObj(raw) && raw.kind === 'picture' && typeof raw.path === 'string') return readFogLook(fogLookForFile(raw as unknown as FogLook));
+  return readFogLook(raw);
+}
+
+/**
  * The walls and doors of level `level` of Atlas's records (`readMapState`): the walls the level has, and, from a 0.14 file Atlas 0.15 has
  * not saved yet, the outline of its rooms as solid walls (all outside is rock). Once the walls hold 0.15's room walls the rooms are those
  * walls, and no outline is added. The board reads them again at once where Atlas's walls change (the Wall tool, an undo).
@@ -534,6 +547,7 @@ export function readMapState(path: string, given: unknown, viewedLevel?: string 
     zones: readMapZones(objects, level, levels),
     lighting: readSceneLighting(state.lighting),
     weather: readSceneWeather(state.weather),
+    fogLook: readBoardFogLook(state.fogLook),
     rawGrid: state.grid ?? null,
     ...readMapMeasures(objects.measures, level, levels),
     liquids: readLiquids(here(objects.liquids)),

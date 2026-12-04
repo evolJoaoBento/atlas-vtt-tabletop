@@ -645,4 +645,6 @@ export interface FogBarActions {
   brushKeys(): string;
   /** The key of Atlas's fog tool as shown ("F"), null when it has none. */
   hotkey(): string | null;
+  /** Puts Atlas's fog look section (`fogLookMenu.tsx`) in the More menu's slot; `closeMenu` shuts the menu. Absent: not the GM's to set. */
+  mountLook?(slot: HTMLElement, closeMenu: () => void): void;
 }

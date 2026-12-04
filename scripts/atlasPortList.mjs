@@ -418,6 +418,11 @@ export const NEWER_ENTRIES = [
   // the board draws the weather itself (`src/board/weather*.ts`), Atlas's Pixi layer is not copied.
   'lighting/sceneWeather.ts',
   'packages/components/toolbar/SceneWeatherSection.tsx',
+  // The fog's look (Atlas 0.22): its data model and the More menu's section that sets it, with the picker of the vault's pictures;
+  // the board draws the picture on its own fog volume (`src/board/fogPicture.ts`), Atlas's Pixi fog art is not copied.
+  'fog/fogLook.ts',
+  'packages/components/toolbar/FogLookSection.tsx',
+  'packages/components/toolbar/fogPicturePicker.ts',
 ];
 
 /** Floor files the newer Atlas's version replaces (a superset: it only adds what the fog's room logic needs). */

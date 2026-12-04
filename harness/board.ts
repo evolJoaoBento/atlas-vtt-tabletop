@@ -44,10 +44,12 @@ import { BoardWallTool } from '../src/board/wallTool';
 import { BoardExplored, applyEditTo, exploredGrid } from '../src/board/exploredMemory';
 import { decodeExploredMask } from '../packages/atlas-host/src/lighting/exploredMemory';
 import { readSceneWeather } from '../src/atlasPort/app/lighting/sceneWeather';
+import { PLAIN_FOG_LOOK } from '../src/atlasPort/app/fog/fogLook';
+import { BoardFogLookMenu } from '../src/board/fogLookMenu';
 import { DEFAULT_EXPLORED_BRUSH, type ExploredEdit } from '../src/atlasPort/app/lighting/exploredEdits';
 import { BoardWallBars } from '../src/board/wallToolBar';
 import { BoardWeatherMenu } from '../src/board/weatherMenu';
-import { readMapLights, readMapWalls } from '../src/board/mapModel';
+import { readBoardFogLook, readMapLights, readMapWalls } from '../src/board/mapModel';
 import { addObjectIn, patchObjectIn, removeObjectsIn } from '../src/atlasPort/app/stores/sceneObjectWrites';
 import { BoardDrawSelection } from '../src/board/drawSelection';
 import { BoardDrawSelectionBar } from '../src/board/drawSelectionBar';
@@ -177,6 +179,13 @@ const balcony = drawn(1400, 1000, (context) => {
   context.fillStyle = '#8a6a3c';
   context.fillRect(280, 140, 490, 12);
 });
+/** A picture for the fog's look (Atlas 0.22): four plain quarters (red, green, blue, yellow from the top left) so where it lies, how it is turned and where it tiles can be read from the screen. */
+const fogPicture = drawn(256, 128, (context) => {
+  context.fillStyle = '#d02020'; context.fillRect(0, 0, 128, 64);
+  context.fillStyle = '#20c020'; context.fillRect(128, 0, 128, 64);
+  context.fillStyle = '#2020d0'; context.fillRect(0, 64, 128, 64);
+  context.fillStyle = '#e0e020'; context.fillRect(128, 64, 128, 64);
+});
 const face = (color: string): string => drawn(128, 128, (context) => {
   context.fillStyle = color;
   context.beginPath();
@@ -292,7 +301,7 @@ async function main(): Promise<void> {
   const barrel: LoadedMini = await parseMini(await barrelGlb());
   const tree: LoadedMini = await parseMini(await treeGlb());
   const rock: LoadedMini = await parseMini(await rockGlb());
-  const images: Record<string, string> = { 'bg.png': background, 'red.png': face('#b03030'), 'green.png': face('#3a8a3a'), 'balcony.png': balcony };
+  const images: Record<string, string> = { 'bg.png': background, 'red.png': face('#b03030'), 'green.png': face('#3a8a3a'), 'balcony.png': balcony, 'fogpic.png': fogPicture };
   const snapping = { tokens: true, props: true };
   const props: PropPlacement[] = [{ id: 'barrel', glb: 'props/barrel.glb', x: 910, y: 805, rotation: 0, scale: 1 }];
   /** The raised shapes kept (Shapes tool), as the board data keeps them. */
@@ -844,6 +853,8 @@ async function main(): Promise<void> {
   const drawRecord = { adds: 0, replaces: 0, writes: 0 };
   /** How many times the scene's weather was written into the store. */
   const weatherRecord = { writes: 0 };
+  /** How many times the fog's look was written into the store, and how many of those were undo steps (none: Atlas keeps it out of history). */
+  const fogLookRecord = { writes: 0 };
   /** What the Wall tool wrote into the store, by Atlas's own wall actions. */
   const wallRecord = { adds: [] as unknown[], patches: [] as unknown[], removed: [] as string[], edits: [] as unknown[], locked: [] as unknown[] };
   /** A write of the scene's objects as Atlas's immer store hands it: a draft, taken back whole. */
@@ -875,6 +886,9 @@ async function main(): Promise<void> {
     // Atlas 0.22's scene weather: set as its store sets it (read into range, never an undo step), counted for the tests.
     weather: null,
     setSceneWeather: (weather: unknown) => { weatherRecord.writes += 1; set({ weather: readSceneWeather(weather) }); },
+    // Atlas 0.22's fog look: set as its store sets it (what it is handed, never an undo step), counted for the tests.
+    fogLook: PLAIN_FOG_LOOK,
+    setFogLook: (look: unknown) => { fogLookRecord.writes += 1; set({ fogLook: look }); },
     setExploredMask: (dataUrl: string | null) => set({ exploredMask: dataUrl }),
     setExploredEdits: (count: number) => set({ exploredEdits: count }),
     exploredBrush: { ...DEFAULT_EXPLORED_BRUSH },
@@ -1044,6 +1058,8 @@ async function main(): Promise<void> {
   host.wallTool = wallTool;
   host.wallBars = (slot) => { new BoardWallBars(slot, pinApp as never, wallTool); };
   host.weatherMenu = (slot) => { new BoardWeatherMenu(slot, pinApp as never, wallTool); };
+  host.fogLookMenu = (slot, closeMenu) => { new BoardFogLookMenu(slot, pinApp as never, wallTool, closeMenu); };
+  host.fileExists = (path) => path in images;
   host.wallHotkey = () => 'Shift + W';
   // Drawings selected with the Move tool (`drawSelection.ts`), over the same store.
   const drawSelection = new BoardDrawSelection({ store: () => pinStore as never, board: () => pinBoard, level: () => pinLevel.board, changed: () => undefined });
@@ -1057,6 +1073,8 @@ async function main(): Promise<void> {
   pinStore.subscribe((state, previous) => {
     // As the board's tab does: the weather drawn at once from Atlas's store.
     if ((state as { weather?: unknown }).weather !== (previous as { weather?: unknown }).weather && pinBoard?.map) { pinBoard.map.weather = readSceneWeather((state as { weather?: unknown }).weather); pinBoard.weatherChanged(); }
+    // The fog's look drawn at once from Atlas's store.
+    if ((state as { fogLook?: unknown }).fogLook !== (previous as { fogLook?: unknown }).fogLook && pinBoard?.map) { pinBoard.map.fogLook = readBoardFogLook((state as { fogLook?: unknown }).fogLook); pinBoard.fogLookChanged(); }
     const now = state.objects as { drawings?: object; texts?: object };
     const before = previous.objects as { drawings?: object; texts?: object };
     if (now.drawings !== before.drawings || now.texts !== before.texts) showDrawings(now);
@@ -1575,7 +1593,7 @@ async function main(): Promise<void> {
     await editor.open(folder);
     return editor;
   };
-  Object.assign(window, { boardTest: { initiativeRules: rules.initiative, trackerSettings, bannerSwitch, announce, gmViewSwitch, pointer, hotkeyHelp, backgrounds, backgroundFiles, backgroundsReady, backgroundKit: { DEFAULT_BACKGROUND, emptyLayers, TERRAINS, backgroundFrame }, openBackgroundEditor, closeBackgroundEditor, backgroundEditor: null, studio: cutsceneHarness, api: { cutscene: channel },Board, FreeCamera, fog: { offers: fogOffers, state: fogState, record: () => fogRecord, reset: () => setFog({}) }, host, sounds, SoundEngine, CustomSounds, CATALOG, loadSound, DEFAULT_SOUND_SETTINGS, controlled, mountSoundControl, webSound, materialDrag, setHeroBase: (base: 'none' | 'round' | 'square') => { heroBase = base; board.refresh(); }, readMap, renderBoardCard, images, boardDice, savedState, savedTour, savedSettings, savedListeners, atlasBus, atlasListeners, otherAtlas, useAtlasView, atlasRolls, diceWarnings, setHosting: (on: boolean) => { hosting = on; board.refreshToolbar(); }, setSpellNotes, setLiquids, liquids: () => liquids, spellReaches: (spell: Spell, x: number, h: number, y: number) => { const shown = (board as unknown as { map: BoardMap; mapSize: { width: number; height: number } | null }); return spellReaches(spell, new THREE.Vector3(x, h, y), shown.map.walls, { size: shown.mapSize, cell: shown.map.grid.size }); }, keptMeasures: () => keptMeasures, measureEdit, setKeptMeasures: (list: BoardMeasure[]) => { keptMeasures = list; syncKeptMeasures(); }, clearKeptMeasures: () => { keptMeasures = []; syncKeptMeasures(); }, measureTool: () => measureTool, pinTool, pinStore, weatherRecord, bucketSwitch, atlasPour: async (points: { x: number; y: number }[]) => { const picture = (board as unknown as { bucketPicture(): never }).bucketPicture(); const state = pinStore.getState() as never; return picture ? pouredFloor(bucketMapOf(picture), points, { radius: roomSizesOf(state).bucketRadius, cell: 70, sensitivity: (pinStore.getState() as { roomTool: { bucketSensitivity: number } }).roomTool.bucketSensitivity }) : null; }, deviceProfile, explored, engine, pinRecord, pinNotes, pinLevel, drawTool, wallTool, wallRecord, drawSelection, drawRecord, handoutUrl: images['green.png'], board, history, map, record, snapping, panel, rules, doorProps, doorFlips, wallHeights, windowSpans, wallWidthsKept, modes, props, shapes, groundState, stored, project, hero, QUALITY, Raycaster: THREE.Raycaster, Vector3: THREE.Vector3, Box3: THREE.Box3, Matrix4: THREE.Matrix4, Quaternion: THREE.Quaternion, insideFog, dice, loot, lootSaves, lootFiles, assets, noAtlasAssets, assetErrors, hostBar, mapName, HOST_BAR_LABELS, spawned, openedMaps, palette, paletteCalls, paletteAtlas: { calls: paletteAtlasCalls, state: () => paletteAtlasState, settings: paletteSettingsState }, chooseAction, ready: true } });
+  Object.assign(window, { boardTest: { initiativeRules: rules.initiative, trackerSettings, bannerSwitch, announce, gmViewSwitch, pointer, hotkeyHelp, backgrounds, backgroundFiles, backgroundsReady, backgroundKit: { DEFAULT_BACKGROUND, emptyLayers, TERRAINS, backgroundFrame }, openBackgroundEditor, closeBackgroundEditor, backgroundEditor: null, studio: cutsceneHarness, api: { cutscene: channel },Board, FreeCamera, fog: { offers: fogOffers, state: fogState, record: () => fogRecord, reset: () => setFog({}) }, host, sounds, SoundEngine, CustomSounds, CATALOG, loadSound, DEFAULT_SOUND_SETTINGS, controlled, mountSoundControl, webSound, materialDrag, setHeroBase: (base: 'none' | 'round' | 'square') => { heroBase = base; board.refresh(); }, readMap, renderBoardCard, images, boardDice, savedState, savedTour, savedSettings, savedListeners, atlasBus, atlasListeners, otherAtlas, useAtlasView, atlasRolls, diceWarnings, setHosting: (on: boolean) => { hosting = on; board.refreshToolbar(); }, setSpellNotes, setLiquids, liquids: () => liquids, spellReaches: (spell: Spell, x: number, h: number, y: number) => { const shown = (board as unknown as { map: BoardMap; mapSize: { width: number; height: number } | null }); return spellReaches(spell, new THREE.Vector3(x, h, y), shown.map.walls, { size: shown.mapSize, cell: shown.map.grid.size }); }, keptMeasures: () => keptMeasures, measureEdit, setKeptMeasures: (list: BoardMeasure[]) => { keptMeasures = list; syncKeptMeasures(); }, clearKeptMeasures: () => { keptMeasures = []; syncKeptMeasures(); }, measureTool: () => measureTool, pinTool, pinStore, weatherRecord, fogLookRecord, bucketSwitch, atlasPour: async (points: { x: number; y: number }[]) => { const picture = (board as unknown as { bucketPicture(): never }).bucketPicture(); const state = pinStore.getState() as never; return picture ? pouredFloor(bucketMapOf(picture), points, { radius: roomSizesOf(state).bucketRadius, cell: 70, sensitivity: (pinStore.getState() as { roomTool: { bucketSensitivity: number } }).roomTool.bucketSensitivity }) : null; }, deviceProfile, explored, engine, pinRecord, pinNotes, pinLevel, drawTool, wallTool, wallRecord, drawSelection, drawRecord, handoutUrl: images['green.png'], board, history, map, record, snapping, panel, rules, doorProps, doorFlips, wallHeights, windowSpans, wallWidthsKept, modes, props, shapes, groundState, stored, project, hero, QUALITY, Raycaster: THREE.Raycaster, Vector3: THREE.Vector3, Box3: THREE.Box3, Matrix4: THREE.Matrix4, Quaternion: THREE.Quaternion, insideFog, dice, loot, lootSaves, lootFiles, assets, noAtlasAssets, assetErrors, hostBar, mapName, HOST_BAR_LABELS, spawned, openedMaps, palette, paletteCalls, paletteAtlas: { calls: paletteAtlasCalls, state: () => paletteAtlasState, settings: paletteSettingsState }, chooseAction, ready: true } });
   Object.assign((window as unknown as { boardTest: object }).boardTest, { setToolbarAutoHide: (on: boolean) => { toolbarAutoHide = on; board.syncToolbarAutoHide(); } });
 }
 

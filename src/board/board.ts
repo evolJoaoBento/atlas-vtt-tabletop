@@ -70,6 +70,7 @@ type SeenMask = { readonly seenAt: (x: number, y: number) => boolean; readonly c
 import { SightVeil } from './sightVeil';
 import { BoardWeather, weatherLight, type SeenCells } from './weather';
 import { seenOutside } from './weatherModel';
+import { FogPictures } from './fogPicture';
 import { ExploredLayer } from './exploredLayer';
 import type { ExploredSnapshot } from './exploredMemory';
 import { LayerRuler } from './layerRuler';
@@ -289,6 +290,8 @@ export interface BoardHost {
   atlasKey?(event: KeyboardEvent, carrying: boolean): boolean;
   /** A URL for a vault image, or null when it is missing. */
   readImage(path: string): Promise<string | null>;
+  /** Whether the vault has the file at `path` (the fog's picture: a look whose picture is gone is plain fog). Absent: it has. */
+  fileExists?(path: string): boolean;
   /**
    * A map too large to decode whole as a picture of at most `maxSide` pixels, and the map's own size (Atlas 0.11's
    * Mosaic Canvas); null when the map is read as an ordinary image, which is every map where the host has no such way.
@@ -498,6 +501,8 @@ export interface BoardHost {
   wallBars?(slot: HTMLElement): void;
   /** Puts Atlas's weather section (`weatherMenu.tsx`) in the slot the lighting options bar gives it. */
   weatherMenu?(slot: HTMLElement): void;
+  /** Puts Atlas's fog look section (`fogLookMenu.tsx`) in the slot of the fog tool's More menu; `closeMenu` shuts that menu (the picture picker is a dialog). */
+  fogLookMenu?(slot: HTMLElement, closeMenu: () => void): void;
   /** The keys for the Wall tool, as the shortcut help writes them. */
   wallHotkey?(): string | null;
   /** Drawings selected on the GM's board with the Move tool (`drawSelection.ts`): click, Shift, drag, Delete, Atlas's menu. */
@@ -924,6 +929,8 @@ export class Board {
   private readonly veilPov = new SightVeil();
   /** The scene's weather (Atlas 0.22), in 3D: nothing is made while the scene has none (`weather.ts`). */
   private readonly weather = new BoardWeather();
+  /** The picture the fog wears (Atlas 0.22's fog look): made only once a map's fog look names one (`fogPicture.ts`). */
+  private fogPictures: FogPictures | null = null;
   /**
    * What a Connect player's board keeps the weather from: the ground under the GM's fog and the lighting's darkness (the sight of a lit scene is the
    * GM's board's, through `atlasSight`). Null where nothing covers the map. Made only while the scene has weather, and again when the fog, the
@@ -2092,6 +2099,7 @@ export class Board {
     this.drawShapes();
     this.applyGround();
     this.applyWeather();
+    this.applyFogLook();
   }
 
   /** The ground round the map as its settings say: the table (grown by the extra board) or the plane to the horizon, and the fog. */
@@ -2348,6 +2356,7 @@ export class Board {
     this.updateWalls();
     this.applyLighting();
     this.applyWeather();
+    this.applyFogLook();
     // Combatants kept beside the map (Atlas 0.9) are no part of it: not drawn, not counted, not seen.
     // Tokens on another level (Atlas 0.10) stay in the map for the tracker, but are not drawn.
     const onMap = map.tokens.filter((token) => !token.offMap && !token.offLevel);
@@ -3754,6 +3763,7 @@ export class Board {
       setSwitch: (id, on) => { if (host.setSwitch?.(id, on) !== true) this.fogSwitches[id] = on; },
       brushKeys: () => host.brushKeys?.() ?? ', .',
       hotkey: () => this.host.fogHotkey?.() ?? null,
+      ...(this.host.fogLookMenu && { mountLook: (slot: HTMLElement, closeMenu: () => void) => this.host.fogLookMenu?.(slot, closeMenu) }),
     };
   }
 
@@ -4127,6 +4137,35 @@ export class Board {
     this.fogSeenKey = key;
     this.fogSeen = covers ? seenOutside(covers, this.size.width, this.size.height, map!.grid.size) : null;
     this.pushWeatherSeen(this.veilSeen.sight, this.veilSeen.pov);
+  }
+
+  /**
+   * The fog as the map's fog look has it: plain black, or a picture of the vault laid on the map (stretched or tiled). A picture is read
+   * once and drawn when it arrives; nothing is made, and nothing asked of a frame, while the look is plain.
+   */
+  private applyFogLook(): void {
+    const look = this.map?.fogLook;
+    if (!this.fogPictures) {
+      if (!look || look.kind === 'plain') return;
+      this.fogPictures = new FogPictures({
+        read: (path) => this.host.readImage(path),
+        exists: (path) => this.host.fileExists?.(path) ?? true,
+        side: () => Math.min(this.quality.textureSide ?? Infinity, this.renderer.capabilities.maxTextureSize),
+        changed: () => this.applyFogLook(),
+      });
+    }
+    this.fog.setPicture(this.fogPictures.art(look, this.size));
+    this.wake(true);
+  }
+
+  /** The map's fog look was read again (the fog tool's More menu, Atlas, a reload): shown in the next frame. */
+  fogLookChanged(): void {
+    if (this.map) this.applyFogLook();
+  }
+
+  /** What the fog wears, for tests. */
+  fogPictureInfo(): { pictured: boolean; held: boolean } {
+    return { pictured: this.fog.pictured, held: this.fogPictures?.held === true };
   }
 
   /** The map's weather was read again (the Wall tool's menu, Atlas, a reload): shown in the next frame. */
@@ -10928,6 +10967,7 @@ export class Board {
     this.veilSight.dispose();
     this.veilPov.dispose();
     this.weather.dispose();
+    this.fogPictures?.dispose();
     this.explored.dispose();
     this.layerRuler?.dispose();
     this.gizmo?.dispose();

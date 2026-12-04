@@ -141,7 +141,7 @@ export class FogToolBars {
     this.deleteButton = this.button(tools, 'delete', () => this.actions.clear(), () => this.deleteTip(), at('fog.deleteAll'));
     this.deleteButton.dataset.fogAction = 'delete';
     this.breakIn(tools);
-    // More: the fog's opacity in the GM's view, the two switches a keyboard holds a key for, and hiding every room.
+    // More: the fog's look, its opacity in the GM's view, the two switches a keyboard holds a key for, and hiding every room.
     const moreMenu = el('div', 'atlas-dropdown-menu atlas-tabletop-fog-popover-anchor', tools);
     const moreWrap = el('div', 'atlas-tool-button', moreMenu);
     const moreSpan = el('span', '', moreWrap);
@@ -156,6 +156,9 @@ export class FogToolBars {
     this.moreButton.addEventListener('click', () => this.toggle('more'));
     this.tooltip.attach(moreSpan, () => ({ label: at('fog.more') }));
     this.morePanel = this.popover(moreMenu, 'more', 'right');
+    // Atlas's order: the fog's look, then the GM's opacity.
+    // What the fog looks like where it covers (Atlas 0.22's fog look): plain, or a picture of the vault, stretched or tiled.
+    if (this.actions.mountLook) this.actions.mountLook(el('div', 'atlas-tabletop-fog-look-menu', this.morePanel), () => this.closePopovers());
     const opacitySection = el('div', 'atlas-dropdown-section', this.morePanel);
     const opacity = this.sliderRow(opacitySection, at('fog.gmOpacity'), Math.round(GM_FOG_OPACITY_RANGE.min * 100), Math.round(GM_FOG_OPACITY_RANGE.max * 100), 5);
     this.opacityRow = opacity.row;

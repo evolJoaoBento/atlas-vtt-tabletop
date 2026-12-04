@@ -62,6 +62,17 @@ export const ATLAS_TEXT_KEYS = [
   'sceneLight.weather.direction',
   'sceneLight.weather.speed',
   'sceneLight.weather.density',
+  // The fog's look in the fog tool's More menu (`FogLookSection`) and its picture picker.
+  'fog.look',
+  'fog.lookPlain',
+  'fog.lookPicture',
+  'fog.choosePicture',
+  'fog.pictureFit',
+  'fog.pictureStretch',
+  'fog.pictureTile',
+  'fog.tileSize',
+  'fog.pickPicture',
+  'fog.noPictures',
   // Rooms bucket: the notice when a pour found no floor.
   'rooms.bucketFoundNothing',
 ] as const;

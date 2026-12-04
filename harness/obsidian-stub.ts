@@ -26,6 +26,7 @@ export class Notice {
 }
 export class Scope { register(): unknown { return {}; } unregister(): void {} }
 export class Modal extends Component { contentEl = document.createElement('div'); modalEl = document.createElement('div'); constructor(public app: unknown) { super(); } open(): void {} close(): void {} }
+export class FuzzySuggestModal<T = unknown> extends Modal { setPlaceholder(_text: string): void {} getItems(): T[] { return []; } }
 export const Keymap = { isModEvent: (): boolean => false, isModifier: (): boolean => false };
 export const Platform = { isMacOS: false, isMobile: false, isDesktop: true, isWin: true };
 export const base64ToArrayBuffer = (text: string): ArrayBuffer => Uint8Array.from(atob(text), (c) => c.charCodeAt(0)).buffer;
