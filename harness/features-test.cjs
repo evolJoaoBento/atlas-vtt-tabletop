@@ -15286,7 +15286,10 @@ const weatherHelpers = (page) => {
 feature('weather off', async ({ page }) => {
   const { tool, set, aim } = weatherHelpers(page);
   await aim();
-  await wait(800);
+  // The weather reads the zone picture's two neutral textures once (the floor's, kept for good): made before the count starts.
+  await set({ kind: 'snow', direction: 135, speed: 0.3, density: 0.5 }, 500);
+  await set(null, 500);
+  await wait(300);
   const memory = () => tool(() => { const { geometries, textures } = window.boardTest.board.renderer.info.memory; const { board } = window.boardTest; return { geometries, textures, programs: board.renderer.info.programs.length }; });
   const base = await memory();
   const off = await tool(() => { const { board } = window.boardTest; const info = board.weatherInfo(); return { info, group: board.weather.object3d.visible, children: board.weather.object3d.children.length, active: board.weather.active, inScene: board.scene.children.includes(board.weather.object3d) }; });
@@ -15496,6 +15499,51 @@ feature('weather players', async ({ page, shot }) => {
   const gmOn = await grab({ x: 500, y: 60, width: 400, height: 400 });
   check('weather players: the GM sees the weather everywhere', gmOn.bright > gmOff.bright + 25, JSON.stringify({ gmOff: gmOff.bright, gmOn: gmOn.bright }));
   await set(null, 300);
+});
+
+// Atlas draws weather under its lighting: snow beside a torch is bright, snow in the dark is dark, snow in a bright zone is bright.
+feature('weather lamps', async ({ page, shot }) => {
+  const { tool, set, aim } = weatherHelpers(page);
+  const { square, setZones } = zoneHelpers(page);
+  await aim(1100, 1.2);
+  await tool(() => { const { board, modes, pinStore } = window.boardTest; modes.on = true; modes.mode = 'edit'; board.setWallTool(false); board.map.lighting = { ...board.map.lighting, enabled: true, ambient: 0.05 }; board.toolbar.actions.setAmbient(0.05, true); pinStore.setState({ objects: { ...pinStore.getState().objects, walls: {}, lights: { lamp: { id: 'lamp', kind: 'light', x: 900, y: 700, emission: { bright: 8, dim: 16, color: '#ffffff', intensity: 1, animation: 'none', kind: 'torch' } } } } }); board.map.walls = []; board.wallsChanged(); board.wake(true); });
+  await wait(1500);
+  const around = async (x, y, half = 45) => { const p = await tool(([x, y]) => window.boardTest.project(x, y, 0), [x, y]); return { x: Math.max(0, Math.round(p.x - half)), y: Math.max(0, Math.round(p.y - half)), width: half * 2, height: half * 2 }; };
+  /** The brightest a region gets (its brightest pixel): a flake's light, over ground that is darker than the flakes the lamp lights. */
+  const peak = async (clip) => { let best = 0; for (let i = 0; i < 3; i++) { best = Math.max(best, await peakOnce(clip)); await wait(120); } return best; };
+  const peakOnce = async (clip) => {
+    const buf = await page.screenshot({ clip });
+    return tool(async (b64) => {
+      const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode();
+      const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+      const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+      const d = g.getImageData(0, 0, c.width, c.height).data; const l = [];
+      for (let i = 0; i < d.length; i += 4) l.push(0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]);
+      l.sort((a, b) => a - b);
+      return Math.round(l[l.length - 1]);
+    }, buf.toString('base64'));
+  };
+  await tool(() => window.boardTest.board.rig.show('player'));
+  const near = await around(850, 740, 60), far = await around(250, 760, 60);
+  const bare = { near: await peak(near), far: await peak(far) };
+  await set({ kind: 'snow', direction: 135, speed: 0.3, density: 1 }, 1200);
+  const snow = { near: await peak(near), far: await peak(far) };
+  await shot('weather-lamps');
+  check('weather lamps: snow beside a lamp is bright and snow in the dark far from it is dark', snow.near >= 185 && snow.far < 160 && snow.near > snow.far + 40 && snow.far > bare.far + 40 && bare.near < 160, JSON.stringify({ bare, snow }));
+  await tool(() => { const { pinStore } = window.boardTest; pinStore.setState({ objects: { ...pinStore.getState().objects, lights: {} } }); window.boardTest.board.wake(true); });
+  await wait(1200);
+  const dark = await peak(near);
+  check('weather lamps: with the lamp gone the same snow is dark', dark < 190, JSON.stringify({ dark }));
+  // A bright zone lights the snow over it as it lights the floor.
+  await setZones([square('z', 150, 640, 420, 880, 0.95)]);
+  await wait(1400);
+  const zone = await peak(far);
+  const outside = await peak(await around(560, 760, 60));
+  await shot('weather-lamps-zone');
+  check('weather lamps: snow over a bright zone is lit by it, snow over the dark ground beside it is not', zone >= 225 && outside < 190, JSON.stringify({ zone, outside }));
+  await setZones([]);
+  await set(null, 300);
+  await tool(() => { const { board } = window.boardTest; board.map.lighting = { ...board.map.lighting, enabled: false }; board.toolbar.actions.setAmbient(1, true); board.wake(true); });
 });
 
 feature('weather cost', async ({ page }) => {

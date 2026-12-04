@@ -14,6 +14,7 @@
 import * as THREE from 'three';
 import { readSceneWeather } from '../atlasPort/app/lighting/sceneWeather';
 import type { QualityPreset } from './quality';
+import type { ZoneUniforms } from './zoneHook';
 import { PARTICLES, TINTS, focusOf, isParticleKind, particleCount, particleSeeds, particleVelocity, sheetPace, tileableNoise, weatherBox, weatherLight, windOnFloor, type ParticleKind, type SceneWeather, type WeatherKind } from './weatherModel';
 
 export { readSceneWeather };
@@ -43,7 +44,56 @@ interface Focus {
   distance: number;
 }
 
+
+/**
+ * What lights a flake or a sheet of dust: the scene's light level (`uLook`, `weatherLight`) as the zones of Atlas say it where it lies
+ * (the same picture the floor reads, `zoneLight.ts`), and the board's own lamps (Atlas's lights, with their falloff and their colour)
+ * added on top, as three.js lights a surface. Atlas draws this weather under its lighting, so snow beside a torch is bright and snow in
+ * the dark is dark; embers (not `LIT`) and a cloud's shadow take none of it. A lamp's light is the floor's: its colour and falloff, over pi.
+ */
+const LIGHT_HEAD = `
+#include <common>
+#include <lights_pars_begin>
+uniform sampler2D uZoneMul;
+uniform sampler2D uZoneAdd;
+uniform vec4 uZoneFrame;
+/** The most lamps one pixel or flake reads, nearest to farthest in the order three.js lists them. */
+const int LAMP_CAP = 10;
+
+vec3 litAt(vec3 view, vec2 ground, float look) {
+  vec3 lit = vec3(look);
+  if (uZoneFrame.z > 0.0) {
+    vec2 zoneUv = (ground - uZoneFrame.xy) * uZoneFrame.zw;
+    if (zoneUv.x >= 0.0 && zoneUv.y >= 0.0 && zoneUv.x <= 1.0 && zoneUv.y <= 1.0) {
+      // What the floor does in its output colours (the ratio multiplies, a brighter zone adds), worked in them here and brought back.
+      vec3 shown = pow(lit * texture2D(uZoneMul, zoneUv).rgb, vec3(1.0 / 2.2)) + pow(texture2D(uZoneAdd, zoneUv).rgb, vec3(1.0 / 2.2));
+      lit = pow(shown, vec3(2.2));
+    }
+  }
+  vec3 lamps = vec3(0.0);
+  IncidentLight incident;
+#if NUM_POINT_LIGHTS > 0
+  for (int i = 0; i < NUM_POINT_LIGHTS; i++) {
+    if (i >= LAMP_CAP) break;
+    getPointLightInfo(pointLights[i], view, incident);
+    lamps += incident.color;
+  }
+#endif
+#if NUM_SPOT_LIGHTS > 0
+  for (int i = 0; i < NUM_SPOT_LIGHTS; i++) {
+    if (i >= LAMP_CAP) break;
+    getSpotLightInfo(spotLights[i], view, incident);
+    lamps += incident.color;
+  }
+#endif
+  return min(lit + lamps * (RECIPROCAL_PI * 0.8), vec3(1.6));
+}
+`;
+
 const PARTICLE_VERTEX = `
+#ifdef LIT
+${LIGHT_HEAD}
+#endif
 attribute vec4 aSeed;
 uniform vec2 uCenter;
 uniform vec2 uBox;
@@ -64,6 +114,8 @@ varying vec2 vUv;
 varying float vAlpha;
 varying float vAge;
 varying float vSeed;
+varying vec3 vLit;
+uniform float uLook;
 
 void main() {
   float r1 = fract(aSeed.w * 37.17);
@@ -102,6 +154,11 @@ void main() {
     fade *= texture2D(uSeen, at).r;
   }
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
+#ifdef LIT
+  vLit = litAt(mv.xyz, p.xz, uLook);
+#else
+  vLit = vec3(1.0);
+#endif
   float depth = -mv.z;
   // Not right in front of the eye.
   fade *= smoothstep(0.1 * uFocus, 0.28 * uFocus, depth);
@@ -149,13 +206,13 @@ void main() {
 
 const PARTICLE_FRAGMENT = `
 uniform vec3 uTint;
-uniform float uLook;
 uniform float uOpacity;
 uniform float uTime;
 varying vec2 vUv;
 varying float vAlpha;
 varying float vAge;
 varying float vSeed;
+varying vec3 vLit;
 
 void main() {
   if (vAlpha <= 0.002) discard;
@@ -187,21 +244,27 @@ void main() {
   vec3 colour = uTint;
 #endif
   if (a <= 0.002) discard;
-  gl_FragColor = vec4(colour * uLook, a);
+  gl_FragColor = vec4(colour * vLit, a);
 #include <colorspace_fragment>
 }
 `;
 
 const SHEET_VERTEX = `
 varying vec2 vWorld;
+varying vec3 vView;
 void main() {
   vec4 world = modelMatrix * vec4(position, 1.0);
   vWorld = world.xz;
+  vView = (viewMatrix * world).xyz;
   gl_Position = projectionMatrix * viewMatrix * world;
 }
 `;
 
 const SHEET_FRAGMENT = `
+#ifdef LIT
+${LIGHT_HEAD}
+#endif
+varying vec3 vView;
 uniform sampler2D uNoise;
 uniform sampler2D uSeen;
 uniform vec3 uSeenInfo;
@@ -230,8 +293,8 @@ void main() {
   float n = 0.55 * texture2D(uNoise, w / (uCell * 15.0) + uOffset).r
           + 0.45 * texture2D(uNoise, (w - uDrift * 0.4) / (uCell * 33.0) + uOffset * 1.6).g;
   float bank = smoothstep(mix(0.58, 0.36, uDensity), 0.78, n);
-  float a = uStrength * bank * uLook;
-  vec3 colour = mix(uTint, uTint2, smoothstep(0.45, 0.8, n));
+  float a = uStrength * bank;
+  vec3 colour = mix(uTint, uTint2, smoothstep(0.45, 0.8, n)) * litAt(vView, vWorld, uLook);
 #endif
   if (uSeenOn > 0.5) a *= texture2D(uSeen, vec2(vWorld.x / (uSeenInfo.x * uSeenInfo.z), vWorld.y / (uSeenInfo.y * uSeenInfo.z))).r;
   if (a <= 0.002) discard;
@@ -317,10 +380,17 @@ export class BoardWeather {
   private stands: { open: THREE.DataTexture | null; shut: THREE.DataTexture | null } = { open: null, shut: null };
   private lastFocus: Focus = { x: 0, z: 0, distance: 1 };
   private lastBox = { width: 1, height: 1 };
+  /** The picture of Atlas's light zones the floor reads (`zoneLight.ts`), shared by reference; null: none held (no zone). */
+  private zones: ZoneUniforms | null = null;
 
   constructor() {
     this.object3d.name = 'weather';
     this.object3d.visible = false;
+  }
+
+  /** The zone picture the lit weather reads, the same the floor reads (set once by the board, before any weather is made). */
+  setZones(zones: ZoneUniforms): void {
+    this.zones = zones;
   }
 
   /** Whether any weather is drawn: while it is not, nothing here is made and no frame has to ask. */
@@ -523,6 +593,10 @@ export class BoardWeather {
       uCell: { value: cell },
       uLook: { value: 1 },
       uTime: { value: 0 },
+      uZoneMul: this.zones?.uZoneMul ?? { value: this.stand('open') },
+      uZoneAdd: this.zones?.uZoneAdd ?? { value: this.stand('shut') },
+      uZoneFrame: this.zones?.uZoneFrame ?? { value: new THREE.Vector4(0, 0, 0, 0) },
+      ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights),
     });
     if (isParticleKind(kind)) {
       const style = STYLES[kind];
@@ -532,7 +606,8 @@ export class BoardWeather {
         geometry.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seeds, 4));
         geometry.instanceCount = count;
         const material = new THREE.ShaderMaterial({
-          defines,
+          defines: kind === 'embers' ? defines : { ...defines, LIT: '' },
+          lights: kind !== 'embers',
           vertexShader: PARTICLE_VERTEX,
           fragmentShader: PARTICLE_FRAGMENT,
           uniforms: {
@@ -585,7 +660,8 @@ export class BoardWeather {
       list.forEach((spec, index) => {
         const geometry = new THREE.PlaneGeometry(this.area.width, this.area.height).rotateX(-Math.PI / 2);
         const material = new THREE.ShaderMaterial({
-          defines: kind === 'clouds' ? { CLOUDS: '' } : {},
+          defines: kind === 'clouds' ? { CLOUDS: '' } : { LIT: '' },
+          lights: kind !== 'clouds',
           vertexShader: SHEET_VERTEX,
           fragmentShader: SHEET_FRAGMENT,
           uniforms: {

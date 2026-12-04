@@ -1462,6 +1462,7 @@ export class Board {
     // Opaque as ever outside augmented reality: a see-through canvas would let the pane show through what blends.
     this.renderer.setClearColor(0x000000, 1);
     this.zoneLight.attach(this.renderer);
+    this.weather.setZones(this.zoneLight.uniforms);
     this.explored.attach(this.renderer);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     setLook(this.renderer, this.quality.painted);
