@@ -1,11 +1,11 @@
 {
   "connect": {
-    "commit": "13b3a43c2f510a62a8d4c20f7152bb922689c914"
+    "commit": "52e2cc60fc40c56d2a9a786d7608c0a3816d7d90"
   },
   "files": {
     "packages/atlas-shared/README.md": "4fde8a0601b6ef91d03051dbbda39e0faecf5ada86f9c7ccbad71308c6b70c5e",
-    "packages/atlas-shared/SOURCE.json": "c52a87dfbd6f40d1d3840b35fcc365f77c9843157364738fde572438bf5a5e59",
-    "packages/atlas-shared/files.mjs": "7af7f6cefcfb223e79963d6ea46bd6fa89f808d9e7df0e43b7267e2c28a066b7",
+    "packages/atlas-shared/SOURCE.json": "c4ff0f8f469c30bfc92377004fad3413e2964c000f7ff60218bb294eb89446cb",
+    "packages/atlas-shared/files.mjs": "2a0296b0f0460b7d0d4086b752206c48d522ca14e5bf84209ffde4be580e9dc7",
     "packages/atlas-shared/src/app/annotations/annotationFit.ts": "8ea3b5221956f77a60d4d5a99f795a02ba6c8f9c7474e7767198d36b6fdc8774",
     "packages/atlas-shared/src/app/annotations/annotationList.ts": "b4157a569ba0d8fe4c98802bf34157be1b6628b811db76679d81d53c24d5cac7",
     "packages/atlas-shared/src/app/annotations/annotationTypes.ts": "12c331b49fc802011c4f9b5ecd833a87e99bb956335caf915165c4a782355666",
@@ -40,6 +40,7 @@
     "packages/atlas-shared/src/app/levels/levelObjects.ts": "8136cd7035460e07e3f7c8d9acec65da3dbfd98b68a9644d241ee5aab7acd770",
     "packages/atlas-shared/src/app/levels/sceneLevels.ts": "960d9f800d366f62da246e91e4131b899618798092f2e7482daf3ff646d12cd0",
     "packages/atlas-shared/src/app/lighting/lightingConstants.ts": "f1d97a21a5b33ba3f996b9d7d8c4d401b9b4d43d9a7a7a7638877d366b2ab8bc",
+    "packages/atlas-shared/src/app/lighting/sceneWeather.ts": "7eb6633fc0653e47f9125c8b0a31936aceb0d0650b9cf9855f938590d4e62d7b",
     "packages/atlas-shared/src/app/lighting/srgb.ts": "edc986191a0ffef67ac9b8550e863987761d4421ad61f37b9829e56255dcf17f",
     "packages/atlas-shared/src/app/measure/areaRules.ts": "2bbc7006f84c0971fe7d3393abcbe10e81284ea3a8ca0e36e1d5b24bfefcacb1",
     "packages/atlas-shared/src/app/measure/dragDistance.ts": "9a5ec629be74dcfb3729c59e60fa0f6e4e667255006acc0319de5e0417513961",
@@ -53,7 +54,19 @@
     "packages/atlas-shared/src/app/measure/reachSteps.ts": "ac10bf2b079b5f8a45fdb3cea21c747f3fad1d5651d3f27ed81465e47d63aca5",
     "packages/atlas-shared/src/app/measure/tokenHeight.ts": "51346f074d63147c225af3e97bce009b7eaffd540f9cadbe326d0ff32d190b73",
     "packages/atlas-shared/src/app/measure/turnMoves.ts": "a319709be5726a3ad20c0ad3a8bf1bd6e7550acaa6cbf72d45bef47872287a31",
+    "packages/atlas-shared/src/app/pixi/liquids/glsl/noiseGlsl.ts": "fe7ed82e3bd3d29d67c56583aa7d70ac530d396dcb1b3cb6729d2b61d2084848",
+    "packages/atlas-shared/src/app/pixi/mosaicCanvas/video/mapVideoPlayback.ts": "fc8389583d52172ea8fbcb6c7672ac8786aaad93ce681a7f52f8cc609817f29b",
     "packages/atlas-shared/src/app/pixi/token-renderer/tokenSizing.ts": "2fcc173c1f366cdfa77a8d8bdc63160b051368f508addd43cbb5a7e0f6f1a190",
+    "packages/atlas-shared/src/app/pixi/utils/animationFrames.ts": "cf60ab0f4c2138d9224df35a6189981b30cefdc956e9c077d45bbb450359aa3a",
+    "packages/atlas-shared/src/app/pixi/utils/mapMotion.ts": "75f98ebfff2d720970914e2d60da68882186b51c6b20ed8d13ae42d14c665e8c",
+    "packages/atlas-shared/src/app/pixi/weather/glsl/cloudsGlsl.ts": "f487369150c3e9e50c03c1a17d4054a71802652bd84ce8bb6df612831ee5fc9a",
+    "packages/atlas-shared/src/app/pixi/weather/glsl/embersGlsl.ts": "dbc6ab13cf8636dd5dd9369d7a864dda88106a2fa9cb5337e7fd01fcdffce7e0",
+    "packages/atlas-shared/src/app/pixi/weather/glsl/mistGlsl.ts": "42fa2f0dbbd7d2b4372401791ae0a330bbc6c8be988f42ccf421c6c10a24770a",
+    "packages/atlas-shared/src/app/pixi/weather/glsl/rainGlsl.ts": "5ce6e69dd9115435e8059ac207efb6829a42409473406f82201b3f09bd45b6a6",
+    "packages/atlas-shared/src/app/pixi/weather/glsl/sandGlsl.ts": "6a01a7d6499c360bdbcb094c54bc6a4aae3f515197365e9564ba8611b65760e8",
+    "packages/atlas-shared/src/app/pixi/weather/glsl/snowGlsl.ts": "688b12beb34828cd827699c4d25017358412830dbc86d9bf9ffce44897811b36",
+    "packages/atlas-shared/src/app/pixi/weather/glsl/weatherGlsl.ts": "ad77cd99be425cb6ccd74ac20c1f1559b3f4cab87c41f129adaaa9f63d711b8a",
+    "packages/atlas-shared/src/app/pixi/weather/weatherMotion.ts": "f5e5975295e777454fc6dc68b188447cab206c4533f5e2f38433e6b810314934",
     "packages/atlas-shared/src/app/resources/playerAudience.ts": "2614611348d04f58663bf530cd2619d7d69e9c5f8b0991e37db72f8dc62ed445",
     "packages/atlas-shared/src/app/resources/playerAudienceFields.ts": "d788ba6e1ebbcfe1baee3d9c0211ed82395a4d7357a9880f8b8674b57056349e",
     "packages/atlas-shared/src/app/resources/resourceColors.ts": "8f5c828783f531f17a7cf48db4529837100df83d905d6b79a687227d9df1d389",
@@ -92,7 +105,7 @@
     "packages/atlas-shared/src/app/utils/hexColor.ts": "dba01c8dbf894a30193ec6e34908dfca2909e64189264e5dc40d97fdf52d5b4f",
     "packages/atlas-shared/src/app/vision/polygonBounds.ts": "55da528b77eee1424b754f78e632bf934a24228f58d10297e6905e325e496a93",
     "packages/atlas-shared/src/app/vision/visibility.ts": "39641f0ed0b48a285514552ac66c2d90d7513ae2cb305da29dd1ef50c5d11ca2",
-    "packages/atlas-shared/src/index.ts": "615350593bb9ed6dcc2aa782eb89358e430e68f2cfa5f6a903221cc69f88414d",
+    "packages/atlas-shared/src/index.ts": "f70516651283897fa4949233de7254f31e9da1bf7f20717a13937e16bcdecd63",
     "packages/atlas-host/src/atlasFloor.ts": "405449d94ce817cec153c2e3b33e9d242bd096b518bfbf2940b2be5224aa911b",
     "packages/atlas-host/src/atlasHost.ts": "ea9e9e57b63f76411c7ff52297674a13115669c41ab05a96ec0a759a7f855488",
     "packages/atlas-host/src/hostLeaf.ts": "2aee06b918ec52d289f257b5d96f7df344c1f3d45b448dbd3350de447f19de8d",
@@ -111,6 +124,6 @@
     "packages/atlas-host/src/sheets/templateSheets.ts": "f097aaa600f5b946d89c80d4c51d0ee1d351f57a997826f1092bb181e2e00968",
     "packages/atlas-host/src/spellMeasure.ts": "38e26a2689d5712ac4232389499730a6faff6efb4fcc940cdd3490c3437bb687",
     "packages/atlas-host/src/wake.ts": "28986ec0911ac5e18b9cab496d71f8ad56f2f22c2a05edc2e4b70b8c77798cb2",
-    "src/connectWire.ts": "540fb60d54681fc1e1f2b8e19d268fd63e5667576f7afe8eebbbaee9623c8258"
+    "src/connectWire.ts": "51deb60328a0a889d554c71094f477c057d89ce72f88b5804cf6053837e1ae06"
   }
 }
