@@ -7,6 +7,7 @@
  */
 import { unpackCells, type BoardBelow, type BoardExtras, type BoardGround, type BoardPainted, type BoardLayerRecord, type BoardMaterialRecord, type BoardPropRecord, type BoardShapeRecord } from '../connectContract';
 import type { ShapePoint, TerrainShape } from './terrainShapes';
+import { beamInner } from '../atlasPort/app/lighting/lightBeam';
 import { readGround, type GroundSettings } from './ground';
 import type { ElevationLayerData } from './elevationLayer';
 import type { CollectionRules, ConditionDefinition } from './conditions';
@@ -147,7 +148,7 @@ function layerData(layer: BoardLayerRecord, path: string, tokens: BoardToken[]):
   const lights: BoardLight[] = layer.lights.map((light) => ({
     id: light.id, x: light.x, y: light.y, bright: light.bright, dim: light.dim, color: light.color, intensity: light.intensity,
     animation: light.animation === 'torch' || light.animation === 'candle' || light.animation === 'pulse' || light.animation === 'magic' || light.animation === 'smoulder' ? light.animation : 'none',
-    angle: light.angle, rotation: light.rotation, hidden: false, darkness: light.darkness, activeBelowAmbient: light.activeBelowAmbient, tokenId: null,
+    angle: light.angle, ...innerOf(light.angle, light.innerAngle), rotation: light.rotation, hidden: false, darkness: light.darkness, activeBelowAmbient: light.activeBelowAmbient, tokenId: null,
     ...areaFromWire(light.area),
   }));
   const map: BoardMap = {
@@ -410,7 +411,7 @@ export function boardFromScene(scene: PlayerSceneLike, given: BoardExtras | null
   const lights: BoardLight[] = (extras?.lights ?? []).map((light) => ({
     id: light.id, x: light.x, y: light.y, bright: light.bright, dim: light.dim, color: light.color, intensity: light.intensity,
     animation: light.animation === 'torch' || light.animation === 'candle' || light.animation === 'pulse' || light.animation === 'magic' || light.animation === 'smoulder' ? light.animation : 'none',
-    angle: light.angle, rotation: light.rotation, hidden: false, darkness: light.darkness, activeBelowAmbient: light.activeBelowAmbient,
+    angle: light.angle, ...innerOf(light.angle, light.innerAngle), rotation: light.rotation, hidden: false, darkness: light.darkness, activeBelowAmbient: light.activeBelowAmbient,
     tokenId: tokenIds.has(light.id) ? light.id : null,
     ...areaFromWire(light.area),
   }));
@@ -486,6 +487,12 @@ function gridOf(scene: PlayerSceneLike): BoardGrid {
     numbers: numbers === 'column-row' || numbers === 'sequential' || numbers === 'letter-number' ? numbers : null,
     numberOpacity: grid?.cellNumberOpacity ?? grid?.hexNumberOpacity ?? 0.8,
   };
+}
+
+/** A beam's inner angle from the wire, read as Atlas's `beamInner` reads it (a light with no beam, or an inner angle as wide as it, has none). */
+function innerOf(angle: number | null, inner: number | null | undefined): { innerAngle?: number } {
+  const read = angle === null ? undefined : beamInner({ angle, innerAngle: inner });
+  return read === undefined ? {} : { innerAngle: read };
 }
 
 /** A surface light's outline from the wire (a flat list of x, y); nothing for a light without one, or a broken one. */
