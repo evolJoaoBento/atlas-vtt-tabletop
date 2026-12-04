@@ -6,6 +6,7 @@
  * `state.lighting`. Pure, so it is tested without Obsidian.
  */
 import { readLightHeight, readWallExtra, type WallExtra } from './recordExtras';
+import { beamInner } from '../atlasPort/app/lighting/lightBeam';
 
 export type WallType = 'solid' | 'door' | 'secret-door';
 
@@ -57,6 +58,8 @@ export interface BoardLight {
   animation: LightAnimation;
   /** A beam this many degrees wide (a bullseye lantern), facing `rotation`; null shines all around. */
   angle: number | null;
+  /** The width in degrees of the beam's full brightness (Atlas's `innerAngle`, as `beamInner` reads it); absent or null: it fades from its soft edge only. */
+  innerAngle?: number | null;
   /** Degrees as a token's rotation: 0 faces up on the map, 90 right. */
   rotation: number;
   /** Switched off by the GM. */
@@ -172,12 +175,14 @@ function readEmission(raw: unknown, id: string, at: Point, tokenId: string | nul
   const bright = Math.min(dim, Math.max(0, num(raw.bright, 0)));
   const angle = num(raw.angle, 360);
   const animation = raw.animation;
+  const inner = angle > 0 && angle < 360 ? beamInner({ angle, innerAngle: raw.innerAngle }) : undefined;
   return {
     id, x: at.x, y: at.y, bright, dim,
     color: str(raw.color) ?? '#ffffff',
     intensity: Math.max(0, num(raw.intensity, 1)),
     animation: animation === 'torch' || animation === 'candle' || animation === 'pulse' || animation === 'magic' || animation === 'smoulder' ? animation : 'none',
     angle: angle > 0 && angle < 360 ? angle : null,
+    ...(inner !== undefined && { innerAngle: inner }),
     rotation, hidden, darkness: raw.darkness === true, activeBelowAmbient, tokenId,
   };
 }
@@ -201,7 +206,7 @@ export function readLights(lights: unknown, tokens: unknown): BoardLight[] {
     const light = readEmission(raw.emission, id, at, null, num(raw.rotation, 0), raw.hidden === true, gate);
     const area = areaOf(raw.area);
     // A light over an area has no beam (Atlas's rule).
-    if (light) out.push({ ...light, ...heightOf(raw.tabletop, 'height'), ...(area && { area, angle: null }) });
+    if (light) out.push({ ...light, ...heightOf(raw.tabletop, 'height'), ...(area && { area, angle: null, innerAngle: null }) });
   }
   for (const raw of items(tokens)) {
     const id = str(raw.id);

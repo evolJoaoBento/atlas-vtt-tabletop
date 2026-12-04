@@ -131,6 +131,8 @@ export interface BoardLayerLook {
   lights: ReadonlyArray<{
     id: string; x: number; y: number; height: number | null; bright: number; dim: number; color: string; intensity: number;
     animation: string | null; angle: number | null; rotation: number; darkness: boolean; activeBelowAmbient: number | null;
+    /** A beam's full-brightness width in degrees (Atlas 0.22's `innerAngle`); absent for none. */
+    innerAngle?: number | null;
     /** A surface light's outline (lava, acid). */
     area?: ReadonlyArray<{ x: number; y: number }>;
   }>;

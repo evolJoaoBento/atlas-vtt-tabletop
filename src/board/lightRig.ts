@@ -17,6 +17,7 @@
  */
 import * as THREE from 'three';
 import { areaSpots } from './areaGlow';
+import { beamPenumbra } from './beamPenumbra';
 import { flicker, seedOf, unitsToPx, type BoardLight } from './walls';
 
 export interface LightLayout {
@@ -131,7 +132,7 @@ export class LightRig {
   /** Puts up the map's lights; a light whose look did not change keeps its lamp. */
   update(lights: readonly BoardLight[], layout: LightLayout & { litThreshold: number }): void {
     this.dark = layout.ambient < layout.litThreshold;
-    const signature = JSON.stringify(lights.map((light) => [light.id, light.bright, light.dim, light.color, light.angle, light.darkness, light.tokenId, light.area ?? null]));
+    const signature = JSON.stringify(lights.map((light) => [light.id, light.bright, light.dim, light.color, light.angle, light.innerAngle ?? null, light.darkness, light.tokenId, light.area ?? null]));
     if (signature !== this.signature) {
       this.clear();
       this.signature = signature;
@@ -163,7 +164,7 @@ export class LightRig {
     const brightShare = light.dim > 0 ? light.bright / light.dim : 0;
     const lamp = light.angle === null
       ? new THREE.PointLight(color, 0, reach, decayOf(brightShare, this.halo))
-      : new THREE.SpotLight(color, 0, reach, THREE.MathUtils.degToRad(light.angle / 2), 0.35, decayOf(brightShare, this.halo));
+      : new THREE.SpotLight(color, 0, reach, THREE.MathUtils.degToRad(light.angle / 2), beamPenumbra(light.angle, light.innerAngle), decayOf(brightShare, this.halo));
     lamp.shadow.mapSize.set(SHADOW_PX, SHADOW_PX);
     lamp.shadow.bias = -0.002;
     lamp.shadow.camera.near = layout.cell * 0.05;
