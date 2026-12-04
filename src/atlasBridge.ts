@@ -10,7 +10,7 @@ import { isAtlasView, mapViews, tabViewOf } from './atlas';
 import { isMovementSpeed, parseMovementRules, readDragDistance, type DragDistance, type MovementRules } from '../packages/atlas-shared/src/index';
 import { readToolbarLayout, resolveToolbarLayout, type ToolbarLayout } from './atlasPort/toolbarLayout';
 import { DEFAULT_MAP_HOTKEYS, type MapHotkeyId } from './atlasPort/app/keyboard/mapHotkeys';
-import { readGmFogOpacity } from './atlasPort/gmFogOpacity';
+import { readGmFogOpacity } from './atlasPort/app/fog/gmFogOpacity';
 import { withSettingsCompat } from './atlasPort/settingsCompat';
 
 /** Atlas's asset manager tabs (its global window also takes these). */

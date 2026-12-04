@@ -423,6 +423,10 @@ export const NEWER_ENTRIES = [
   'fog/fogLook.ts',
   'packages/components/toolbar/FogLookSection.tsx',
   'packages/components/toolbar/fogPicturePicker.ts',
+  // How the GM sees ground the players cannot see (Atlas 0.22): the look's constants and its GLSL, which the board's shaders use as they are
+  // (`src/board/gmGrey.ts`), and the GM's fog opacity they depend on.
+  'fog/gmHiddenLook.ts',
+  'fog/gmFogOpacity.ts',
 ];
 
 /** Floor files the newer Atlas's version replaces (a superset: it only adds what the fog's room logic needs). */
