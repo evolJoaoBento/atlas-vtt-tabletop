@@ -1463,6 +1463,7 @@ export class Board {
     this.renderer.setClearColor(0x000000, 1);
     this.zoneLight.attach(this.renderer);
     this.weather.setZones(this.zoneLight.uniforms);
+    this.weather.attachRenderer(this.renderer);
     this.explored.attach(this.renderer);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     setLook(this.renderer, this.quality.painted);
@@ -8145,6 +8146,7 @@ export class Board {
     renderer.setSize(Math.max(1, container.clientWidth), Math.max(1, container.clientHeight), false);
     this.player = { container, canvas, renderer, view, resize, frozen: null, shadowsDirty: true, blind: false, tilt: null };
     this.zoneLight.attach(renderer);
+    this.weather.attachRenderer(renderer);
     this.explored.attach(renderer);
     doc.addEventListener('visibilitychange', this.playersVisibility);
     this.reissueLoops();
@@ -8175,6 +8177,7 @@ export class Board {
       this.wake(true);
     }
     this.zoneLight.detach(player.renderer);
+    this.weather.detachRenderer(player.renderer);
     this.explored.detach(player.renderer);
     player.renderer.dispose();
     player.renderer.forceContextLoss();

@@ -13,6 +13,10 @@
  * party has explored and no token sees now, the pixel is the map's grey at a few hundredths of its light (Atlas's composite: the luma of
  * the albedo times `MEMORY_SHOWN`, times the scene's explored colour), taken from `diffuseColor`, the material's own colour before light. Its
  * own flag (`memoryLit`) comes with the first coverage and goes with the last; the zone chunk and this one are added independently.
+ *
+ * A fourth chunk carries the weather's clouds: while the scene's weather is clouds, the shadows that drift over the floor (a sheet of their own,
+ * `weather.ts`) also fall on the tops of whatever stands above it (a raised shape, a wall, a prop, a mini), by the same pattern read at the pixel's
+ * place on the map. Its own flag (`cloudsLit`) comes with the clouds and goes with them; it too is added independently of the others.
  */
 import * as THREE from 'three';
 
@@ -38,6 +42,16 @@ export interface LiftUniforms {
   uLiftBase: { value: number };
   /** 1 where this picture lifts (a picture of where is there), else 0: no recompile to switch it. */
   uLiftOn: { value: number };
+}
+
+/** What the cloud shadow chunk reads, shared by reference with every shader it is added to (`weather.ts` owns it): the shadow sheet's own pattern. */
+export interface CloudUniforms {
+  uCloudNoise: { value: THREE.Texture | null };
+  /** How far the pattern has drifted (map pixels), and the pattern's offset. */
+  uCloudDrift: { value: THREE.Vector2 };
+  uCloudOffset: { value: THREE.Vector2 };
+  /** A map square in pixels, the cloud cover (0 to 1), how dark the shadows are (the sheet's alpha) and the height above which a surface takes them (world y). */
+  uCloudInfo: { value: THREE.Vector4 };
 }
 
 type Before = (shader: THREE.WebGLProgramParametersWithUniforms, renderer: THREE.WebGLRenderer) => void;
@@ -67,6 +81,9 @@ const memoryLit = new Set<THREE.WebGLRenderer>();
 /** The boards' renderers that can lift ambient light, the uniforms each reads, and those whose board has a lift to show now. */
 const liftShown = new Map<THREE.WebGLRenderer, LiftUniforms>();
 const liftLit = new Set<THREE.WebGLRenderer>();
+/** The boards' renderers that can show cloud shadows on the tops of things, the uniforms each reads, and those whose board has clouds now. */
+const cloudShown = new Map<THREE.WebGLRenderer, CloudUniforms>();
+const cloudLit = new Set<THREE.WebGLRenderer>();
 const refs = new WeakMap<THREE.Material, WeakRef<THREE.Material>>();
 const own = new WeakMap<THREE.Material, { before?: Before; key?: Key }>();
 let installed = false;
@@ -81,7 +98,9 @@ export const zoneHookOn = (): boolean => lit.size > 0;
 export const memoryHookOn = (): boolean => memoryLit.size > 0;
 /** Whether the ambient lift chunk is on the materials now. */
 export const liftHookOn = (): boolean => liftLit.size > 0;
-const anyOn = (): boolean => lit.size > 0 || memoryLit.size > 0 || liftLit.size > 0;
+/** Whether the cloud shadow chunk is on the materials now. */
+export const cloudHookOn = (): boolean => cloudLit.size > 0;
+const anyOn = (): boolean => lit.size > 0 || memoryLit.size > 0 || liftLit.size > 0 || cloudLit.size > 0;
 
 /** How many materials the hook has seen compile (the harness: none while no zone has ever been lit). */
 export function zoneHookSeen(): number {
@@ -176,6 +195,31 @@ ${THROUGH_MIX('gl_FragColor.rgb', 'liftLit')}
     }
   }`;
 
+const CLOUD_HEAD = `uniform sampler2D uCloudNoise;
+uniform vec2 uCloudDrift;
+uniform vec2 uCloudOffset;
+uniform vec4 uCloudInfo;
+varying vec3 vCloudAt;
+`;
+/**
+ * The shadow sheet's pattern (`weather.ts`, `SHEET_FRAGMENT`) darkening the output where the surface faces up and stands above the floor (the
+ * sheet lies at the floor and is hidden by anything above it). A surface's facing is read from its own derivatives, so the sides of a wall or a
+ * prop take none and every material is handled alike.
+ */
+const cloudSet = `
+  if (vCloudAt.y > uCloudInfo.w) {
+    vec3 cloudNormal = normalize(cross(dFdx(vCloudAt), dFdy(vCloudAt)));
+    if (abs(cloudNormal.y) > 0.7) {
+      vec2 cloudW = vCloudAt.xz - uCloudDrift;
+      float cloudN = 0.55 * texture2D(uCloudNoise, cloudW / (uCloudInfo.x * 44.0) + uCloudOffset).r
+                   + 0.3 * texture2D(uCloudNoise, (cloudW - uCloudDrift * 0.35) / (uCloudInfo.x * 19.0) + uCloudOffset * 1.7).g
+                   + 0.15 * texture2D(uCloudNoise, (cloudW - uCloudDrift * 0.6) / (uCloudInfo.x * 8.0) + uCloudOffset * 2.9).b;
+      float cloudCover = mix(0.62, 0.42, uCloudInfo.y);
+      float cloudShade = uCloudInfo.z * smoothstep(cloudCover - 0.09, cloudCover + 0.13, cloudN);
+      gl_FragColor.rgb *= 1.0 - cloudShade;
+    }
+  }`;
+
 const MEMORY_HEAD = `uniform sampler2D uMemTex;
 uniform sampler2D uMemLive;
 uniform vec4 uMemMap;
@@ -208,10 +252,12 @@ function addChunk(material: THREE.Material, shader: THREE.WebGLProgramParameters
   const memory = memoryLit.size > 0 && memoryEligible(material) ? memoryShown.get(renderer) : undefined;
   const lift = liftLit.size > 0 && eligible(material) ? liftShown.get(renderer) : undefined;
   // Chained hooks (a copy that kept the hooked read) add each once.
+  const cloud = cloudLit.size > 0 && eligible(material) ? cloudShown.get(renderer) : undefined;
+  const addCloud = !!cloud && !shader.fragmentShader.includes('uCloudNoise');
   const addZone = !!zone && !shader.fragmentShader.includes('uZoneFrame');
   const addMemory = !!memory && !shader.fragmentShader.includes('uMemTex');
   const addLift = !!lift && !shader.fragmentShader.includes('uLiftTex');
-  if (!addZone && !addMemory && !addLift) return;
+  if (!addZone && !addMemory && !addLift && !addCloud) return;
   if (!shader.vertexShader.includes('#include <project_vertex>') || !shader.fragmentShader.includes('#include <dithering_fragment>')) return;
   let fragment = shader.fragmentShader;
   let head = '';
@@ -231,6 +277,18 @@ function addChunk(material: THREE.Material, shader: THREE.WebGLProgramParameters
     Object.assign(shader.uniforms, memory);
     head += MEMORY_HEAD;
     set += memorySet;
+  }
+  // The clouds' shadows come last: over the light, and over the memory's grey (a shadow darkens whatever is shown).
+  if (addCloud) {
+    Object.assign(shader.uniforms, cloud);
+    head += CLOUD_HEAD;
+    set += cloudSet;
+    shader.vertexShader = ('varying vec3 vCloudAt;' + String.fromCharCode(10) + shader.vertexShader).replace('#include <project_vertex>', `#include <project_vertex>
+  { vec4 cloudP = vec4(transformed, 1.0);
+#ifdef USE_INSTANCING
+    cloudP = instanceMatrix * cloudP;
+#endif
+    vCloudAt = (modelMatrix * cloudP).xyz; }`);
   }
   // Both chunks read where the pixel lies on the map: one varying, made once.
   if (!shader.vertexShader.includes('varying vec2 vZoneAt')) {
@@ -274,7 +332,7 @@ function install(): void {
         let ref = refs.get(material);
         if (!ref) { ref = new WeakRef(material); refs.set(material, ref); known.add(ref); }
         const key = mine.call(material);
-        return `${key}${zoneHookOn() && eligible(material) ? `|zone${material.userData.zoneWall ? '-wall' : ''}` : ''}${liftHookOn() && eligible(material) ? '|lift' : ''}${memoryHookOn() && memoryEligible(material) ? '|mem' : ''}`;
+        return `${key}${zoneHookOn() && eligible(material) ? `|zone${material.userData.zoneWall ? '-wall' : ''}` : ''}${liftHookOn() && eligible(material) ? '|lift' : ''}${memoryHookOn() && memoryEligible(material) ? '|mem' : ''}${cloudHookOn() && eligible(material) ? '|cloud' : ''}`;
       };
     },
     set(this: THREE.Material, fn: Key) {
@@ -336,6 +394,29 @@ export function setLiftLit(renderer: THREE.WebGLRenderer, on: boolean): void {
   } else {
     liftLit.delete(renderer);
     if (liftLit.size === 0) recompile();
+  }
+}
+
+/** A board's renderer can show cloud shadows on the tops of things, read from `uniforms`. */
+export function attachCloudRenderer(renderer: THREE.WebGLRenderer, uniforms: CloudUniforms): void {
+  install();
+  cloudShown.set(renderer, uniforms);
+}
+
+export function detachCloudRenderer(renderer: THREE.WebGLRenderer): void {
+  cloudShown.delete(renderer);
+  if (cloudLit.delete(renderer) && cloudLit.size === 0) recompile();
+}
+
+/** The board of this renderer has clouds (or has none now): the chunk goes onto every lit material (or off), once. */
+export function setCloudLit(renderer: THREE.WebGLRenderer, on: boolean): void {
+  if (on === cloudLit.has(renderer)) return;
+  if (on) {
+    cloudLit.add(renderer);
+    if (cloudLit.size === 1) recompile();
+  } else {
+    cloudLit.delete(renderer);
+    if (cloudLit.size === 0) recompile();
   }
 }
 

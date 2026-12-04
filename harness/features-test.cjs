@@ -15610,6 +15610,51 @@ feature('weather wisps', async ({ page, shot }) => {
   await set(null, 300);
 });
 
+// A cloud's shadow falls on what stands above the floor too: the tops of tokens, shapes, walls and props (the sheet over the floor is hidden by them).
+feature('weather cloud tops', async ({ page, shot }) => {
+  const { tool, set, aim } = weatherHelpers(page);
+  await aim(800, 1.3);
+  await wait(800);
+  const points = await tool(() => { const { board, project } = window.boardTest; return [...board.tokens.values()].map((e) => ({ at: [e.at.x, e.at.y], top: project(e.at.x, e.at.y, 30), floor: project(e.at.x + 60, e.at.y + 60, 0) })).filter((p) => p.top.x > 20 && p.top.x < 980 && p.top.y > 60 && p.top.y < 520); });
+  const lumas = async (list) => {
+    const buf = await page.screenshot();
+    return tool(async ([b64, list]) => {
+      const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode();
+      const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+      const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+      return list.map((p) => { const d = g.getImageData(Math.round(p.x) - 1, Math.round(p.y) - 1, 3, 3).data; let t = 0; for (let i = 0; i < d.length; i += 4) t += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]; return t / 9; });
+    }, [buf.toString('base64'), list]);
+  };
+  const base = await lumas(points.map((p) => p.top));
+  const baseFloor = await lumas(points.map((p) => p.floor));
+  await set({ kind: 'clouds', direction: 90, speed: 0.1, density: 0.9 }, 1200);
+  const info = await tool(() => { const { board } = window.boardTest; const u = board.weather.cloudUniforms; return { lit: /cloud/.test(board.surface.imageMaterial.customProgramCacheKey()), floor: u.uCloudInfo.value.w, noise: !!u.uCloudNoise.value }; });
+  // The chunk's pattern at full strength where it holds, so a top in a patch of cloud is as dark as it gets; then at none.
+  // Frozen, so a shadow that drifts does not move between the pictures compared.
+  await tool(() => { const { board } = window.boardTest; board.weather.step = () => true; });
+  const strength = (z) => tool((z) => { const { board } = window.boardTest; board.weather.cloudUniforms.uCloudInfo.value.z = z; board.wake(true); }, z);
+  await strength(1);
+  await wait(500);
+  const dark = await lumas(points.map((p) => p.top));
+  const darkFloor = await lumas(points.map((p) => p.floor));
+  await shot('weather-cloud-tops');
+  await strength(0);
+  await wait(500);
+  const none = await lumas(points.map((p) => p.top));
+  const noneFloor = await lumas(points.map((p) => p.floor));
+  const darkened = dark.filter((v, i) => v < none[i] * 0.6).length;
+  check('weather cloud tops: with clouds the materials that light a surface carry the shadow chunk, and it reads the shadow sheet pattern and a floor height under which a surface is left to the sheet', info.lit === true && info.noise && info.floor > 0, JSON.stringify(info));
+  check('weather cloud tops: the tops of tokens standing in a patch of cloud are darkened by the chunk, and not all of them are (it is a pattern)', darkened >= 1 && darkened < points.length, JSON.stringify({ points: points.length, darkened, dark, none }));
+  check('weather cloud tops: the floor beside them is not touched by the chunk (the sheet shadows it alone: no double shadow)', darkFloor.every((v, i) => Math.abs(v - noneFloor[i]) < 6), JSON.stringify({ darkFloor, noneFloor }));
+  // Not clouds, or no weather: the shaders are as they were.
+  await tool(() => { delete window.boardTest.board.weather.step; });
+  await set({ kind: 'snow', direction: 90, speed: 0.1, density: 0.9 }, 900);
+  const snow = await tool(() => /cloud/.test(window.boardTest.board.surface.imageMaterial.customProgramCacheKey()));
+  await set(null, 700);
+  const gone = await tool(() => /cloud/.test(window.boardTest.board.surface.imageMaterial.customProgramCacheKey()));
+  check('weather cloud tops: with other weather or none no material carries the chunk (the programs compile as they were)', snow === false && gone === false, JSON.stringify({ snow, gone }));
+});
+
 feature('weather cost', async ({ page }) => {
   const { tool, set, aim } = weatherHelpers(page);
   await aim(900, 0.9);

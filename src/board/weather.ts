@@ -14,7 +14,7 @@
 import * as THREE from 'three';
 import { readSceneWeather } from '../atlasPort/app/lighting/sceneWeather';
 import type { QualityPreset } from './quality';
-import type { ZoneUniforms } from './zoneHook';
+import { attachCloudRenderer, detachCloudRenderer, setCloudLit, type CloudUniforms, type ZoneUniforms } from './zoneHook';
 import { PARTICLES, TINTS, focusOf, isParticleKind, particleCount, particleSeeds, particleVelocity, sheetPace, tileableNoise, weatherBox, weatherLight, windOnFloor, type ParticleKind, type SceneWeather, type WeatherKind } from './weatherModel';
 
 export { readSceneWeather };
@@ -393,6 +393,9 @@ const VEILS: Readonly<Record<'snow' | 'rain', { tint: readonly [number, number, 
   rain: { tint: [0.03, 0.045, 0.07], base: 0.06, swell: 0.1, gust: [0.8, 1.15] },
 };
 
+/** The height above the floor (squares) from which a surface takes the clouds' shadows itself: below it the sheet over the floor is what shadows it. */
+const CLOUD_FLOOR = 0.12;
+
 /** How high the wisps of cloud float over the map, as a share of its long side, and how thick they are at the most. */
 const WISP_HEIGHT = 0.4;
 const WISP_STRENGTH = 0.38;
@@ -419,6 +422,15 @@ export class BoardWeather {
   private lastBox = { width: 1, height: 1 };
   /** The picture of Atlas's light zones the floor reads (`zoneLight.ts`), shared by reference; null: none held (no zone). */
   private zones: ZoneUniforms | null = null;
+  /** The renderers that draw this board (its own and the players' window's): the clouds' shadows on the tops of things are put on their materials while clouds are drawn. */
+  private readonly renderers = new Set<THREE.WebGLRenderer>();
+  /** What the cloud shadow chunk of `zoneHook.ts` reads: the shadow sheet's own pattern (`drift` is shared, the first sheet drifting at pace 1). */
+  readonly cloudUniforms: CloudUniforms = {
+    uCloudNoise: { value: null },
+    uCloudDrift: { value: this.drift },
+    uCloudOffset: { value: new THREE.Vector2(0, 0) },
+    uCloudInfo: { value: new THREE.Vector4(1, 0.5, 0.42, 0) },
+  };
 
   constructor() {
     this.object3d.name = 'weather';
@@ -428,6 +440,24 @@ export class BoardWeather {
   /** The zone picture the lit weather reads, the same the floor reads (set once by the board, before any weather is made). */
   setZones(zones: ZoneUniforms): void {
     this.zones = zones;
+  }
+
+  /** A renderer that draws this board's scene: while clouds are drawn their shadows fall on the tops of things in it too. */
+  attachRenderer(renderer: THREE.WebGLRenderer): void {
+    this.renderers.add(renderer);
+    attachCloudRenderer(renderer, this.cloudUniforms);
+    setCloudLit(renderer, this.drawn?.kind === 'clouds');
+  }
+
+  detachRenderer(renderer: THREE.WebGLRenderer): void {
+    this.renderers.delete(renderer);
+    detachCloudRenderer(renderer);
+  }
+
+  /** The cloud shadow chunk is on the materials while clouds are drawn, and off (the shaders as they were) otherwise. */
+  private syncClouds(): void {
+    const on = this.drawn?.kind === 'clouds';
+    for (const renderer of this.renderers) setCloudLit(renderer, on);
   }
 
   /** Whether any weather is drawn: while it is not, nothing here is made and no frame has to ask. */
@@ -475,12 +505,14 @@ export class BoardWeather {
     this.light = light;
     if (!this.weather) {
       this.clear();
+      this.syncClouds();
       return;
     }
     const capacity = isParticleKind(this.weather.kind) ? particleCount(this.weather.kind, 1, preset) : 0;
     if (!this.drawn || this.drawn.kind !== this.weather.kind || this.drawn.capacity !== capacity || this.areaKey !== this.keyOf(area)) this.build(this.weather.kind, capacity);
     this.areaKey = this.keyOf(area);
     this.apply();
+    this.syncClouds();
   }
 
   private areaKey = '';
@@ -615,6 +647,11 @@ export class BoardWeather {
       u.uLook!.value = look;
       u.uStrength!.value = kind === 'clouds' ? sheet.strength : sheet.strength * (kind === 'mist' ? 0.3 + 1.1 * weather.density : 0.2 + 1.3 * weather.density);
       sheet.material.uniformsNeedUpdate = true;
+    }
+    if (kind === 'clouds') {
+      const sheet = drawn.sheets[0];
+      this.cloudUniforms.uCloudNoise.value = drawn.noise;
+      this.cloudUniforms.uCloudInfo.value.set(cell, weather.density, (sheet?.strength ?? 0.42) * look, CLOUD_FLOOR * cell);
     }
     if (drawn.veil && (kind === 'snow' || kind === 'rain')) {
       const look = VEILS[kind];
@@ -873,6 +910,7 @@ export class BoardWeather {
 
   dispose(): void {
     this.clear();
+    for (const renderer of [...this.renderers]) this.detachRenderer(renderer);
     this.object3d.removeFromParent();
   }
 }
