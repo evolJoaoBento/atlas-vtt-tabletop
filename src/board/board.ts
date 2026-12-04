@@ -68,6 +68,7 @@ import { cellShown, UNLIT, type BelowSights, type BoardSight, type SightCells } 
 const EXPLORED_SHOWN = 128;
 type SeenMask = { readonly seenAt: (x: number, y: number) => boolean; readonly cells: SightCells };
 import { SightVeil } from './sightVeil';
+import { coneShade, type ConeSight } from './coneShade';
 import { BoardWeather, weatherLight, type SeenCells } from './weather';
 import { seenOutside } from './weatherModel';
 import { FogPictures } from './fogPicture';
@@ -1736,16 +1737,17 @@ export class Board {
     // A point of view: what stands where that token sees the map, and the token itself.
     const from = povMask === null ? null : new Set(pieces.filter((piece) => piece.token === this.pov || povMask.seenAt(piece.at.x, piece.at.y)).map((piece) => piece.key));
     this.sightMasks = { sight: sightMask, pov: povMask };
-    const veil = (target: SightVeil, mask: SeenMask | null, shownOf: (cells: SightCells) => Uint8Array = (cells) => cells.shown): SeenCells | null => {
+    const veil = (target: SightVeil, mask: SeenMask | null, shownOf: (cells: SightCells) => Uint8Array = (cells) => cells.shown, cones: ConeSight | null = null): SeenCells | null => {
       if (!mask) { target.clear(); return null; }
       const { cellSize, cols, rows } = mask.cells;
       const shown = shownOf(mask.cells);
-      target.update(shown, { cols, rows, size: cellSize, startX: 0, startY: 0 }, this.size, veilHeight);
+      // The sides of vision cones fade inside the cone (Atlas's sight picture); nothing is worked out where no sight has a cone.
+      target.update(shown, { cols, rows, size: cellSize, startX: 0, startY: 0 }, this.size, veilHeight, cones ? coneShade(cones, mask.cells, shown) : null);
       return { cols, rows, size: cellSize, shown };
     };
     this.veilSight.setColor(map.lighting.unexploredColor);
-    const seenBySight = veil(this.veilSight, sightMask, (cells) => this.withBelowCells((players.kind === 'ready' ? this.liftedCells(cells, players.live) : null) ?? cells.shown, cells, players));
-    const seenByPov = veil(this.veilPov, povMask);
+    const seenBySight = veil(this.veilSight, sightMask, (cells) => this.withBelowCells((players.kind === 'ready' ? this.liftedCells(cells, players.live) : null) ?? cells.shown, cells, players), players.kind === 'ready' ? players.cones ?? null : null);
+    const seenByPov = veil(this.veilPov, povMask, undefined, pov.kind === 'ready' ? pov.cones ?? null : null);
     // The weather is kept off the same unseen ground: it reads the cells the veil is made from.
     this.pushWeatherSeen(seenBySight, seenByPov);
     const differs = (a: Set<string> | null, b: Set<string> | null): boolean => (a === null) !== (b === null) || (a !== null && b !== null && (a.size !== b.size || [...a].some((item) => !b.has(item))));

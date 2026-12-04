@@ -4,6 +4,7 @@
  * board's terms. The board works out no sight of its own.
  */
 import type { PlayerVisibility } from '../../packages/atlas-host/src/index';
+import type { ConeSight } from './coneShade';
 
 /** Where players see the map, cell by cell (1 = shown), `cellSize` world px square from the map's top-left corner. */
 export interface SightCells {
@@ -33,6 +34,11 @@ export type BoardSight =
      * where Atlas draws no level below.
      */
     readonly below: BelowSights;
+    /**
+     * The regions of the view's sight that show the map, where some is cut to a vision cone (`coneShade.ts`): the sides of the cone fade
+     * inside it, as Atlas's sight picture does. Absent where no cone is in play, and for a sight that cannot be read.
+     */
+    readonly cones?: ConeSight | null;
   };
 
 /** What players are shown of the levels below the shown one. */
