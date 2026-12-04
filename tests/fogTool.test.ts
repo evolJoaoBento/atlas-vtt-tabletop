@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { BrushGesture, FogTool, type FogOperationInput, type FogToolDeps } from '../src/board/fogTool';
 import type { FogWall } from '../src/board/fogWalls';
 import { clampBrushSize, DEFAULT_FOG_TOOL, fogStrokeErases, steppedBrushSize } from '../src/atlasPort/fogToolChoices';
-import { DEFAULT_GM_FOG_OPACITY, readGmFogOpacity } from '../src/atlasPort/gmFogOpacity';
+import { DEFAULT_GM_FOG_OPACITY, readGmFogOpacity } from '../src/atlasPort/app/fog/gmFogOpacity';
 import { FogVolume } from '../src/board/fogVolume';
 
 const keys = { shift: false, ctrl: false };

@@ -1,4 +1,5 @@
-// Atlas source: fog/gmFogOpacity.ts @ 0.18.0 (AGPL-3.0, hand-copied for Tabletop: the sync's floor is 0.15, which has no such file).
+// Atlas source: src/app/fog/gmFogOpacity.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// @ts-nocheck
 /** How opaque fog is in the GM's view unless the GM chose otherwise: half, so the map shows through. */
 export const DEFAULT_GM_FOG_OPACITY = 0.5;
 
