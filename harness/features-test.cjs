@@ -9780,7 +9780,7 @@ feature('fog tool bars', async ({ page, shot }) => {
   const more = await page.evaluate(() => {
     const panel = document.querySelector('.atlas-tabletop-fog-popover--more');
     const input = panel.querySelector('input[aria-label="Fog opacity in GM view"]');
-    return { shown: !panel.hidden, input: input && [input.min, input.max, input.step, input.value], value: panel.querySelector('.atlas-dropdown-slider-row__value').textContent, switches: [...panel.querySelectorAll('[role=switch]')].map((s) => [document.getElementById(s.getAttribute('aria-labelledby')).textContent, s.getAttribute('aria-checked')]), item: panel.querySelector('[data-fog-action="rooms"]').textContent };
+    return { shown: !panel.hidden, input: input && [input.min, input.max, input.step, input.value], value: input.closest('.atlas-dropdown-section').querySelector('.atlas-dropdown-slider-row__value').textContent, switches: [...panel.querySelectorAll('[role=switch]')].map((s) => [document.getElementById(s.getAttribute('aria-labelledby')).textContent, s.getAttribute('aria-checked')]), item: panel.querySelector('[data-fog-action="rooms"]').textContent };
   });
   check('fog bars: More has the GM fog opacity (10-100 %, 50 to begin with), Snap and Constrain, and Hide all rooms', more.shown && JSON.stringify(more.input) === '["10","100","5","50"]' && more.value === '50%' && JSON.stringify(more.switches) === '[["Snap","true"],["Constrain","false"]]' && more.item === 'Hide all rooms', JSON.stringify(more));
   await shot('fog-more');
