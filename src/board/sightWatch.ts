@@ -10,7 +10,8 @@ import { atlasMapSize, playerVisibilityApi, type LightingApi, type LightingView,
 import type { AtlasView } from '../atlas';
 import { boardSightOf, PENDING, UNLIT, type BoardSight } from './atlasSight';
 import type { ExploredShapes } from '../atlasPort/app/vision/exploredShapes';
-import { LiveSight } from './exploredSight';
+import { LiveSight, lightingOf } from './exploredSight';
+import { coneSightOf } from './coneShade';
 import { LiftSight, NO_LIFT, type LiftShapes } from './liftSight';
 import { resolveLevel } from './levels';
 import type { BoardLevel } from './levels';
@@ -39,6 +40,13 @@ export function hostShows(view: HostView | null, map: SightMap): boolean {
 /** The answer where Atlas cannot give one: nothing for a scene saved lit, no sight for one saved unlit. */
 export function withoutHost(map: SightMap | null): BoardSight {
   return map?.lighting?.enabled === true ? PENDING : UNLIT;
+}
+
+/** `sight` with the cones of the view's sight (those of `only`'s token for a point of view): the same answer where none is in play or it is not ready. */
+export function withCones(answer: BoardSight, sight: unknown, only: string | null): BoardSight {
+  if (answer.kind !== 'ready' || sight === null || sight === undefined) return answer;
+  const cones = coneSightOf(sight, only);
+  return cones ? Object.freeze({ ...answer, cones }) : answer;
 }
 
 export class SightWatch {
@@ -141,7 +149,20 @@ export class SightWatch {
     const shown = this.api.playerVisibility(id, { withBelow: true });
     const players = boardSightOf(shown, shown.status === 'ready' && shown.showsExplored ? this.liveApi.playerVisibility(id) : null);
     const pov = this.pov === null ? null : boardSightOf(this.api.playerVisibility(id, { onlyToken: this.pov }));
-    this.answer(players, pov);
+    // The sides of vision cones fade (the regions are read only where an answer is ready, and give nothing where no region has a cone).
+    const sight = players.kind === 'ready' || pov?.kind === 'ready' ? this.currentSight() : null;
+    this.answer(withCones(players, sight, null), pov && withCones(pov, sight, this.pov));
+  }
+
+  /** The view's current sight (the one the visibility reader reads), or null where it cannot be had. */
+  private currentSight(): unknown {
+    try {
+      const lighting = lightingOf(this.view);
+      return lighting && lighting.isEnabled() && lighting.sightIsCurrent() ? lighting.currentSight() : null;
+    } catch (error) {
+      console.debug('Tabletop: the sight could not be read for the vision cones', error);
+      return null;
+    }
   }
 
   /** Hands the last answer out again (none before the first). */
