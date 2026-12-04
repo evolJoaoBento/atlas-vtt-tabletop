@@ -17,7 +17,7 @@ import * as THREE from 'three';
 import { fogAreas, type FogArea, type FogOperation } from './fog';
 import { cloudFrame, cloudNoise, type CloudFrame } from './fogCloud';
 import type { FogArt } from './fogPicture';
-import { DEFAULT_GM_FOG_OPACITY, readGmFogOpacity } from '../atlasPort/gmFogOpacity';
+import { DEFAULT_GM_FOG_OPACITY, readGmFogOpacity } from '../atlasPort/app/fog/gmFogOpacity';
 
 /** Atlas shows the GM the fog at half strength unless the GM chose otherwise (its setting `getGmFogOpacity`). */
 const GM_STRENGTH = DEFAULT_GM_FOG_OPACITY;
@@ -275,8 +275,11 @@ export class FogVolume {
   }
 }
 
-/** The cloud's shape: the fog's areas painted white (holes left black) into the frame's texture, then blurred. */
-function paintShape(areas: readonly FogArea[], frame: CloudFrame, cellSize: number): THREE.CanvasTexture | null {
+/**
+ * The cloud's shape: the fog's areas painted white (holes left black) into the frame's texture, then blurred. `flipY` is the canvas texture's own
+ * (the cloud reads it so); the GM's grey (`gmGrey.ts`) lays it with the canvas's first row at the frame's top edge instead.
+ */
+export function paintShape(areas: readonly FogArea[], frame: CloudFrame, cellSize: number, flipY = true): THREE.CanvasTexture | null {
   if (typeof document === 'undefined') return null;
   const sharp = createEl('canvas');
   sharp.width = frame.texWidth;
@@ -312,5 +315,6 @@ function paintShape(areas: readonly FogArea[], frame: CloudFrame, cellSize: numb
   texture.magFilter = THREE.LinearFilter;
   texture.minFilter = THREE.LinearFilter;
   texture.generateMipmaps = false;
+  texture.flipY = flipY;
   return texture;
 }

@@ -5,7 +5,7 @@
  * now is shown disabled with its reason as the tooltip, so nothing moves when a choice changes.
  */
 import { at } from '../atlasPort/atlasText';
-import { DEFAULT_GM_FOG_OPACITY, GM_FOG_OPACITY_RANGE } from '../atlasPort/gmFogOpacity';
+import { DEFAULT_GM_FOG_OPACITY, GM_FOG_OPACITY_RANGE } from '../atlasPort/app/fog/gmFogOpacity';
 import { DEFAULT_FOG_TOOL, FOG_BRUSH_SIZES, type FogShape, type FogToolId } from '../atlasPort/fogToolChoices';
 import { setSvg } from '../svg';
 import { t } from '../i18n';
@@ -79,6 +79,7 @@ export class FogToolBars {
   private readonly opacityInput: HTMLInputElement;
   private readonly opacityValue: HTMLElement;
   private readonly switches = new Map<'fogSnap' | 'fogConstrain', HTMLElement>();
+  private readonly greySwitch: HTMLElement;
   private readonly roomsItem: HTMLButtonElement;
   private readonly roomsHolder: HTMLElement;
   private open: 'size' | 'more' | null = null;
@@ -166,6 +167,11 @@ export class FogToolBars {
     this.opacityInput = opacity.input;
     this.opacityValue = opacity.value;
     this.opacityInput.addEventListener('input', () => { this.actions.setGmOpacity(Number(this.opacityInput.value) / 100); this.sync(); });
+    // The board's own switch for how the GM's view marks hidden ground (Atlas always does): beside the opacity it follows.
+    const { row: greyRow, toggle: greyToggle } = switchRow(el, opacitySection, 'atlas-tabletop-fog-gmGrey', t('fog.gmGrey'), () => { this.actions.setGmGrey(!this.actions.gmGrey()); this.sync(); });
+    greyToggle.dataset.fogSwitch = 'gmGrey';
+    this.greySwitch = greyToggle;
+    this.tooltip.attach(greyRow, () => ({ label: t('fog.gmGrey'), subtitle: t('fog.gmGreyHint') }));
     const switchSection = el('div', 'atlas-dropdown-section', this.morePanel);
     this.switchRow(switchSection, 'fogSnap', at('toolbar.snap'));
     this.switchRow(switchSection, 'fogConstrain', at('toolbar.constrain'));
@@ -349,6 +355,7 @@ export class FogToolBars {
     if (this.opacityInput.value !== String(percent)) this.opacityInput.value = String(percent);
     this.opacityValue.textContent = `${percent}%`;
     for (const [id, toggle] of this.switches) paintSwitch(this.el, toggle, this.actions.switchOn(id));
+    paintSwitch(this.el, this.greySwitch, this.actions.gmGrey());
     const rooms = this.actions.hasWalls() && offers.hideRooms;
     this.roomsItem.disabled = !rooms;
     // A disabled button takes no pointer: the row around it does, so its tooltip still opens.

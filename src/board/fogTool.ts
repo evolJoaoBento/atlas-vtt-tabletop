@@ -640,6 +640,9 @@ export interface FogBarActions {
   /** Atlas's GM fog opacity (0.1 to 1), null where Atlas cannot be reached or lacks it; setting it. */
   gmOpacity(): number | null;
   setGmOpacity(opacity: number): void;
+  /** Whether the GM's view marks hidden ground in grey (the board's own switch: Atlas always does); turning it. */
+  gmGrey(): boolean;
+  setGmGrey(on: boolean): void;
   switchOn(id: FogSwitchId): boolean;
   setSwitch(id: FogSwitchId, on: boolean): void;
   brushKeys(): string;
