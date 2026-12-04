@@ -277,11 +277,21 @@ uniform float uLook;
 uniform float uStrength;
 uniform vec3 uTint;
 uniform vec3 uTint2;
+uniform vec2 uGust;
 varying vec2 vWorld;
 
 void main() {
   vec2 w = vWorld - uDrift;
-#if defined(CLOUDS)
+#if defined(VEIL)
+  // Atlas's veil over the ground under snow (pale) and rain (grey, dark): its strength swells and thins in gusts that sweep with the wind.
+  float g = 0.6 * texture2D(uNoise, w / (uCell * 30.0) + uOffset).r + 0.4 * texture2D(uNoise, (w - uDrift * 0.5) / (uCell * 13.0) + uOffset * 1.7).g;
+  float a = uStrength * mix(uGust.x, uGust.y, smoothstep(0.3, 0.7, g));
+#ifdef LIT
+  vec3 colour = uTint * litAt(vView, vWorld, uLook);
+#else
+  vec3 colour = uTint;
+#endif
+#elif defined(CLOUDS)
   float n = 0.55 * texture2D(uNoise, w / (uCell * 44.0) + uOffset).r
           + 0.3 * texture2D(uNoise, (w - uDrift * 0.35) / (uCell * 19.0) + uOffset * 1.7).g
           + 0.15 * texture2D(uNoise, (w - uDrift * 0.6) / (uCell * 8.0) + uOffset * 2.9).b;
@@ -350,6 +360,8 @@ interface Drawn {
   particles: THREE.Mesh | null;
   splashes: THREE.Mesh | null;
   sheets: Sheet[];
+  /** The grey veil over the floor under snow and rain. */
+  veil: Sheet | null;
   noise: THREE.DataTexture | null;
 }
 
@@ -358,6 +370,12 @@ const SHEETS: Readonly<Record<'clouds' | 'mist' | 'sand', ReadonlyArray<{ lift: 
   clouds: [{ lift: 0.06, strength: 0.42, pace: 1 }],
   mist: [{ lift: 0.1, strength: 0.34, pace: 1 }, { lift: 0.4, strength: 0.28, pace: 0.8 }, { lift: 0.8, strength: 0.22, pace: 1.2 }, { lift: 1.35, strength: 0.16, pace: 0.65 }],
   sand: [{ lift: 0.25, strength: 0.3, pace: 1 }, { lift: 0.9, strength: 0.24, pace: 1.3 }, { lift: 2, strength: 0.18, pace: 0.8 }],
+};
+
+/** Atlas's veil: its colour (sRGB), how strongly it lies at density 0 and 1, and how far gusts swing it (`snowGlsl.ts`, `rainGlsl.ts`). */
+const VEILS: Readonly<Record<'snow' | 'rain', { tint: readonly [number, number, number]; base: number; swell: number; gust: readonly [number, number] }>> = {
+  snow: { tint: [0.9, 0.93, 0.98], base: 0.03, swell: 0.2, gust: [0.6, 1.3] },
+  rain: { tint: [0.03, 0.045, 0.07], base: 0.06, swell: 0.1, gust: [0.8, 1.15] },
 };
 
 export class BoardWeather {
@@ -399,7 +417,7 @@ export class BoardWeather {
   }
 
   /** What is drawn now, for tests. */
-  info(): { kind: WeatherKind | null; particles: number; capacity: number; splashes: number; sheets: number; seenOn: boolean; focus: Focus; box: { width: number; height: number }; velocity: { x: number; y: number; z: number } | null; streak: number; streaked: boolean; phase: { x: number; y: number; z: number }; look: number; drift: { x: number; y: number }; meshes: number; textures: number } {
+  info(): { kind: WeatherKind | null; particles: number; capacity: number; splashes: number; sheets: number; veil: boolean; seenOn: boolean; focus: Focus; box: { width: number; height: number }; velocity: { x: number; y: number; z: number } | null; streak: number; streaked: boolean; phase: { x: number; y: number; z: number }; look: number; drift: { x: number; y: number }; meshes: number; textures: number } {
     const drawn = this.drawn;
     const material = drawn?.particles?.material as THREE.ShaderMaterial | undefined;
     const geometry = drawn?.particles?.geometry as THREE.InstancedBufferGeometry | undefined;
@@ -410,6 +428,7 @@ export class BoardWeather {
       capacity: drawn?.capacity ?? 0,
       splashes: (drawn?.splashes?.geometry as THREE.InstancedBufferGeometry | undefined)?.instanceCount ?? 0,
       sheets: drawn?.sheets.length ?? 0,
+      veil: drawn?.veil !== null && drawn?.veil !== undefined,
       seenOn: this.which !== null,
       focus: { ...this.lastFocus },
       box: { ...this.lastBox },
@@ -514,7 +533,7 @@ export class BoardWeather {
       this.phase.y = (this.phase.y + velocity.y * cell * dt) % 1e6;
       this.phase.z = (this.phase.z + velocity.z * cell * dt) % 1e6;
     }
-    const sheets = drawn.kind === 'clouds' || drawn.kind === 'mist' || drawn.kind === 'sand' ? drawn.kind : null;
+    const sheets = drawn.kind === 'clouds' || drawn.kind === 'mist' || drawn.kind === 'sand' ? drawn.kind : drawn.veil ? 'mist' : null;
     if (sheets) {
       const wind = windOnFloor(weather.direction);
       const pace = sheetPace(sheets, weather.speed) * cell * dt;
@@ -527,7 +546,7 @@ export class BoardWeather {
       u.uPhase?.value.copy(this.phase);
       material.uniformsNeedUpdate = true;
     }
-    for (const sheet of drawn.sheets) {
+    for (const sheet of drawn.veil ? [...drawn.sheets, drawn.veil] : drawn.sheets) {
       sheet.material.uniforms.uDrift!.value.copy(this.drift).multiplyScalar(sheet.pace);
       sheet.material.uniformsNeedUpdate = true;
     }
@@ -541,6 +560,7 @@ export class BoardWeather {
     if (drawn.particles) out.push(drawn.particles.material as THREE.ShaderMaterial);
     if (drawn.splashes) out.push(drawn.splashes.material as THREE.ShaderMaterial);
     for (const sheet of drawn.sheets) out.push(sheet.material);
+    if (drawn.veil) out.push(drawn.veil.material);
     return out;
   }
 
@@ -575,6 +595,13 @@ export class BoardWeather {
       u.uStrength!.value = kind === 'clouds' ? sheet.strength : sheet.strength * (kind === 'mist' ? 0.3 + 1.1 * weather.density : 0.2 + 1.3 * weather.density);
       sheet.material.uniformsNeedUpdate = true;
     }
+    if (drawn.veil && (kind === 'snow' || kind === 'rain')) {
+      const look = VEILS[kind];
+      const u = drawn.veil.material.uniforms;
+      u.uStrength!.value = look.base + look.swell * (kind === 'snow' ? weather.density * weather.density : weather.density);
+      u.uLook!.value = this.light;
+      drawn.veil.material.uniformsNeedUpdate = true;
+    }
     this.show(this.which);
   }
 
@@ -582,7 +609,7 @@ export class BoardWeather {
   private build(kind: WeatherKind, capacity: number): void {
     this.clear();
     const cell = this.area.cell;
-    const drawn: Drawn = { kind, capacity, particles: null, splashes: null, sheets: [], noise: null };
+    const drawn: Drawn = { kind, capacity, particles: null, splashes: null, sheets: [], veil: null, noise: null };
     this.drawn = drawn;
     this.phase.set(0, 0, 0);
     this.drift.set(0, 0);
@@ -691,6 +718,49 @@ export class BoardWeather {
         this.object3d.add(mesh);
         drawn.sheets.push({ mesh, material, lift: spec.lift, pace: spec.pace, strength: spec.strength });
       });
+    }
+    if (kind === 'snow' || kind === 'rain') {
+      drawn.noise = new THREE.DataTexture(tileableNoise(128), 128, 128, THREE.RGBAFormat);
+      drawn.noise.wrapS = THREE.RepeatWrapping;
+      drawn.noise.wrapT = THREE.RepeatWrapping;
+      drawn.noise.magFilter = THREE.LinearFilter;
+      drawn.noise.minFilter = THREE.LinearFilter;
+      drawn.noise.needsUpdate = true;
+      const look = VEILS[kind];
+      const tint = toLinear(look.tint);
+      const geometry = new THREE.PlaneGeometry(this.area.width, this.area.height).rotateX(-Math.PI / 2);
+      const material = new THREE.ShaderMaterial({
+        defines: kind === 'snow' ? { VEIL: '', LIT: '' } : { VEIL: '' },
+        lights: kind === 'snow',
+        vertexShader: SHEET_VERTEX,
+        fragmentShader: SHEET_FRAGMENT,
+        uniforms: {
+          ...common(),
+          uNoise: { value: drawn.noise },
+          uDrift: { value: new THREE.Vector2() },
+          uOffset: { value: new THREE.Vector2(0.53, 0.19) },
+          uDensity: { value: 0.5 },
+          uStrength: { value: look.base },
+          uTint: { value: new THREE.Vector3(tint.r, tint.g, tint.b) },
+          uTint2: { value: new THREE.Vector3(tint.r, tint.g, tint.b) },
+          uGust: { value: new THREE.Vector2(look.gust[0], look.gust[1]) },
+        },
+        transparent: true,
+        depthTest: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      });
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.position.set(this.area.width / 2, 0.03 * cell, this.area.height / 2);
+      mesh.renderOrder = 3;
+      mesh.frustumCulled = false;
+      mesh.castShadow = false;
+      mesh.receiveShadow = false;
+      this.object3d.add(mesh);
+      drawn.veil = { mesh, material, lift: 0.03, pace: 1, strength: look.base };
     }
     this.object3d.visible = true;
   }

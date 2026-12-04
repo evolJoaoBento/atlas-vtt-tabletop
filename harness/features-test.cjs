@@ -15546,6 +15546,33 @@ feature('weather lamps', async ({ page, shot }) => {
   await tool(() => { const { board } = window.boardTest; board.map.lighting = { ...board.map.lighting, enabled: false }; board.toolbar.actions.setAmbient(1, true); board.wake(true); });
 });
 
+// Atlas lays a veil over the ground under snow (pale) and rain (grey and dark): the ground is lighter under snow, darker under rain.
+feature('weather veil', async ({ page, shot }) => {
+  const { tool, set, aim, grab } = weatherHelpers(page);
+  await aim(900, 1.25);
+  await wait(800);
+  const clip = { x: 0, y: 40, width: 1000, height: 520 };
+  const veil = (on) => tool((on) => { const d = window.boardTest.board.weather.drawn; if (d?.veil) d.veil.mesh.visible = on; window.boardTest.board.wake(true); }, on);
+  const results = {};
+  for (const kind of ['snow', 'rain', 'mist', 'embers']) {
+    await set({ kind, direction: 90, speed: 0.2, density: 0.9 }, 900);
+    const has = await tool(() => window.boardTest.board.weatherInfo().veil);
+    let withVeil = null, without = null;
+    if (has) { await veil(true); await wait(250); withVeil = await grab(clip); await shot(`weather-veil-${kind}`); await veil(false); await wait(250); without = await grab(clip); await veil(true); }
+    results[kind] = { has, withVeil: withVeil?.mean ?? null, without: without?.mean ?? null };
+  }
+  check('weather veil: snow and rain have a veil over the ground, no other kind does', results.snow.has && results.rain.has && !results.mist.has && !results.embers.has, JSON.stringify(results));
+  check('weather veil: the veil under snow lightens the ground (pale)', results.snow.withVeil > results.snow.without + 1.5, JSON.stringify(results.snow));
+  check('weather veil: the veil under rain darkens it (grey)', results.rain.withVeil < results.rain.without - 1.5, JSON.stringify(results.rain));
+  // Its strength follows the density (Atlas: 0.03 + 0.2 d^2 under snow).
+  await set({ kind: 'snow', direction: 90, speed: 0.2, density: 0.1 }, 600);
+  const faint = await tool(() => window.boardTest.board.weather.drawn.veil.material.uniforms.uStrength.value);
+  await set({ kind: 'snow', direction: 90, speed: 0.2, density: 1 }, 600);
+  const full = await tool(() => window.boardTest.board.weather.drawn.veil.material.uniforms.uStrength.value);
+  check('weather veil: its strength is that of Atlas (snow 0.03 + 0.2 d^2: 0.032 at 0.1, 0.23 at 1)', Math.abs(faint - 0.032) < 1e-6 && Math.abs(full - 0.23) < 1e-6, JSON.stringify({ faint, full }));
+  await set(null, 300);
+});
+
 feature('weather cost', async ({ page }) => {
   const { tool, set, aim } = weatherHelpers(page);
   await aim(900, 0.9);
