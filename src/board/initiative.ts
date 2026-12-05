@@ -79,6 +79,8 @@ export type InitiativeAction =
   | { type: 'next'; defeated?: readonly string[] }
   | { type: 'previous'; defeated?: readonly string[] }
   | { type: 'reorder'; from: number; to: number }
+  /** Atlas 0.19's `setSideOrder`: the order the GM dragged the sides into before a fight (`sideOrder`). Atlas only. */
+  | { type: 'sideOrder'; order: SideId[] }
   | { type: 'front'; id: string }
   | { type: 'back'; id: string }
   | { type: 'start'; rules: InitiativeRules; defeated?: readonly string[] }

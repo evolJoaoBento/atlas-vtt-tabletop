@@ -2381,6 +2381,131 @@ feature('initiative sides in the dragged order', async ({ page, shot }) => {
   await page.evaluate(() => { const { board, panel, initiativeRules } = window.boardTest; board.map.initiative = { entries: [], currentIndex: -1, round: 0, isActive: false, config: { autoSort: true } }; for (const key of Object.keys(initiativeRules)) delete initiativeRules[key]; Object.assign(initiativeRules, window.__rulesWas); panel.setOpen(false); });
 });
 
+// ── Tracker polish (Atlas 0.19): cards dragged as a phone's home screen is arranged, sides ordered by their headings ──
+/** Opens the tracker with `count` combatants (the first is the hero's); `by` is the initiative mode; `fight` starts one. */
+const polishTracker = (page, { count = 5, by = 'turn-order', fight = false, compact = false, art = '' } = {}) => page.evaluate(({ count, by, fight, compact, art }) => {
+  const { board, panel, record, initiativeRules, trackerSettings } = window.boardTest;
+  Object.assign(initiativeRules, { mode: by, firstSide: 'players', sideRoll: undefined });
+  trackerSettings.compact = compact;
+  const entry = (id, fields, at) => ({ id, name: id, initiative: 20 - at, initiativeModifier: 0, imagePath: art, isActive: false, isNPC: true, order: at, ...fields });
+  const entries = Array.from({ length: count }, (_, at) => entry(at === 0 ? 'Hero' : `C${at}`, at === 0 ? { tokenId: 'hero', isNPC: false } : by === 'sides' && at === 1 ? { partyMemberId: 'pm1', isNPC: false } : {}, at));
+  board.map.initiative = { entries, currentIndex: -1, round: 0, isActive: false, config: { autoSort: true } };
+  if (fight) { board.map.initiative.isActive = true; board.map.initiative.round = 1; entries[0].isActive = true; }
+  record.initiative.length = 0; record.shown.length = 0;
+  panel.setOpen(true);
+  panel.render();
+}, { count, by, fight, compact, art });
+const polishCard = (page, id) => page.locator(`.atlas-initiative-card[data-entry="${id}"]`);
+const polishCentre = async (locator) => { const box = await locator.boundingBox(); return { x: box.x + box.width / 2, y: box.y + box.height / 2, box }; };
+const polishOrder = (page) => page.evaluate(() => [...document.querySelectorAll('.atlas-initiative-card')].map((card) => card.dataset.entry));
+/** Presses on `from`, drags along `path` (page points) in small steps and leaves the pointer pressed. */
+const polishHold = async (page, from, ...to) => {
+  const start = await polishCentre(from);
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(start.x + 8, start.y, { steps: 3 });
+  for (const point of to) await page.mouse.move(point.x, point.y, { steps: 10 });
+};
+
+feature('tracker polish card drag', async ({ page, shot }) => {
+  await polishTracker(page, { count: 5, art: 'red.png' });
+  check('tracker polish: the cards are no longer dragged by the browser (no HTML drag and drop)', await page.evaluate(() => [...document.querySelectorAll('.atlas-initiative-card')].every((card) => card.draggable === false)));
+  const before = await polishOrder(page);
+  const two = await polishCentre(polishCard(page, 'C2'));
+  await polishHold(page, polishCard(page, 'Hero'), { x: two.x + 6, y: two.y + 4 });
+  await wait(300);
+  const mid = await page.evaluate(() => {
+    const cards = [...document.querySelectorAll('.atlas-initiative-card')];
+    const list = document.querySelector('.atlas-initiative-panel__list');
+    return {
+      held: cards.filter((card) => card.hasAttribute('data-held')).map((card) => card.dataset.entry),
+      translates: cards.map((card) => getComputedStyle(card).translate),
+      wiggle: cards.map((card) => getComputedStyle(card).animationName),
+      listClass: list.className, cursor: getComputedStyle(list).cursor, written: window.boardTest.record.initiative.length,
+    };
+  });
+  await shot('tracker-polish-card-mid-drag');
+  check('tracker polish card drag: the held card lifts and the list is marked dragging, nothing written yet', mid.held.join() === 'Hero' && /--dragging\b/.test(mid.listClass) && mid.cursor === 'grabbing' && mid.written === 0, JSON.stringify(mid));
+  check('tracker polish card drag: the cards it passes slide aside by one place each, the ones beyond stay, all of them shiver', mid.translates[1] !== 'none' && mid.translates[2] !== 'none' && parseFloat(mid.translates[1]) < 0 && (mid.translates[3] === '0px 0px' || mid.translates[3] === '0px') && mid.wiggle.slice(1).every((name) => name === 'atlas-wiggle'), JSON.stringify(mid));
+  const slide = await page.evaluate(() => { const [one, two] = ['C1', 'C2'].map((id) => document.querySelector(`.atlas-initiative-card[data-entry="${id}"]`)); const [a, b] = [one, two].map((card) => parseFloat(getComputedStyle(card).translate)); return { a, b, width: document.querySelector('.atlas-initiative-card[data-held]').offsetWidth }; });
+  check('tracker polish card drag: a card slides by the held one\'s width and the gap beside it', Math.abs(slide.a - slide.b) < 0.5 && slide.a < -slide.width && slide.a > -slide.width - 24, JSON.stringify(slide));
+  await page.mouse.up();
+  const after = await page.evaluate(() => ({ actions: JSON.parse(JSON.stringify(window.boardTest.record.initiative)), shown: window.boardTest.record.shown.length, order: [...document.querySelectorAll('.atlas-initiative-card')].map((card) => card.dataset.entry), animating: [...document.querySelectorAll('.atlas-initiative-card')].filter((card) => card.getAnimations().length > 0).map((card) => card.dataset.entry), held: document.querySelectorAll('[data-held]').length, listClass: document.querySelector('.atlas-initiative-panel__list').className }));
+  check('tracker polish card drag: the drop writes the order once (one undo step), the dragged card in the place of the one it landed on', after.actions.length === 1 && after.actions[0].type === 'reorder' && after.actions[0].from === 0 && after.actions[0].to === 2 && after.order.join() === 'C1,C2,Hero,C3,C4', JSON.stringify(after));
+  check('tracker polish card drag: the dropped card glides to its place (the others already stand there)', after.animating.includes('Hero') && after.held === 0, JSON.stringify(after));
+  check('tracker polish card drag: the click a drop ends in shows no token', after.shown === 0, JSON.stringify(after));
+  await wait(900);
+  const rest = await page.evaluate(() => ({ list: document.querySelector('.atlas-initiative-panel__list').className, styled: [...document.querySelectorAll('.atlas-initiative-card')].filter((card) => card.style.translate).length }));
+  check('tracker polish card drag: once settled the list is a plain one again and no card keeps an offset', !/--dragging|--settling/.test(rest.list) && rest.styled === 0, JSON.stringify(rest));
+  await shot('tracker-polish-card-dropped');
+  // A press and a small move is no drag: a click still shows the token.
+  await polishCard(page, 'Hero').click();
+  check('tracker polish card drag: a plain click still shows the card\'s token', (await page.evaluate(() => window.boardTest.record.shown.join())) === 'hero');
+  // Dragged and brought back to its own place: nothing is written, the card glides home.
+  const home = await polishCentre(polishCard(page, 'C3'));
+  await polishHold(page, polishCard(page, 'C3'), { x: home.x - 90, y: home.y }, { x: home.x + 3, y: home.y });
+  await page.mouse.up();
+  const none = await page.evaluate(() => ({ actions: window.boardTest.record.initiative.length, styled: [...document.querySelectorAll('.atlas-initiative-card')].filter((card) => card.style.translate).length, held: document.querySelectorAll('[data-held]').length, list: document.querySelector('.atlas-initiative-panel__list').className }));
+  check('tracker polish card drag: a card put back where it was writes nothing and leaves nothing shifted', none.actions === 1 && none.styled === 0 && none.held === 0 && !/--dragging/.test(none.list), JSON.stringify(none));
+  // Dragged far past the row's end it stops at the last place.
+  const last = await polishCentre(polishCard(page, 'C4'));
+  await polishHold(page, polishCard(page, 'Hero'), { x: last.x + 400, y: last.y + 120 });
+  await page.mouse.up();
+  const far = await page.evaluate(() => JSON.parse(JSON.stringify(window.boardTest.record.initiative.at(-1))));
+  check('tracker polish card drag: far past the last card it lands on the last one, whatever the pointer does', far.type === 'reorder' && far.to === 4, JSON.stringify(far));
+});
+
+feature('tracker polish side order', async ({ page, shot }) => {
+  await polishTracker(page, { count: 5, by: 'sides', art: 'red.png' });
+  const info = () => page.evaluate(() => ({
+    labels: [...document.querySelectorAll('.atlas-initiative-side__label')].map((label) => label.textContent),
+    cursor: getComputedStyle(document.querySelector('.atlas-initiative-side__label')).cursor,
+    list: document.querySelector('.atlas-initiative-panel__list').className,
+    places: [...document.querySelectorAll('[data-side-place]')].map((side) => side.getAttribute('data-side-place')),
+    sides: [...document.querySelectorAll('.atlas-initiative-side')].map((side) => [...side.querySelectorAll('.atlas-initiative-card')].map((card) => card.dataset.entry).join('+')),
+  }));
+  const first = await info();
+  check('tracker polish side order: before a fight the sides are offered for dragging by their heading (a grab cursor)', first.labels.join() === 'Players,Opponents' && first.cursor === 'grab' && /--arranges-sides/.test(first.list) && first.places.join() === '0,1', JSON.stringify(first));
+  // The hero sees nothing here, so it is an opponent: the players' side holds the party member alone, the opponents' the rest.
+  check('tracker polish side order: the sides hold their combatants', first.sides.join('|') === 'C1|Hero+C2+C3+C4', JSON.stringify(first));
+  const heading = page.locator('.atlas-initiative-side__label').nth(1);
+  const target = await polishCentre(page.locator('.atlas-initiative-side').nth(0));
+  await polishHold(page, heading, { x: target.box.x + 6, y: target.y });
+  await wait(450);
+  const mid = await page.evaluate(() => {
+    const sides = [...document.querySelectorAll('.atlas-initiative-side')];
+    return { held: sides.map((side) => side.hasAttribute('data-held')), translate: sides.map((side) => getComputedStyle(side).translate), list: document.querySelector('.atlas-initiative-panel__list').className, written: window.boardTest.record.initiative.length,
+      heldCards: [...sides[1].querySelectorAll(':scope > .atlas-initiative-card')].map((card) => ({ left: Math.round(card.getBoundingClientRect().left), top: Math.round(card.getBoundingClientRect().top) })), heldBox: sides[1].getBoundingClientRect().toJSON() };
+  });
+  await shot('tracker-polish-side-mid-drag');
+  check('tracker polish side order: the held side lifts with its cards piled and the other one slides aside; nothing written yet', mid.held.join() === 'false,true' && /--dragging-sides/.test(mid.list) && mid.translate[0] !== 'none' && parseFloat(mid.translate[0]) > 0 && mid.written === 0, JSON.stringify(mid));
+  check('tracker polish side order: the held side\'s cards share one place (piled behind the first)', mid.heldCards.length === 4 && Math.max(...mid.heldCards.map((card) => card.left)) - Math.min(...mid.heldCards.map((card) => card.left)) <= 12, JSON.stringify(mid.heldCards));
+  await page.mouse.up();
+  const after = await page.evaluate(() => ({ actions: JSON.parse(JSON.stringify(window.boardTest.record.initiative)), labels: [...document.querySelectorAll('.atlas-initiative-side__label')].map((label) => label.textContent), stored: window.boardTest.board.map.initiative.sideOrder ?? null }));
+  check('tracker polish side order: the drop writes sideOrder once through Atlas\'s setSideOrder action and the sides stand in that order', after.actions.length === 1 && after.actions[0].type === 'sideOrder' && after.actions[0].order.join() === 'opponents,players' && after.labels.join() === 'Opponents,Players' && after.stored.join() === 'opponents,players', JSON.stringify(after));
+  await wait(900);
+  const rest = await info();
+  check('tracker polish side order: afterwards the cards are within their sides still and the list is plain', rest.sides.join('|') === 'Hero+C2+C3+C4|C1' && !/--dragging|--settling/.test(rest.list), JSON.stringify(rest));
+  // Dragged back the other way.
+  const one = await polishCentre(page.locator('.atlas-initiative-side').nth(0));
+  await polishHold(page, page.locator('.atlas-initiative-side__label').nth(1), { x: one.box.x + 6, y: one.y });
+  await page.mouse.up();
+  const back = await page.evaluate(() => JSON.parse(JSON.stringify(window.boardTest.record.initiative.at(-1))));
+  check('tracker polish side order: dragged back, the order given is the sides as they are now', back.type === 'sideOrder' && back.order.join() === 'players,opponents', JSON.stringify(back));
+  // A card of one side stays among its own side's cards, whatever the pointer does.
+  const written = await page.evaluate(() => window.boardTest.record.initiative.length);
+  const foe = await polishCentre(polishCard(page, 'C1'));
+  await polishHold(page, polishCard(page, 'C2'), { x: foe.x, y: foe.y });
+  await page.mouse.up();
+  const stay = await page.evaluate((written) => JSON.parse(JSON.stringify(window.boardTest.record.initiative.slice(written))), written);
+  check('tracker polish side order: a card dragged over the other side lands at the start of its own side (no move between sides)', stay.length === 1 && stay[0].type === 'reorder' && stay[0].from === 2 && stay[0].to === 0, JSON.stringify(stay));
+  // A running fight keeps its sides: the headings are not handles.
+  await polishTracker(page, { count: 5, by: 'sides', fight: true, art: 'red.png' });
+  await page.evaluate(() => { const { board, panel } = window.boardTest; board.map.initiative.sides = { first: 'players', active: 'players' }; panel.render(); });
+  const running = await info();
+  check('tracker polish side order: in a running fight the headings are not draggable', running.places.length === 0 && !/--arranges-sides/.test(running.list) && running.cursor !== 'grab', JSON.stringify(running));
+});
+
 // ── Atlas 0.18's tracker options: the Compact view and the Turn banner, Atlas's own shared settings ─────────────
 feature('initiative compact layout and options menu', async ({ page, shot }) => {
   const prepare = () => page.evaluate(() => {

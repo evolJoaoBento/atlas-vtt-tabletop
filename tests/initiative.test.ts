@@ -320,3 +320,10 @@ test('a collection set from a user preset plays by its initiative rules; its own
   assert.equal(collectionInitiativeRules({ systemPresetId: 'builtin:cairn' }, presets).mode, 'sides');
   assert.equal(collectionInitiativeRules({ systemPresetId: 'mine', initiative: { mode: 'cards', roll: '1d20', firstSide: 'players' } }, presets).mode, 'cards');
 });
+
+test("the sides' dragged order is kept on the tracker and read back as the sides' order before a fight", () => {
+  const state = applyInitiative(readInitiative({ entries: [] }), { type: 'sideOrder', order: ['opponents', 'players'] });
+  assert.deepEqual(state.sideOrder, ['opponents', 'players']);
+  assert.deepEqual(fightSides(state, DEFAULT), ['opponents', 'players']);
+  assert.deepEqual(fightSides(applyInitiative(state, { type: 'sideOrder', order: ['players', 'opponents'] }), DEFAULT), ['players', 'opponents']);
+});

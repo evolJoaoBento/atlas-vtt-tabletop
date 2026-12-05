@@ -153,6 +153,11 @@ export function applyInitiative(given: InitiativeState, action: InitiativeAction
       renumber(entries);
       break;
     }
+    // Atlas 0.19: the sides' order as dragged, kept on the tracker.
+    case 'sideOrder': {
+      state.sideOrder = [...action.order];
+      break;
+    }
     case 'front': {
       const index = find(action.id);
       if (index <= 0) break;

@@ -5,7 +5,8 @@
  * `__marks`, the wound red rising in the art, the side headings and the round over the row's end), so Atlas's live styles give
  * the look; Tabletop's `styles.css` only places the row on the board. A card shows its token's art with the copy number and
  * the eye of a combatant hidden from players on its top left, its number on its top right and the skull when defeated; in a fight by
- * sides the cards stand under their side's name and have no number. A card's click shows its token, a drag reorders, a
+ * sides the cards stand under their side's name and have no number. A card's click shows its token, a drag reorders it as a phone's
+ * home screen is arranged (`rowDrag.ts`, Atlas's `useRowDrag`) and, before a fight, a side's heading dragged orders the sides, a
  * right-click opens its menu, and its number or Edit Initiative opens the popup with the total and the GM's modifier. Roll,
  * Start or End combat and the options (at the row's start) and the turn's arrows (at its end) float below it while the pointer
  * is near; the round stands over the row's end.
@@ -27,6 +28,7 @@ import { turnColor } from '../atlasPort/app/initiative/turnColor';
 import { TURN_KEY_ATTRIBUTE, adoptGhosts, ghostsOf, playTurnMotion, snapshotTurn } from '../atlasPort/app/initiative/motion/turnMotion';
 import { scrollWithin } from '../atlasPort/app/utils/scrollWithin';
 import { TURN_FLASH_MS } from '../atlasPort/app/services/playerInitiativeView';
+import { DRAG_GROUP_ATTRIBUTE, RowDrag, SidePile } from './rowDrag';
 
 export interface InitiativePanelHost {
   /** The tracker as Atlas (or the map file) holds it now. */
@@ -80,8 +82,19 @@ export class InitiativePanel {
   private readonly root: HTMLElement;
   private readonly panel: HTMLElement;
   private open = false;
-  private dragFrom: number | null = null;
-  private dragOver: number | null = null;
+  /** The cards, and before a fight the sides, are dragged as Atlas 0.19 has them dragged. */
+  private readonly cardDrag: RowDrag;
+  private readonly sideDrag: RowDrag;
+  private readonly pile = new SidePile();
+  /** Whether the side being put down was recorded piled: it spreads out again where nothing changed. */
+  private piled = false;
+  /** The list as it is drawn now, and the combatants' ids in the order Atlas holds them (a drag reorders by that place). */
+  private list: HTMLElement | null = null;
+  private order: string[] = [];
+  /** The sides drawn, in their order (a drag of a heading reorders by that place). */
+  private drawnSides: string[] = [];
+  /** A drawing asked while a card was held, made once it is let go. */
+  private renderLater = false;
   private pressed: 'prev' | 'next' | null = null;
   private pressTimer: number | null = null;
   /** The edit popup's layer on the page, as Atlas puts it on its document's body. */
@@ -104,6 +117,49 @@ export class InitiativePanel {
       this.panel.addEventListener(type, (event) => event.stopPropagation());
     }
     this.root.hidden = true;
+    const cards = (): HTMLElement[] => [...(this.list?.querySelectorAll<HTMLElement>(`.atlas-initiative-card[${TURN_KEY_ATTRIBUTE}]`) ?? [])];
+    // A card is dragged within its group (its side), the dragged card taking the place of the one it lands on; in a row, left and right
+    this.cardDrag = new RowDrag({
+      axis: 'horizontal',
+      places: cards,
+      scroller: () => this.list,
+      onLift: () => this.list?.classList.add('atlas-initiative-tracker__list--dragging'),
+      onPut: () => { this.list?.classList.remove('atlas-initiative-tracker__list--dragging'); this.drawnLater(); },
+      onMove: (from, to) => {
+        const places = cards();
+        const moved = this.order.indexOf(places[from]?.dataset.entry ?? '');
+        const target = this.order.indexOf(places[to]?.dataset.entry ?? '');
+        if (moved >= 0 && target >= 0) this.host.act({ type: 'reorder', from: moved, to: target });
+      },
+    });
+    // Before a fight a side is dragged by its heading to choose who acts first. The dragged side takes the place of the one it
+    // lands on among all the sides; held, its cards pile up behind its first.
+    const sections = (): HTMLElement[] => [...(this.list?.querySelectorAll<HTMLElement>('[data-side-place]') ?? [])];
+    this.sideDrag = new RowDrag({
+      axis: 'horizontal',
+      places: sections,
+      scroller: () => this.list,
+      glideHome: false,
+      onPress: (_, side) => this.pile.record(side),
+      onLift: () => { this.list?.classList.add('atlas-initiative-tracker__list--dragging-sides'); this.pile.moved(true); },
+      onRest: (_, side, changed) => { this.piled = !changed; if (!changed) this.pile.record(side); },
+      onPut: () => {
+        this.list?.classList.remove('atlas-initiative-tracker__list--dragging-sides');
+        if (this.piled) this.pile.moved(false);
+        this.piled = false;
+        this.drawnLater();
+      },
+      onMove: (from, to) => {
+        const moved = this.drawnSides[from];
+        const target = this.drawnSides[to];
+        if (moved === undefined || target === undefined) return;
+        const order = this.drawnSides.filter((id) => id !== moved);
+        order.splice(order.indexOf(target) + (from < to ? 1 : 0), 0, moved);
+        this.host.act({ type: 'sideOrder', order });
+      },
+    });
+    // The cards' art is images, which the browser would drag as files and cancel the pointer for
+    this.panel.addEventListener('dragstart', (event) => event.preventDefault());
   }
 
   get isOpen(): boolean {
@@ -114,7 +170,7 @@ export class InitiativePanel {
     if (open === this.open) return;
     this.open = open;
     this.root.hidden = !open;
-    if (!open) this.closePopup();
+    if (!open) { this.cardDrag.cancel(); this.sideDrag.cancel(); this.closePopup(); }
     this.render();
     this.onOpenChange?.();
   }
@@ -128,6 +184,8 @@ export class InitiativePanel {
   }
 
   dispose(): void {
+    this.cardDrag.cancel();
+    this.sideDrag.cancel();
     if (this.pressTimer !== null) window.clearTimeout(this.pressTimer);
     this.closePopup();
     this.root.remove();
@@ -136,6 +194,12 @@ export class InitiativePanel {
   /** Draws the tracker again as the host has it now. */
   render(): void {
     if (!this.open) return;
+    // A card held is not taken from under the pointer: the drawing waits for the drop
+    if (this.cardDrag.holding || this.sideDrag.holding) { this.renderLater = true; return; }
+    this.renderLater = false;
+    this.cardDrag.release();
+    this.sideDrag.release();
+    const settling = this.cardDrag.settling || this.sideDrag.settling;
     const state = this.host.state();
     const rules = this.host.rules();
     const bySides = listedBySides(state, rules);
@@ -168,8 +232,12 @@ export class InitiativePanel {
     this.shownTurn = turn;
     this.drawn = true;
 
-    const content = this.el('div', 'atlas-initiative-panel__list', this.panel);
+    // Before a fight by sides the GM drags a side by its heading to choose who acts first (when Atlas can keep it)
+    const arrangesSides = bySides && !state.isActive && shown.length > 0 && fightSides(state, rules).length > 1 && this.host.offers('sideOrder');
+    const content = this.el('div', ['atlas-initiative-panel__list', settling && 'atlas-initiative-tracker__list--settling', arrangesSides && 'atlas-initiative-tracker__list--arranges-sides'].filter(Boolean).join(' '), this.panel);
     content.setAttribute('role', 'list');
+    this.list = content;
+    this.order = entries.map((entry) => entry.id);
     if (shown.length === 0) this.el('p', 'tabletop-initiative-tracker__empty', content, 'Right-click a token to add it');
     // `index` is the card's place among all combatants, which is what a drag reorders.
     const sides = fightSides(state, rules);
@@ -179,11 +247,18 @@ export class InitiativePanel {
     if (shown.length > 0 && bySides) {
       // Atlas 0.9 may name sides of its own and order them: the sections follow the fight's order.
       const named = state.sides?.order ?? rules.sides ?? [];
-      for (const side of sides) {
+      this.drawnSides = [...sides];
+      for (const [place, side] of sides.entries()) {
         const active = state.sides?.active === side;
         const section = this.el('section', `atlas-initiative-side${active ? ' atlas-initiative-side--active' : ''}`, content);
         if (active) section.setAttribute('aria-current', 'true');
-        this.el('h4', 'atlas-initiative-side__label', section, sideLabel(side, named));
+        const label = this.el('h4', 'atlas-initiative-side__label', section, sideLabel(side, named));
+        // The side's name glides with it as the order changes
+        label.setAttribute(TURN_KEY_ATTRIBUTE, `side:${side}`);
+        if (arrangesSides) {
+          section.setAttribute('data-side-place', String(place));
+          this.sideDrag.attach(label, section);
+        }
         entries.forEach((entry, index) => { if (this.sideOfEntry(entry, tokens, sides) === side) card(entry, index, section); });
       }
     } else if (shown.length > 0) {
@@ -212,6 +287,10 @@ export class InitiativePanel {
     adoptGhosts(content, ghosts);
     // The cards glide from where they stood to their places as the turn passes, a reorder going straight there
     playTurnMotion(content, stood, { wrap: turnPassed });
+    // What a drop left shifted went with the old drawing; the list takes its new order without sliding, as the cards glide
+    this.cardDrag.drawn();
+    this.sideDrag.drawn();
+    if (settling) (this.doc.defaultView ?? window).requestAnimationFrame(() => content.classList.remove('atlas-initiative-tracker__list--settling'));
 
     // The turn stays in view in a row wider than the panel: its card, or the start of its side.
     if (turnMoved && turn) {
@@ -283,12 +362,14 @@ export class InitiativePanel {
       entry.delayed && 'atlas-initiative-card--delayed',
     ].filter(Boolean).join(' ');
     const card = this.el('div', classes, parent);
-    card.draggable = true;
     card.setAttribute('role', 'listitem');
     card.setAttribute('aria-roledescription', 'initiative card');
     card.setAttribute('aria-label', name);
     card.setAttribute(TURN_KEY_ATTRIBUTE, entry.id);
     card.dataset.entry = entry.id;
+    // A card is dragged among its side's (the order, without sides)
+    card.setAttribute(DRAG_GROUP_ATTRIBUTE, bySides ? this.sideOfEntry(entry, tokens, sides) : 'order');
+    this.cardDrag.attach(card);
     // Its turn flashes in its token's ring colour
     const flash = turnColor(token);
     if (flash) card.style.setProperty('--atlas-turn-color', flash);
@@ -350,37 +431,11 @@ export class InitiativePanel {
       event.preventDefault();
       this.host.menu(() => this.cardMenu(entry.id, card), { x: event.clientX, y: event.clientY });
     });
-    card.addEventListener('dragstart', (event) => {
-      if (event.dataTransfer) {
-        event.dataTransfer.effectAllowed = 'move';
-        event.dataTransfer.setData('text/plain', String(index));
-      }
-      this.dragFrom = index;
-    });
-    card.addEventListener('dragover', (event) => {
-      event.preventDefault();
-      if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
-      const rect = card.getBoundingClientRect();
-      const first = event.clientX < rect.left + rect.width / 2;
-      card.classList.toggle('tabletop-initiative-card--drop-before', first);
-      card.classList.toggle('tabletop-initiative-card--drop-after', !first);
-      this.dragOver = index;
-    });
-    card.addEventListener('dragleave', () => card.classList.remove('tabletop-initiative-card--drop-before', 'tabletop-initiative-card--drop-after'));
-    card.addEventListener('drop', (event) => {
-      event.preventDefault();
-      card.classList.remove('tabletop-initiative-card--drop-before', 'tabletop-initiative-card--drop-after');
-      this.endDrag();
-    });
-    card.addEventListener('dragend', () => { this.dragFrom = null; this.dragOver = null; });
   }
 
-  /** As Atlas: a drop moves the dragged card to the place of the card it was dropped on. */
-  private endDrag(): void {
-    const { dragFrom: from, dragOver: to } = this;
-    this.dragFrom = null;
-    this.dragOver = null;
-    if (from !== null && to !== null && from !== to) this.host.act({ type: 'reorder', from, to });
+  /** A drawing asked while a card was held is made once it is put down. */
+  private drawnLater(): void {
+    if (this.renderLater) this.render();
   }
 
   /** The options menu (Atlas 0.18's `initiativeTrackerOptions`), read again whenever it redraws: the host's switches, then Reset and Clear. */
