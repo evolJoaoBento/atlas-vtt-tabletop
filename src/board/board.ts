@@ -28,7 +28,7 @@ import type { LoadedMini } from '../library';
 import type { PropLook, PropPlacement, TokenStyle } from './boardData';
 import { OrbitCamera, limitsFor, type CameraLimits } from './camera';
 import type { CollectionRules } from './conditions';
-import { feetPerSquare, formatDistance, pathLengthInCells, type Measurement } from './measure';
+import { feetPerSquare, formatDistance, pathLengthInCells, type DiagonalRule, type Measurement } from './measure';
 import { BEYOND_SPEED, riseBetweenEnds, showsDragDistance, type DragDistance, type MovementRules } from '../../packages/atlas-shared/src/index';
 import { rulerLook } from './dragMovement';
 import { liftOf } from './tokenHeight';
@@ -186,6 +186,12 @@ import { inputAllowed, type CinematicRole, type LockInput } from '../cutscene/lo
 import type { CameraKeep } from './camera';
 import type { DiceObstacle, DiceTable, DiceTableHost } from '../dice/diceTable';
 import { underBox } from './ink';
+import { RangeMarks } from './rangeMarks';
+import { NO_MOVEMENT_RULES } from '../atlasPort/app/measure/movementRules';
+import { rangeCheckPair } from '../atlasPort/app/measure/rangeCheck';
+import { rangeRings, rangesOffered, type RangeRing, type RangeSettings } from '../atlasPort/app/measure/rangeRings';
+import type { PlacedToken, TokenGrid } from '../atlasPort/app/measure/tokenDistance';
+import { originKept, playersSeeMeasure, type MeasureOrigin } from '../atlasPort/app/vision/measureOrigin';
 import { LoadProgress } from './loadProgress';
 import { LoadingOverlay } from './loadingOverlay';
 import { t } from '../i18n';
@@ -1232,6 +1238,17 @@ export class Board {
   /** A Connect player's tools, and what people mark on the board in a session (templates, pings, lasers). */
   readonly tools = new PlayerToolState();
   readonly marks = new BoardMarks();
+  /** The measure tool's range marks (the rings of Ranges and the range check); `rangeMarks.ts`. */
+  private readonly ranges = new RangeMarks();
+  /** What the rings stand around: a token (by id) or a place; null while there are none. */
+  private rangeTarget: { token: string } | { point: { x: number; y: number } } | null = null;
+  /** The token under the pointer (for the range check). */
+  private rangeHovered: string | null = null;
+  /** What the rings and the check were last drawn from: drawn again only when it changes. */
+  private rangeKeys: { rings: string; check: string } = { rings: '', check: '' };
+  private rangeScene = '';
+  /** Which tokens the rings and the check stand on, and whether the players saw them when they were first shown (`originKept`). */
+  private rangeOrigins: { rings: MeasureOrigin | null; check: MeasureOrigin | null } = { rings: null, check: null };
   /** Areas of Atlas with an effect, standing in 3D from the floor (`areaVolume.ts`). */
   private readonly areas = new AreaVolumes();
   /** The scene's lasting templates and areas as they came: drawn again when the map's walls change. */
@@ -1410,16 +1427,17 @@ export class Board {
       },
       measureOn: () => (this.heldRuler?.tool ?? this.tools.tool) === 'measure',
       measureShape: () => this.heldRuler?.shape ?? this.tools.shape,
-      selectMeasure: (shape) => {
-        if (shape !== null) {
+      rangesUnavailable: () => (this.rangesOffered() ? null : t('toolbar.rangesNoRules')),
+      selectMeasure: (mode) => {
+        if (mode !== null) {
           this.fogTool?.setOn(false); this.setPinTool(false); this.setDrawTool(false); this.setWallTool(false);
           this.waterTool = null;
           this.stopPainting();
           if (this.laserOn) this.setLaser(false);
-          this.setMeasureOptions({ mode: shape });
+          this.setMeasureOptions({ mode });
         }
-        if (shape === null) this.tools.select('move');
-        else this.tools.selectShape(shape);
+        if (mode === null) this.tools.select('move');
+        else this.tools.selectShape(isMeasureShape(mode) ? mode : this.tools.shape);
         this.toolsChanged();
       },
       measureOptions: () => this.measureOptions(),
@@ -1474,7 +1492,7 @@ export class Board {
     });
     this.toolbar.setHidden(this.audience === 'player');
     this.tools.eraseAny = this.audience === 'gm';
-    this.scene.add(this.darkness.object3d, this.marks.object3d, this.areas.object3d, this.measureHandles.object3d, this.groupMarks.object3d, this.activeMarks.object3d, this.viewers.object3d, this.tableOutlines);
+    this.scene.add(this.darkness.object3d, this.marks.object3d, this.ranges.object3d, this.areas.object3d, this.measureHandles.object3d, this.groupMarks.object3d, this.activeMarks.object3d, this.viewers.object3d, this.tableOutlines);
     this.tableOutlines.name = 'ar-table';
     this.groupBar = new GroupBar(container, { rotate: (delta) => this.rotateGroup(delta), hp: (delta) => this.changeGroupHp(delta), clear: () => this.clearGroup() });
     this.controls = new ResourceControls(container, {
@@ -1548,6 +1566,7 @@ export class Board {
       this.camera.snap();
     }
     this.sync();
+    this.syncRanges();
     // The level's openings (Atlas's level surfaces) cut its floor; read again with every load, so another level or an edit is cut at once.
     this.applyOpenings();
     // The same floor, other news (a player's board getting its board extras): the water is read again where it changed.
@@ -1996,6 +2015,7 @@ export class Board {
   refresh(): void {
     if (!this.map) return;
     this.sync();
+    this.syncRanges();
     this.syncWater(this.map);
   }
 
@@ -3376,6 +3396,7 @@ ${imagePath ?? ''}`;
     if ([...this.layerViews.values(), ...this.parked.values()].some((view) => view.object3d.visible && view.fading)) { doorsMoving = true; this.wake(); }
     if (doorsMoving) busy = true;
     if (this.marks.step(this.clock, context.pixel)) busy = true;
+    this.ranges.pose(context.pixel);
     this.syncMeasureHandles(context.pixel);
     if (this.stepReleased()) busy = true;
     if (this.viewers.step(this.clock, dt, context.pixel)) busy = true;
@@ -3769,6 +3790,7 @@ ${imagePath ?? ''}`;
     this.heldRuler ??= { tool: this.tools.tool, shape: this.tools.shape };
     this.tools.tool = 'measure';
     this.tools.shape = 'ruler';
+    this.syncRanges();
   }
 
   /** Key and button are let go (Atlas's `releaseRuler`): the tool that waited comes back, unless another was picked meanwhile. */
@@ -3780,6 +3802,7 @@ ${imagePath ?? ''}`;
     this.tools.cancel();
     this.tools.tool = from.tool;
     this.tools.shape = from.shape;
+    this.syncRanges();
     this.dissolveReleased();
     this.showToolOverlay();
   }
@@ -4674,6 +4697,7 @@ ${imagePath ?? ''}`;
       this.clearInkHover();
       this.host.wallTool?.pointerLeft();
       this.setMeasureHover(null);
+      if (this.rangeHovered !== null) { this.rangeHovered = null; this.drawRangeCheck(); }
       this.brushAt = null;
       this.showBrush();
       this.tooltip.hidden = true;
@@ -5120,6 +5144,12 @@ ${imagePath ?? ''}`;
         return;
       }
     }
+    // The Ranges mode of the Measure tool: a press on a token or a place shows its rings (or takes them off); nothing is measured.
+    if (event.button === 0 && this.rangesPicking()) {
+      this.pickRanges(x, y);
+      this.press = null;
+      return;
+    }
     // The GM's Measure tool (Atlas's): a drag measures a line, circle or cone; nothing is kept or sent.
     if (event.button === 0 && this.tools.tool === 'measure') {
       const at = this.boardPoint(x, y);
@@ -5373,7 +5403,185 @@ ${imagePath ?? ''}`;
       this.tools.cancel();
       this.showToolOverlay();
     }
+    this.syncRanges();
     this.toolbar.refresh();
+  }
+
+  // ---- The measure tool's range marks (Atlas's `RangeMarks`): the rings of Ranges and the range check ----
+
+  /** Whether the map has rings to show at all (Atlas's `mapOffersRanges`): range bands, or movement steps where it measures distances. */
+  private rangesOffered(): boolean {
+    if (this.audience !== 'gm') return false;
+    return rangesOffered(this.rangeSettings(), this.host.movement?.()?.rules ?? NO_MOVEMENT_RULES);
+  }
+
+  private rangeSettings(): RangeSettings & { diagonalRule: DiagonalRule } {
+    return this.host.measurement() as never;
+  }
+
+  /** The marks belong to the measure tool when it is chosen; a held ruler's press is a ruler's alone, and through a token's eyes there is no measuring. */
+  private rangesActive(): boolean {
+    return this.audience === 'gm' && this.eye === null && this.heldRuler === null && this.tools.tool === 'measure';
+  }
+
+  /** Whether a press of the measure tool picks what the rings stand around: the Ranges mode (and offered). */
+  private rangesPicking(): boolean {
+    return this.rangesActive() && this.measureOptions().mode === 'ranges';
+  }
+
+  /** The grid tokens stand on, with Snap: off, a token stands anywhere and rings are round. */
+  private rangeGrid(): TokenGrid | null {
+    const grid = this.map?.grid;
+    return grid ? { type: grid.type, size: grid.size, offsetX: grid.offsetX, offsetY: grid.offsetY, snapToGrid: grid.snap } : null;
+  }
+
+  /** A token of the board as Atlas's range rules read one. */
+  private placedToken(id: string): PlacedToken | null {
+    const token = this.tokens.get(id)?.token;
+    return token ? { x: token.x, y: token.y, size: token.size, elevation: token.elevation, ...(token.levelId ? { level: token.levelId } : {}) } : null;
+  }
+
+  /** Whether the players' picture shows a token (as `showFor` shows it to them). */
+  private playersSeeToken(id: string): boolean {
+    const entry = this.tokens.get(id);
+    if (!entry) return false;
+    const revealed = this.reveal;
+    return (revealed ? !entry.token.hidden : playerSees(entry.token, entry.at, this.fog.areas)) && !this.beyondSight('player', `t:${id}`) && !underBox(this.map?.inks ?? [], entry.at);
+  }
+
+  /**
+   * Draws the rings and the check as the board stands now: taken off where the tool is put away or the mode is another
+   * (the rings), worked out again where what they are drawn from changed (a token moved, the grid or the rules, the
+   * colour, the selection). Asked for after every change of the board's data; with no mark shown and none wanted it does nothing.
+   */
+  private syncRanges(): void {
+    if (!this.rangesActive() || !this.map) {
+      this.rangeTarget = null;
+      this.rangeHovered = null;
+      this.dropRanges();
+      return;
+    }
+    // Another scene or level, or another mode: the rings belong to none of them (Atlas clears them there).
+    const scene = sceneKey(this.map);
+    if (scene !== this.rangeScene) { this.rangeScene = scene; this.rangeTarget = null; this.rangeHovered = null; }
+    if (this.rangeTarget && this.measureOptions().mode !== 'ranges') this.rangeTarget = null;
+    this.drawRangeRings();
+    this.drawRangeCheck();
+  }
+
+  private dropRanges(): void {
+    if (!this.ranges.shown) return;
+    this.ranges.clearRings();
+    this.ranges.clearCheck();
+    this.rangeKeys = { rings: '', check: '' };
+    this.rangeOrigins = { rings: null, check: null };
+    this.wake();
+  }
+
+  private rangeColor(): string {
+    return this.measureOptions().color ?? accent(this.container);
+  }
+
+  private drawRangeRings(): void {
+    const target = this.rangeTarget;
+    const grid = this.rangeGrid();
+    if (!target || !grid || !this.map) {
+      if (this.ranges.ringsShown) { this.ranges.clearRings(); this.rangeKeys.rings = ''; this.rangeOrigins.rings = null; this.wake(); }
+      return;
+    }
+    const settings = this.rangeSettings();
+    const movement = this.host.movement?.() ?? null;
+    const rules = movement?.rules ?? NO_MOVEMENT_RULES;
+    let rings: RangeRing[];
+    let origin: { x: number; y: number; size?: number };
+    let tokenIds: string[] = [];
+    if ('point' in target) {
+      rings = rangeRings(settings, rules, null);
+      origin = target.point;
+    } else {
+      const token = this.tokens.get(target.token)?.token;
+      // A token that is gone takes its rings with it.
+      if (!token) { this.rangeTarget = null; this.drawRangeRings(); return; }
+      rings = rangeRings(settings, rules, movement?.speedOf(token.id) ?? null);
+      origin = { x: token.x, y: token.y, size: token.size || 1 };
+      tokenIds = [token.id];
+    }
+    // Without any ring nothing stays, and the next press starts anew.
+    if (rings.length === 0) { this.rangeTarget = null; this.drawRangeRings(); return; }
+    const color = this.rangeColor();
+    const key = JSON.stringify([origin, grid, settings, rings, color]);
+    if (key === this.rangeKeys.rings && this.ranges.ringsShown) return;
+    if (!this.ranges.showRings(origin, rings, grid, settings.diagonalRule, color, grid.size)) { this.rangeTarget = null; this.drawRangeRings(); return; }
+    this.rangeKeys.rings = key;
+    this.rangeOrigins.rings = originKept(this.rangeOrigins.rings, tokenIds, () => (id) => this.playersSeeToken(id));
+    this.wake();
+  }
+
+  private drawRangeCheck(): void {
+    const ids = this.selectedTokenIds();
+    const grid = this.rangeGrid();
+    const placed: Record<string, PlacedToken> = {};
+    for (const id of [...ids, ...(this.rangeHovered ? [this.rangeHovered] : [])]) {
+      const one = this.placedToken(id);
+      if (one) placed[id] = one;
+    }
+    const pair = grid ? rangeCheckPair(ids, this.rangeHovered, placed) : null;
+    if (!pair || !grid) {
+      if (this.ranges.checkShown) { this.ranges.clearCheck(); this.rangeKeys.check = ''; this.rangeOrigins.check = null; this.wake(); }
+      return;
+    }
+    const settings = this.rangeSettings();
+    const color = this.rangeColor();
+    const key = JSON.stringify([pair, grid, settings, color]);
+    if (key === this.rangeKeys.check && this.ranges.checkShown) return;
+    this.ranges.showCheck(pair.from, pair.to, grid, settings as never, color, grid.size);
+    this.rangeKeys.check = key;
+    this.rangeOrigins.check = originKept(this.rangeOrigins.check, [ids[0]!, this.rangeHovered!], () => (id) => this.playersSeeToken(id));
+    this.wake();
+  }
+
+  /** A press of the Ranges mode at the screen point: the token there, else the place; a press on the token the rings already stand around takes them off. */
+  private pickRanges(clientX: number, clientY: number): void {
+    this.rangeHovered = null;
+    this.drawRangeCheck();
+    const id = this.tokenAt(clientX, clientY);
+    if (id && this.rangeTarget && 'token' in this.rangeTarget && this.rangeTarget.token === id) {
+      this.rangeTarget = null;
+      this.syncRanges();
+      return;
+    }
+    const at = id ? null : this.boardPoint(clientX, clientY);
+    if (!id && !at) return;
+    this.rangeTarget = id ? { token: id } : { point: { x: at!.x, y: at!.y } };
+    this.rangeKeys.rings = '';
+    this.syncRanges();
+  }
+
+  /** The pointer is over the token `id` (or none): the check runs to it where one token is selected. Nothing is hovered while a measurement is dragged. */
+  private hoverRanges(clientX: number, clientY: number, measuring: boolean): void {
+    if (!this.rangesActive()) return;
+    const id = !measuring && this.selectedTokenIds().length === 1 ? this.tokenAt(clientX, clientY) : null;
+    if (id === this.rangeHovered) return;
+    this.rangeHovered = id;
+    this.drawRangeCheck();
+  }
+
+  /** Escape takes the rings off; false when there were none. */
+  private rangesEscape(): boolean {
+    if (!this.rangeTarget) return false;
+    this.rangeTarget = null;
+    this.syncRanges();
+    return true;
+  }
+
+  /** What the picture of `viewer` shows of the range marks: the GM's board all; the players' window by the rule a measurement is shown by (`playersSeeMeasure`). */
+  private showRanges(viewer: 'gm' | 'player'): void {
+    if (!this.ranges.shown) return;
+    if (viewer === 'gm') { this.ranges.show({ rings: true, check: true }); return; }
+    const hidden = !this.measureOptions().players;
+    const seen = (id: string): boolean => this.playersSeeToken(id);
+    const sees = (origin: MeasureOrigin | null): boolean => !hidden && origin !== null && playersSeeMeasure({ origin }, seen);
+    this.ranges.show({ rings: sees(this.rangeOrigins.rings), check: sees(this.rangeOrigins.check) });
   }
 
 
@@ -5661,6 +5869,7 @@ ${imagePath ?? ''}`;
     if (this.audience === 'gm' && key === 'escape' && this.wallToolOn) { this.setWallTool(false); return true; }
     // Escape puts Atlas's Note Pin tool down (its picker, while open, takes Escape itself).
     if (this.audience === 'gm' && key === 'escape' && this.pinToolOn) { this.setPinTool(false); return true; }
+    if (this.audience === 'gm' && key === 'escape' && this.tools.tool === 'measure' && this.rangesEscape()) return true;
     if (this.audience === 'gm' && key === 'escape' && this.tools.tool === 'measure') { this.tools.select('move'); this.toolsChanged(); return true; }
     if (this.audience === 'gm' && key === 'k' && this.tools.tool === 'measure' && !event.ctrlKey && !event.metaKey && !event.altKey) {
       event.preventDefault();
@@ -5717,6 +5926,7 @@ ${imagePath ?? ''}`;
     if (this.tools.tool !== 'move') { this.setPinTool(false); this.setDrawTool(false); this.setWallTool(false); }
     // The Measure tool put away takes a measurement that still fades with it (Atlas's `putAway`: the live measurement is cleared); a held ruler's own fade is left.
     if (this.tools.tool !== 'measure' && this.heldRuler === null) this.released = null;
+    this.syncRanges();
     this.showToolOverlay();
     this.host.toolsChanged?.();
     if (this.audience === 'gm') this.toolbar.refresh();
@@ -5810,6 +6020,7 @@ ${imagePath ?? ''}`;
       }
     }
     if (!this.eye) this.spellHoverAt(event);
+    this.hoverRanges(event.clientX, event.clientY, this.press?.kind === 'tool');
     if (this.eye) {
       if (this.pointerLocked) { this.eye.drag(event.movementX, event.movementY); return; }
       if (this.eyeDrag) { this.eye.drag(event.clientX - this.eyeDrag.x, event.clientY - this.eyeDrag.y); this.eyeDrag = { x: event.clientX, y: event.clientY }; }
@@ -8368,6 +8579,7 @@ ${imagePath ?? ''}`;
     if (changes.mode && isMeasureShape(changes.mode)) {
       this.tools.shape = changes.mode;
     }
+    this.syncRanges();
     this.toolbar.refresh();
   }
 
@@ -8637,6 +8849,7 @@ ${imagePath ?? ''}`;
     this.rig.show(viewer);
     // What Atlas keeps from its players (a hidden area, a spell on a token they do not see) is not in their picture.
     this.marks.show(viewer);
+    this.showRanges(viewer);
     this.areas.show(viewer);
     if (this.castSpells.some((cast) => cast.gmOnly)) {
       const secret = new Set(this.castSpells.filter((cast) => cast.gmOnly).map((cast) => cast.id));
@@ -8702,6 +8915,7 @@ ${imagePath ?? ''}`;
       pixel: screenScale(1, height, FOV),
     };
     this.showFor('player', true);
+    this.ranges.pose(context.pixel);
     // Only the thrower sees the dice tumble: never the players' screen. Nor the AR players' eyes: those are the GM's.
     if (this.dice) this.dice.object3d.visible = false;
     this.viewers.object3d.visible = false;
@@ -10606,6 +10820,7 @@ ${imagePath ?? ''}`;
     this.selectedId = id;
     if (this.editor && this.editor.tokenId !== id) this.editor.view.close();
     for (const listener of [...this.selectListeners]) listener(id);
+    if (this.ranges.shown || this.rangesActive()) this.drawRangeCheck();
     this.wake();
   }
 
@@ -11127,6 +11342,7 @@ ${imagePath ?? ''}`;
   }
 
   dispose(): void {
+    this.ranges.dispose();
     this.closeMeasurePopover();
     this.measurePopoverView?.destroy();
     this.measureHandles.dispose();
