@@ -41,6 +41,8 @@ export interface PlayerSceneLike {
   } | null;
   tokens: Record<string, {
     x: number; y: number; size: number; rotation: number; layer: number; image: string | null; ring: string | null;
+    /** A video token's art itself (an asset id), played over its still `image` by a board that can. */
+    video?: string;
     conditions: Array<{ id: string; value: number | null; name?: string; color?: string; icon?: string }>;
     name: string | null; hp: { current: number; max: number } | null; stress: { current: number; max: number } | null;
     /** Connect's bars: `share` alone for Bar only; `bar: false` and the one number players read for Number only. */
@@ -354,6 +356,7 @@ export function boardFromScene(scene: PlayerSceneLike, given: BoardExtras | null
     if (token.mini?.asset) minis[id] = { glb: token.mini.asset, scale: token.mini.scale, turn: token.mini.turn, ...(token.mini.base === 'round' || token.mini.base === 'square' ? { base: token.mini.base } : {}) };
     return {
       id, x: token.x, y: token.y, size: token.size, rotation: token.rotation, imagePath: token.image,
+      ...(token.video ? { videoPath: token.video } : {}),
       kind: 'character', name: token.name, hidden: false,
       showRing: token.ring !== null, ringColor: token.ring ?? '#ffffff', showNameplate: token.name !== null,
       conditions: token.conditions.map((condition) => condition.id), conditionValues: values,
