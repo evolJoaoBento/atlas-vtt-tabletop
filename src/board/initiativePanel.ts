@@ -68,6 +68,12 @@ export interface InitiativePanelHost {
   compact?(): boolean;
   /** The rows of Atlas's tracker options menu the Atlas in use can carry out (Compact view, Turn banner); none, no options button. */
   options?(): MenuEntry[];
+  /** Atlas's party row of the options menu (adds the players at the table, or opens the collection's party); none outside every collection. */
+  party?(): { label: string; onClick: () => void } | null;
+  /** Atlas's Add enemy: a combatant without a token, named by number. Absent where Atlas cannot add one. */
+  addEnemy?(): void;
+  /** Clears the tracker after Atlas's confirmation (a cleared fight cannot be brought back); absent: cleared at once. */
+  clear?(): void;
   /** Opens Atlas's context menu at the pointer. */
   menu(entries: () => MenuEntry[], at: { x: number; y: number }): void;
 }
@@ -455,11 +461,17 @@ export class InitiativePanel {
   private optionsMenu(): MenuEntry[] {
     const empty = this.host.state().entries.length === 0;
     const rows: MenuEntry[] = [];
+    // Atlas's order: the party row, Add enemy, Reset initiative, Clear initiative.
+    const party = this.host.party?.();
+    if (party) rows.push({ type: 'item', label: party.label, icon: 'users', onClick: party.onClick });
+    if (this.host.addEnemy && this.host.offers('add')) {
+      rows.push({ type: 'item', label: at('initiative.addEnemy'), icon: 'swords', description: at('initiative.addEnemyHint'), onClick: () => this.host.addEnemy!() });
+    }
     if (this.host.offers('resetNumbers')) {
       rows.push({ type: 'item', label: at('initiative.resetNumbers'), icon: 'rotate-ccw', description: at('initiative.resetNumbersHint'), disabled: empty, onClick: () => this.host.act({ type: 'resetNumbers' }) });
     }
     if (this.host.offers('reset')) {
-      rows.push({ type: 'item', label: at('initiative.clear'), icon: 'trash-2', destructive: true, disabled: empty, onClick: () => this.host.act({ type: 'reset' }) });
+      rows.push({ type: 'item', label: at('initiative.clear'), icon: 'trash-2', destructive: true, disabled: empty, onClick: () => (this.host.clear ? this.host.clear() : this.host.act({ type: 'reset' })) });
     }
     return [...(this.host.options?.() ?? []), ...(rows.length > 0 ? [{ type: 'separator' } as MenuEntry] : []), ...rows];
   }

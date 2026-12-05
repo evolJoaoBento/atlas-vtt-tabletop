@@ -207,6 +207,12 @@ export function applyInitiative(given: InitiativeState, action: InitiativeAction
       state.round = 0;
       break;
     }
+    // Atlas's addToInitiative: a combatant with no token joins at the end of the order.
+    case 'add': {
+      const order = entries.reduce((most, entry) => Math.max(most, entry.order), -1) + 1;
+      entries.push({ initiative: 0, initiativeModifier: 0, imagePath: '', isNPC: false, ...action.entry, id: 'e' + (entries.length + 1) + '-' + order, order, isActive: false } as InitiativeEntry);
+      break;
+    }
     // Atlas 0.18's Reset initiative: the fight ends and every number is emptied, everyone stays.
     case 'resetNumbers': {
       clearFight(state);

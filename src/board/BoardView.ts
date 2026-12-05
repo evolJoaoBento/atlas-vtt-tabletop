@@ -72,7 +72,9 @@ import { InitiativePanel, type InitiativePanelHost } from './initiativePanel';
 import { BoardWidgets, PlayerWindowWidgets } from './widgetBar';
 import { PlayerWindowInitiative } from './playerInitiative';
 import { withArtViewBox } from '../atlasPort/app/initiative/art/artInset';
-import { trackerCompact, trackerOptionEntries } from './trackerOptions';
+import { clearAsking, newEnemy, partyRow, trackerCompact, trackerOptionEntries } from './trackerOptions';
+import { collectionParty } from '../atlasPort/app/initiative/party';
+import { collectionEnemyImage } from '../atlasPort/app/initiative/tokenlessEnemies';
 import { bannerStateOf, TurnAnnouncer, turnBannerEnabled, type TurnBannerState } from './turnBanner';
 import { wholeWall, isWindow, mirroredDoor, rotatedDoor, windowSpan, WINDOW_STEP, type DoorFlip } from './walls';
 import { extrasOf, readLightHeight, readWallExtra, type RecordExtras, type WallExtraChange } from './recordExtras';
@@ -2977,6 +2979,23 @@ export class BoardView extends ItemView {
       }, 'side change'),
       compact: () => trackerCompact(new AtlasBridge(this.app).settings()),
       options: () => trackerOptionEntries(new AtlasBridge(this.app).settings()),
+      // Atlas's party row, Add enemy and Clear's question (`initiativeTrackerOptions`), through Atlas's own store actions.
+      party: () => {
+        const bridge = new AtlasBridge(this.app);
+        const collectionId = this.path ? bridge.collectionFor(this.path) : null;
+        return partyRow({
+          collectionId, party: collectionParty(collectionId ? bridge.collectionSettings(collectionId) : null), entries: this.liveInitiative().entries,
+          add: (entry) => this.initiativeAct({ type: 'add', entry }),
+          openParty: (id) => { (this.atlasTools ??= this.makeAtlasTools()).assets.openCollectionSettings(id); },
+        });
+      },
+      addEnemy: () => {
+        const bridge = new AtlasBridge(this.app);
+        const collectionId = this.path ? bridge.collectionFor(this.path) : null;
+        const image = collectionEnemyImage(collectionId ? bridge.collectionSettings(collectionId) : null);
+        this.initiativeAct({ type: 'add', entry: newEnemy(this.liveInitiative().entries, image && this.app.vault.getFileByPath(image) ? image : '') });
+      },
+      clear: () => { void clearAsking(this.liveInitiative().entries.length === 0, () => this.initiativeAct({ type: 'reset' })); },
       showToken: (id) => this.board?.showToken(id),
       menu: (entries, at) => {
         this.menu?.close();

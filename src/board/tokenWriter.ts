@@ -31,7 +31,7 @@ export type ElevatorAsk = (choice: LinkChoice, take: (level: string) => void, do
  * The tracker's changes that an Atlas may lack (`TokenWriter.offers`); `delay` covers acting now. `delayByCards` is a
  * delay in a fight by cards, which Atlas runs from 0.21 (told by its 0.21 object writes, `removeObjects`).
  */
-export type TrackerOffer = 'reset' | 'sitsOut' | 'resetNumbers' | 'delay' | 'delayByCards' | 'swapCard' | 'sideOrder';
+export type TrackerOffer = 'reset' | 'sitsOut' | 'resetNumbers' | 'delay' | 'delayByCards' | 'swapCard' | 'sideOrder' | 'add';
 import { addObject, canAdd, canPatch, canRemove, patchObject, removeObjects } from './atlasObjects';
 import { mergeExtra, type WallExtraChange } from './recordExtras';
 import type { ExtrasMove } from './extrasMigration';
@@ -103,6 +103,7 @@ function sendToAtlas(state: AtlasSceneState, action: InitiativeAction): boolean 
       if (beside.length > 0 && canRemove(state, 'tokens')) removeObjects(state, 'tokens', beside);
       return true;
     }
+    case 'add': return state.addToInitiative ? (state.addToInitiative(action.entry as never), true) : false;
     case 'resetNumbers': return state.resetInitiativeNumbers ? (state.resetInitiativeNumbers(), true) : false;
     case 'edit': return state.updateInitiativeEntry ? (state.updateInitiativeEntry(action.id, action.changes), true) : false;
     case 'remove': {
@@ -345,7 +346,7 @@ export class TokenWriter {
     if (!state) return true;
     if (action === 'delayByCards') return typeof state.delayInitiativeTurn === 'function' && typeof state.removeObjects === 'function';
     const member: Record<Exclude<TrackerOffer, 'resetNumbers' | 'delayByCards'>, keyof AtlasSceneState> = {
-      reset: 'resetInitiative', sitsOut: 'setInitiativeSitsOut', delay: 'delayInitiativeTurn', swapCard: 'swapInitiativeCards', sideOrder: 'setSideOrder',
+      reset: 'resetInitiative', add: 'addToInitiative', sitsOut: 'setInitiativeSitsOut', delay: 'delayInitiativeTurn', swapCard: 'swapInitiativeCards', sideOrder: 'setSideOrder',
     };
     return typeof state[member[action]] === 'function';
   }
