@@ -16220,58 +16220,154 @@ const coneHelpers = (page) => {
     const regions = extra.noCone ? [] : [{ tokenId: 'hero', origin: { ...ORIGIN }, radius: RADIUS, polygon, cone: { facing: 0, angle: ANGLE, apex: 14 } }];
     if (extra.round) regions.push({ tokenId: 'hero', origin: { ...ORIGIN }, radius: 99999, polygon: [{ x: 0, y: 0 }, { x: W, y: 0 }, { x: W, y: H }, { x: 0, y: H }] });
     gmViewSwitch.on = false; board.gmViewChanged();
-    board.setAtlasSight({ kind: 'ready', seen: new Set(['hero']), cells: { cellSize: CELL, cols, rows, shown }, seenAt, live: null, below: { levels: new Map(), tokens: new Set() }, ...(regions.length > 0 && regions.some((r) => r.cone) ? { cones: { regions } } : {}) }, null);
+    // A remembered map: every cell is shown (the memory shows them), the cone's wedge is what is seen now.
+    const cells = extra.memory ? { cellSize: CELL, cols, rows, shown: new Uint8Array(cols * rows).fill(1) } : { cellSize: CELL, cols, rows, shown };
+    const live = extra.memory ? { cellSize: CELL, cols, rows, shown } : null;
+    const looks = extra.memory ? (x, y) => x >= 0 && y >= 0 && x < cols * CELL && y < rows * CELL : seenAt;
+    board.setAtlasSight({ kind: 'ready', seen: new Set(['hero']), cells, seenAt: looks, live, below: { levels: new Map(), tokens: new Set() }, ...(regions.length > 0 && regions.some((r) => r.cone) ? { cones: { regions } } : {}) }, null);
     board.wake(true);
   }, [ORIGIN, ANGLE, RADIUS, CELL, extra]);
+  // The cone fade is the shaders' own now: what the board holds (the picture of cells and the chunk) and what it draws, read from the screen.
   const fade = () => tool(() => {
     const { board } = window.boardTest;
-    const mesh = board.veilSight.fade, color = mesh.geometry.getAttribute('color');
-    const alphas = new Set(); let top = 0;
-    if (color) for (let i = 0; i < color.count; i++) { alphas.add(Math.round(color.getW(i) * 100)); top = Math.max(top, color.getW(i)); }
-    return { visible: mesh.visible && board.veilSight.object3d.visible, vertices: color ? color.count : 0, levels: alphas.size, top };
+    const u = board.coneFade.uniforms;
+    return { sight: board.coneFade.holds('sight'), pov: board.coneFade.holds('pov'), on: u.uConeOn.value, hooked: board.coneHooked(), blocks: board.veilSight.fade.visible || board.veilPov.fade.visible, veil: board.veilSight.object3d.visible };
   });
   const arc = (inside, r = 250) => { const a = -(ANGLE / 2 - inside); return [ORIGIN.x + r * Math.cos(a), ORIGIN.y + r * Math.sin(a), 0]; };
-  return { tool, luma, lit, sight, fade, arc, ORIGIN, ANGLE };
+  /**
+   * The picture's brightness along a line across the cone's side, one reading a screen pixel: from `from` to `to` radians inside the
+   * side at distance `r`, from one screenshot. Returns the readings, one for each different pixel the line passes over, in order.
+   */
+  const strip = async (from, to, r = 250) => {
+    const pts = await tool(([ORIGIN, ANGLE, from, to, r]) => {
+      const out = [];
+      for (let i = 0; i <= 600; i++) { const a = -(ANGLE / 2 - (from + ((to - from) * i) / 600)); const p = window.boardTest.project(ORIGIN.x + r * Math.cos(a), ORIGIN.y + r * Math.sin(a), 0); out.push([p.x, p.y]); }
+      return out;
+    }, [ORIGIN, ANGLE, from, to, r]);
+    const x0 = Math.floor(Math.min(...pts.map((p) => p[0]))) - 3, y0 = Math.floor(Math.min(...pts.map((p) => p[1]))) - 3;
+    const w = Math.ceil(Math.max(...pts.map((p) => p[0]))) + 3 - x0, h = Math.ceil(Math.max(...pts.map((p) => p[1]))) + 3 - y0;
+    const buf = await page.screenshot({ clip: { x: x0, y: y0, width: w, height: h } });
+    return tool(async ([b64, pts, x0, y0, w, h]) => {
+      const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode();
+      const k = img.width / w;
+      const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+      const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+      const d = g.getImageData(0, 0, c.width, c.height).data;
+      const at = (px, py) => { let t = 0, n = 0; for (let dy = 0; dy <= 0; dy++) for (let dx = 0; dx <= 0; dx++) { const x = Math.round((px - x0) * k) + dx, y = Math.round((py - y0) * k) + dy; if (x < 0 || y < 0 || x >= c.width || y >= c.height) continue; const i = (y * c.width + x) * 4; t += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]; n++; } return t / n; };
+      const out = []; let last = '';
+      for (const [px, py] of pts) { const key = Math.round(px * k) + ',' + Math.round(py * k); if (key === last) continue; last = key; out.push(at(px, py)); }
+      return out;
+    }, [buf.toString('base64'), pts, x0, y0, w, h]);
+  };
+  /** How smooth a strip is: the range, the largest step between neighbouring pixels (a share of the range), and the worst fall against the way it rises (levels). */
+  const shape = (v) => { const lo = Math.min(...v), hi = Math.max(...v); let step = 0, fall = 0; for (let i = 1; i < v.length; i++) { step = Math.max(step, Math.abs(v[i] - v[i - 1])); fall = Math.max(fall, v[i - 1] - v[i]); } return { n: v.length, lo: Math.round(lo * 10) / 10, hi: Math.round(hi * 10) / 10, range: hi - lo, step: step / Math.max(hi - lo, 1e-6), fall: Math.round(fall * 10) / 10 }; };
+  /**
+   * `faded` over `plain` (the same pixels, the same ground without a fade) where the plain ground is bright enough to tell by: the ground has squares and
+   * grid lines of its own, so brightness alone is not the fade. The ratio's range, its largest step between neighbouring pixels, its worst fall, and how many pixels it has.
+   */
+  const share = (faded, plain, min = 40, skip = 0) => {
+    // Pixels at an edge of the plain picture (a cell's stair, a grid line) are left out: there a pixel is part one picture, part the other.
+    const calm = (i) => plain[i] >= min && [i - 1, i + 1].every((j) => j < 0 || j >= plain.length || Math.abs(plain[j] - plain[i]) < plain[i] * 0.2);
+    const r = faded.map((v, i) => (calm(i) ? v / plain[i] : null));
+    // `skip`: leave out the first readings where the plain picture itself is still ramping (a smoothed edge of what is seen now).
+    for (let i = 0, n = 0; i < r.length && n < skip; i++) if (r[i] !== null) { r[i] = null; n++; }
+    const kept = r.filter((v) => v !== null);
+    let step = 0, fall = 0;
+    for (let i = 1; i < r.length; i++) if (r[i] !== null && r[i - 1] !== null) { step = Math.max(step, Math.abs(r[i] - r[i - 1])); fall = Math.max(fall, r[i - 1] - r[i]); }
+    return { n: kept.length, lo: Math.round(Math.min(...kept) * 100) / 100, hi: Math.round(Math.max(...kept) * 100) / 100, step: Math.round(step * 1000) / 1000, fall: Math.round(fall * 1000) / 1000 };
+  };
+  return { tool, luma, lit, sight, fade, arc, strip, shape, share, ORIGIN, ANGLE };
 };
 
 feature('cone fade vision', async ({ page, shot }) => {
-  const { tool, luma, lit, sight, fade, arc } = coneHelpers(page);
+  const { tool, lit, sight, fade, strip, shape, share } = coneHelpers(page);
   await lit();
   await tool(() => { const { board } = window.boardTest; board.camera.goal.pitch = 1.5; board.camera.goal.target.x = 540; board.camera.goal.target.z = 445; board.camera.goal.distance = 520; board.camera.snap(); board.wake(true); });
   // The cone as Atlas's answer shows it, with no fade: the reference for the brightness of the ground inside it.
   await sight({ noCone: true });
   await wait(1200);
   const plain = await fade();
-  const ref = { mid: await luma(arc(0.5)), side: await luma(arc(0.02)), inner: await luma(arc(0.1)) };
-  check('cone fade vision: with no cone in the sight nothing is drawn for a fade', plain.visible === false && plain.vertices === 0, JSON.stringify(plain));
+  const ref = await strip(-0.04, 0.12);
+  check('cone fade vision: with no cone in the sight nothing is held or drawn for a fade (no picture, no chunk on the materials, no blocks)', plain.sight === false && plain.on === 0 && plain.hooked === false && plain.blocks === false, JSON.stringify(plain));
   await sight();
   await wait(1500);
   const faded = await fade();
   await shot('cone-fade-vision');
-  check('cone fade vision: a cone in the sight draws translucent blocks over the clear ground beside its sides, at several levels, never opaque', faded.visible && faded.vertices > 100 && faded.levels >= 3 && faded.top < 0.95, JSON.stringify(faded));
-  // The brightness across the side: the ground on the cone's side is nearly dark, and rises to the plain ground by `coneFade` (4 degrees) inside.
-  const at = { side: await luma(arc(0.01)), mid: await luma(arc(0.035)), inner: await luma(arc(0.1)), axis: await luma(arc(0.5)) };
-  check('cone fade vision: the ground on the cone\'s side is dark and rises towards the middle of the fade, whole past it', at.side < ref.side * 0.45 && at.side < at.mid && at.mid < at.inner * 0.97 + 1 && Math.abs(at.inner - ref.inner) < ref.inner * 0.12, JSON.stringify({ ref, at }));
+  check('cone fade vision: a cone in the sight holds a picture of cells and puts the chunk on the materials, with no translucent blocks', faded.sight && faded.on === 1 && faded.hooked && faded.blocks === false && faded.veil, JSON.stringify(faded));
+  // Across the side, one reading a screen pixel, as a share of the plain ground at the same pixel: near dark on the side, rising to whole without a step or a fall.
+  const across = await strip(-0.04, 0.12);
+  const rise = share(across, ref);
+  console.log('CONE FADE STRIP', JSON.stringify(rise));
+  check('cone fade vision: the ground across the side keeps a share of the plain ground that starts near dark and comes to whole', rise.n > 40 && rise.lo < 0.2 && rise.hi > 0.93 && rise.hi < 1.06, JSON.stringify(rise));
+  check('cone fade vision: it rises smoothly: no step between neighbouring pixels past 0.15 of the plain ground, and no fall (the cell blocks stepped by a third or more)', rise.step < 0.15 && rise.fall < 0.12, JSON.stringify(rise));
+  const inside = share(await strip(0.0, 0.07), await (async () => { await sight({ noCone: true }); await wait(1200); const r = await strip(0.0, 0.07); await sight(); await wait(1500); return r; })());
+  check('cone fade vision: within the fade itself (the four degrees inside the side) the share steps under 0.15 between pixels', inside.n > 20 && inside.step < 0.15 && inside.fall < 0.12, JSON.stringify(inside));
   check('cone fade vision: the fade lies inside the cone: ground outside its side stays hidden', await tool(() => { const { board } = window.boardTest; return board.veilSight.object3d.visible && !board.atlasSight.seenAt(700, 700); }));
+  const outside = shape(await strip(-0.08, -0.02));
+  check('cone fade vision: and the picture is the veil\'s own dark right up to the side (no brighter stripe outside it)', outside.hi < shape(ref).hi * 0.3 + 6, JSON.stringify({ outside, ref: shape(ref) }));
+  // A tilted camera: the fade is on the ground and on what stands on it (tokens, walls) where it stands, not a sheet at the veil's height.
+  await tool(() => { const { board } = window.boardTest; board.camera.goal.pitch = 1.0; board.camera.goal.yaw = 0.3; board.camera.goal.target.x = 560; board.camera.goal.target.z = 445; board.camera.goal.distance = 760; board.camera.snap(); board.wake(true); });
+  await wait(900);
+  await shot('cone-fade-tilted');
+  await tool(() => { const { board } = window.boardTest; board.camera.goal.pitch = 1.5; board.camera.goal.yaw = 0; board.camera.goal.target.x = 540; board.camera.goal.target.z = 445; board.camera.goal.distance = 520; board.camera.snap(); board.wake(true); });
+  await wait(600);
   // Another sense of the same token that sees all round shows the cells whole: no fade.
   await sight({ round: true });
   await wait(1200);
   const lifted = await fade();
-  check('cone fade vision: a sense that sees all round, covering the same ground, lifts the fade (Atlas takes the larger picture)', lifted.visible === false && lifted.vertices === 0, JSON.stringify(lifted));
-  // The sight going away takes the blocks away.
+  const flat = share(await strip(-0.04, 0.12), ref);
+  check('cone fade vision: a sense that sees all round, covering the same ground, lifts the fade (Atlas takes the larger picture): nothing held, the ground as bright as plain', lifted.sight === false && lifted.on === 0 && flat.n > 20 && flat.lo > 0.93, JSON.stringify({ lifted, flat }));
+  // The sight going away takes the picture away too.
   await sight();
   await wait(900);
   await tool(() => { const { board } = window.boardTest; board.setAtlasSight({ kind: 'unlit' }, null); board.wake(true); });
   await wait(800);
   const gone = await fade();
-  check('cone fade vision: the sight gone, the fade is taken away too', gone.visible === false && gone.vertices === 0, JSON.stringify(gone));
+  check('cone fade vision: the sight gone, the fade is taken away too (the chunk off the materials)', gone.sight === false && gone.on === 0 && gone.hooked === false, JSON.stringify(gone));
   await tool(() => { const { gmViewSwitch, board } = window.boardTest; gmViewSwitch.on = true; board.gmViewChanged(); board.wake(true); });
 });
 
-feature('cone fade point of view', async ({ page }) => {
-  const { tool, fade } = coneHelpers(page);
+feature('cone fade remembered ground', async ({ page, shot }) => {
+  const { tool, lit, sight, strip, shape, share } = coneHelpers(page);
+  await lit();
+  await tool(() => { const { board } = window.boardTest; board.camera.goal.pitch = 1.5; board.camera.goal.target.x = 540; board.camera.goal.target.z = 445; board.camera.goal.distance = 520; board.camera.snap(); board.wake(true); });
+  // The whole map is remembered and the scene's unexplored colour is a bright grey: a faded side must come to the remembered look, never to that colour.
+  await tool(async () => {
+    const { board, pinStore } = window.boardTest;
+    board.map.lighting = { ...board.map.lighting, unexploredColor: '#b0b0c8' };
+    const size = board.mapSize;
+    const canvas = document.createElement('canvas'); canvas.width = Math.ceil(size.width / 2); canvas.height = Math.ceil(size.height / 2);
+    const g = canvas.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, canvas.width, canvas.height);
+    pinStore.setState({ exploredMask: canvas.toDataURL('image/png') });
+  });
+  await page.waitForFunction(() => window.boardTest.explored.snapshot !== null, null, { timeout: 5000 }).catch(() => undefined);
+  await sight({ memory: true, noCone: true });
+  await wait(1200);
+  const rememberedAcross = await strip(-0.08, 0.12);
+  const remembered = shape(await strip(-0.08, -0.02));
+  const lightGround = shape(await strip(0.1, 0.16));
+  await sight({ memory: true });
+  await wait(1500);
+  await shot('cone-fade-remembered');
+  const across = await strip(-0.08, 0.12);
+  const all = shape(across);
+  console.log('CONE FADE REMEMBERED', JSON.stringify({ remembered, lightGround, across: all }));
+  check('cone fade remembered ground: the reference: remembered ground is much dimmer than the lit ground in sight', remembered.hi < lightGround.lo * 0.6, JSON.stringify({ remembered, lightGround }));
+  check('cone fade remembered ground: the side of the cone fades to the remembered look, not to the scene\'s bright unexplored colour or to black', all.lo > remembered.lo - 4 && all.lo < remembered.hi + 4 && all.hi > lightGround.lo * 0.8 && across.slice(0, 6).every((v) => v < remembered.hi + 6), JSON.stringify({ remembered, lightGround, across: all }));
+  // Just outside the cone's side the memory's own soft edge spills over the neighbouring cells: the fade covers them too, no bright halo round the cone.
+  const halo = shape(await strip(-0.1, -0.005));
+  check('cone fade remembered ground: outside the side there is no brighter halo: the ground stays at its remembered look right up to the cone', halo.hi < remembered.hi + 8, JSON.stringify({ halo, remembered }));
+  // As a share of the lit ground without the fade at the same pixels (the squares and lines cancel): the remembered look's share on the side (about the dim ground over the lit), up to whole, with no step or fall.
+  const upShare = share(across, rememberedAcross, 60, 12);
+  check('cone fade remembered ground: and rises smoothly from the remembered look into the light', upShare.n > 25 && upShare.lo > 0.1 && upShare.lo < 0.75 && upShare.hi > 0.93 && upShare.step < 0.15 && upShare.fall < 0.12, JSON.stringify(upShare));
+  await tool(() => { const { board, gmViewSwitch } = window.boardTest; board.setExplored(null); board.map.lighting = { ...board.map.lighting, unexploredColor: undefined }; board.setAtlasSight({ kind: 'unlit' }, null); gmViewSwitch.on = true; board.gmViewChanged(); board.wake(true); });
+});
+
+feature('cone fade point of view', async ({ page, shot }) => {
+  const { tool, fade, strip, shape } = coneHelpers(page);
   const { lit } = zoneHelpers(page);
   await lit();
+  await tool(() => { const { board } = window.boardTest; board.camera.goal.pitch = 1.5; board.camera.goal.target.x = 540; board.camera.goal.target.z = 445; board.camera.goal.distance = 520; board.camera.snap(); board.wake(true); });
   // The GM's preview of a token's sight fades its cone the same way, on the pov veil.
   await tool(() => {
     const { board } = window.boardTest;
@@ -16287,11 +16383,19 @@ feature('cone fade point of view', async ({ page }) => {
     board.wake(true);
   });
   await wait(1500);
-  const pov = await tool(() => { const { board } = window.boardTest; const mesh = board.veilPov.fade; const c = mesh.geometry.getAttribute('color'); return { visible: mesh.visible && board.veilPov.object3d.visible, vertices: c ? c.count : 0, players: board.veilSight.fade.visible }; });
-  check('cone fade point of view: the previewed token\'s cone fades on the GM\'s pov veil, and the players\' veil has none', pov.visible && pov.vertices > 100 && pov.players === false, JSON.stringify(pov));
+  const pov = await fade();
+  const povVeil = await tool(() => window.boardTest.board.veilPov.object3d.visible);
+  check('cone fade point of view: the previewed token\'s cone fades on the GM\'s pov veil (a picture held, the shader given it), the players\' picture has none', pov.pov && pov.sight === false && pov.on === 1 && povVeil && pov.blocks === false, JSON.stringify(pov));
+  // The picture drawn for the players (their window) is given none: the same scene is drawn with their sight, which has no cone.
+  const players = await tool(() => { const { board } = window.boardTest; const layer = board.coneFade; layer.show('sight'); const on = layer.uniforms.uConeOn.value; layer.show('pov'); return on; });
+  check('cone fade point of view: a picture drawn with the players\' sight is given no fade while only a point of view is previewed', players === 0, String(players));
+  await shot('cone-fade-pov');
+  const across = await tool(() => 0) ?? 0;
   await tool(() => { const { board } = window.boardTest; board.setPov(null); board.setAtlasSight({ kind: 'unlit' }, null); board.wake(true); });
   await wait(600);
-  await fade();
+  const after = await fade();
+  check('cone fade point of view: leaving the preview takes the picture and the chunk away', after.pov === false && after.on === 0 && after.hooked === false, JSON.stringify(after));
+  void across; void strip; void shape;
 });
 
 feature('cone fade cost', async ({ page }) => {
@@ -16318,7 +16422,26 @@ feature('cone fade cost', async ({ page }) => {
   await wait(1000);
   const on = await answer();
   console.log('CONE FADE ANSWER TIME', JSON.stringify({ off, on }));
-  check('cone fade cost: a new answer of the sight with a cone makes the veil again within 25 ms more than one without', on - off < 25, JSON.stringify({ off, on }));
+  check('cone fade cost: a new answer of the sight with a cone makes the veil and the fade picture again within 25 ms more than one without', on - off < 25, JSON.stringify({ off, on }));
+  // A frame with the fade: what the board does for the camera moving, its drawing stubbed (software GL would drown it): the layer's own part is a flag.
+  const frames = (cpu) => tool(() => new Promise((resolve) => {
+    const { board } = window.boardTest;
+    const draw = board.renderer.render;
+    board.renderer.render = () => {};
+    const times = []; let last = performance.now(), n = 0;
+    const step = () => { const now = performance.now(); times.push(now - last); last = now; board.camera.goal.yaw += 0.02; board.camera.snap(); board.wake(); if (++n < 120) requestAnimationFrame(step); else { board.renderer.render = draw; const t = times.slice(10).sort((a, b) => a - b); resolve(t[Math.floor(t.length / 2)]); } };
+    requestAnimationFrame(step);
+  }), cpu);
+  await sight({ noCone: true });
+  await wait(900);
+  await frames(true);
+  const frameOff = await frames(true);
+  await sight();
+  await wait(900);
+  await frames(true);
+  const frameOn = await frames(true);
+  console.log('CONE FADE FRAME TIME', JSON.stringify({ frameOff, frameOn }));
+  check('cone fade cost: turning the camera with a cone fading costs the board within 2 ms of none (median, its own work per frame)', frameOn - frameOff <= 2, JSON.stringify({ frameOff, frameOn }));
   await tool(() => { const { board, gmViewSwitch } = window.boardTest; board.setAtlasSight({ kind: 'unlit' }, null); gmViewSwitch.on = true; board.gmViewChanged(); board.wake(true); });
 });
 

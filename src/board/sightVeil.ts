@@ -6,7 +6,9 @@
  */
 import * as THREE from 'three';
 
-const COLOR = 0x070605;
+/** The veil's colour where the scene sets none. */
+export const VEIL_COLOR = 0x070605;
+const COLOR = VEIL_COLOR;
 
 /** The cells the board is covered by: `cols` by `rows`, `size` across, the first starting at (startX, startY). */
 export interface SightTiles {
