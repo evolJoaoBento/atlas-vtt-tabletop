@@ -339,6 +339,8 @@ async function main(): Promise<void> {
   rules.definitions = definitions;
   let fogHeight = 1;
   // Atlas 0.15's movement steps and drag-distance choice, as a feature sets them (none, and always, by default).
+  // What a feature changes of the map's measuring rules (range bands, an abstract map); nothing by default.
+  let measurementOver: Record<string, unknown> = {};
   let movement: { rules: { steps: Array<{ name: string; multiple: number; color: string }>; countPerTurn: boolean }; speeds: Record<string, number> } | null = null;
   let dragDistance: 'always' | 'combat' | 'never' = 'always';
   // Atlas 0.21's "Show toolbar on hover", as a feature sets it (off by default).
@@ -722,7 +724,7 @@ async function main(): Promise<void> {
     setFogHeight: (height) => { fogHeight = height; record.fogHeights.push(height); board.refresh(); },
     wallThickness: () => wallThickness,
     setWallThickness: (thickness) => { wallThickness = thickness; record.thicknesses.push(thickness); board.refresh(); },
-    measurement: () => ({ mode: 'metric', unitType: 'feet', unitDistance: 5, diagonalRule: 'equidistant', bands: [] }),
+    measurement: () => ({ mode: 'metric', unitType: 'feet', unitDistance: 5, diagonalRule: 'equidistant', bands: [], ...measurementOver }),
     movement: () => (movement ? { rules: movement.rules, speedOf: (id: string) => movement?.speeds[id] ?? null } : null),
     dragDistance: () => dragDistance,
     toolbarAutoHide: () => toolbarAutoHide,
@@ -1612,7 +1614,7 @@ async function main(): Promise<void> {
     return editor;
   };
   Object.assign(window, { boardTest: { initiativeRules: rules.initiative, trackerSettings, partyState, bannerSwitch, followState, announce, gmViewSwitch, pointer, hotkeyHelp, backgrounds, backgroundFiles, backgroundsReady, backgroundKit: { DEFAULT_BACKGROUND, emptyLayers, TERRAINS, backgroundFrame }, openBackgroundEditor, closeBackgroundEditor, backgroundEditor: null, studio: cutsceneHarness, api: { cutscene: channel },Board, FreeCamera, fog: { offers: fogOffers, state: fogState, record: () => fogRecord, reset: () => setFog({}) }, host, sounds, SoundEngine, CustomSounds, CATALOG, loadSound, DEFAULT_SOUND_SETTINGS, controlled, mountSoundControl, webSound, materialDrag, setHeroBase: (base: 'none' | 'round' | 'square') => { heroBase = base; board.refresh(); }, readMap, renderBoardCard, images, boardDice, savedState, savedTour, savedSettings, savedListeners, atlasBus, atlasListeners, otherAtlas, useAtlasView, atlasRolls, diceWarnings, setHosting: (on: boolean) => { hosting = on; board.refreshToolbar(); }, setSpellNotes, setLiquids, liquids: () => liquids, spellReaches: (spell: Spell, x: number, h: number, y: number) => { const shown = (board as unknown as { map: BoardMap; mapSize: { width: number; height: number } | null }); return spellReaches(spell, new THREE.Vector3(x, h, y), shown.map.walls, { size: shown.mapSize, cell: shown.map.grid.size }); }, keptMeasures: () => keptMeasures, measureEdit, setKeptMeasures: (list: BoardMeasure[]) => { keptMeasures = list; syncKeptMeasures(); }, clearKeptMeasures: () => { keptMeasures = []; syncKeptMeasures(); }, measureTool: () => measureTool, pinTool, pinStore, weatherRecord, fogLookRecord, bucketSwitch, atlasPour: async (points: { x: number; y: number }[]) => { const picture = (board as unknown as { bucketPicture(): never }).bucketPicture(); const state = pinStore.getState() as never; return picture ? pouredFloor(bucketMapOf(picture), points, { radius: roomSizesOf(state).bucketRadius, cell: 70, sensitivity: (pinStore.getState() as { roomTool: { bucketSensitivity: number } }).roomTool.bucketSensitivity }) : null; }, deviceProfile, explored, engine, pinRecord, pinNotes, pinLevel, drawTool, wallTool, wallRecord, drawSelection, drawRecord, handoutUrl: images['green.png'], board, history, map, record, snapping, gmGrey, gmHiddenLook: { GM_HIDDEN_LOOK, GM_UNSEEN_STRENGTH }, panel, rules, doorProps, doorFlips, wallHeights, windowSpans, wallWidthsKept, modes, props, shapes, groundState, stored, project, hero, QUALITY, Raycaster: THREE.Raycaster, Vector3: THREE.Vector3, Box3: THREE.Box3, Matrix4: THREE.Matrix4, Quaternion: THREE.Quaternion, insideFog, dice, loot, lootSaves, lootFiles, assets, noAtlasAssets, assetErrors, hostBar, mapName, HOST_BAR_LABELS, spawned, openedMaps, palette, paletteCalls, paletteAtlas: { calls: paletteAtlasCalls, state: () => paletteAtlasState, settings: paletteSettingsState }, chooseAction, ready: true } });
-  Object.assign((window as unknown as { boardTest: object }).boardTest, { setToolbarAutoHide: (on: boolean) => { toolbarAutoHide = on; board.syncToolbarAutoHide(); } });
+  Object.assign((window as unknown as { boardTest: object }).boardTest, { setMeasurement: (over: Record<string, unknown>) => { measurementOver = over; board.refreshToolbar(); }, setToolbarAutoHide: (on: boolean) => { toolbarAutoHide = on; board.syncToolbarAutoHide(); } });
 }
 
 main().catch((error: unknown) => { (window as unknown as { boardError: string }).boardError = String(error); console.error(error); });

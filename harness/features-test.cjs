@@ -17648,3 +17648,331 @@ feature('animated tokens player', async ({ page }) => {
   const lost = await animatedArtLook(page, 'lost');
   check('animated tokens player: one whose video never comes keeps its still', lost?.still && !lost.video, JSON.stringify(lost));
 });
+
+// ── The measure tool's Ranges mode on the 3D board (Atlas 0.19+: rings of a token's movement steps or the collection's range bands, the range check) ──
+const RANGE_STEPS = [{ name: 'Move', multiple: 1, color: '#22c55e' }, { name: 'Dash', multiple: 2, color: '#eab308' }];
+const RANGE_BANDS = [{ name: 'Close', maxSquares: 2 }, { name: 'Far', maxSquares: 6 }, { name: 'Distant', maxSquares: 99 }];
+/** Puts the board in Play mode with the Measure tool chosen, as a GM does. */
+const rangesStart = async (page, { steps = true, speeds = { gob: 30, orc: 30 } } = {}) => {
+  await page.evaluate(({ steps, speeds, rules }) => {
+    const { modes, board, host } = window.boardTest;
+    modes.on = true; modes.mode = 'play';
+    if (steps) host.setMovement({ rules: { steps: rules, countPerTurn: false }, speeds });
+    board.refreshToolbar();
+  }, { steps, speeds, rules: RANGE_STEPS });
+  await wait(200);
+  await page.click('button[aria-label="Measure"]');
+  await wait(200);
+};
+const rangesAt = (page, id, height = 20) => page.evaluate(([id, height]) => { const e = window.boardTest.board.tokens.get(id); return window.boardTest.project(e.at.x, e.at.y, height); }, [id, height]);
+const rangesWorld = (page, x, y) => page.evaluate(([x, y]) => window.boardTest.project(x, y, 0), [x, y]);
+const rangesPress = async (page, p) => { await page.mouse.move(p.x, p.y); await wait(60); await page.mouse.down(); await page.mouse.up(); await wait(150); };
+/** What the board shows of its range marks: each ring's label, kind and reach; the extent of every ring's line in the world (the drawn meshes). */
+const rangesState = (page) => page.evaluate(() => {
+  const { board } = window.boardTest;
+  const ranges = board.ranges;
+  board.scene.updateMatrixWorld(true);
+  const extents = ranges.ringGroup.children.filter((child) => child.isGroup).map((group) => {
+    const box = new window.boardTest.Box3().setFromObject(group);
+    return { minX: box.min.x, maxX: box.max.x, minZ: box.min.z, maxZ: box.max.z };
+  });
+  return {
+    texts: ranges.rings.map((one) => one.ring.label), kinds: ranges.rings.map((one) => one.outline.kind), colors: ranges.rings.map((one) => one.ring.color),
+    radii: ranges.rings.map((one) => (one.outline.kind === 'circle' ? one.outline.radius : null)),
+    extents, ringsShown: ranges.ringsShown, checkShown: ranges.checkShown, check: ranges.check, target: board.rangeTarget,
+    labels: ranges.ringGroup.children.filter((child) => child.isSprite).length,
+  };
+});
+
+feature('ranges offered', async ({ page, shot }) => {
+  await rangesStart(page, { steps: false });
+  const modeBar = () => page.evaluate(() => [...document.querySelectorAll('.atlas-tabletop-measure-bars [data-measure-mode]')].map((b) => [b.dataset.measureMode, b.disabled, b.getAttribute('aria-pressed')]));
+  const none = await modeBar();
+  check('ranges offered: a map with no movement steps and no range bands leaves Ranges disabled', none[5][0] === 'ranges' && none[5][1] === true, JSON.stringify(none));
+  const keyCycle = async () => {
+    const seen = [];
+    for (let i = 0; i < 6; i++) { seen.push(await page.evaluate(() => window.boardTest.measureTool().mode)); await page.keyboard.press('m'); await wait(80); }
+    return seen;
+  };
+  await page.click('.atlas-tabletop-measure-bars [data-measure-mode="ruler"]');
+  const cycleNone = await keyCycle();
+  check('ranges offered: the M key steps over Ranges while it is not offered', !cycleNone.includes('ranges') && cycleNone.slice(0, 5).join() === 'ruler,circle,cone,square,line' && cycleNone[5] === 'ruler', JSON.stringify(cycleNone));
+  await page.evaluate((steps) => window.boardTest.host.setMovement({ rules: { steps, countPerTurn: false }, speeds: {} }), RANGE_STEPS);
+  await page.evaluate(() => window.boardTest.board.refreshToolbar());
+  await wait(150);
+  const steps = await modeBar();
+  check('ranges offered: a game with movement steps and distances offers Ranges', steps[5][1] === false, JSON.stringify(steps));
+  await page.click('.atlas-tabletop-measure-bars [data-measure-mode="ruler"]');
+  const cycleSteps = await keyCycle();
+  check('ranges offered: the M key reaches Ranges after Line and goes round to Ruler', cycleSteps.join() === 'ruler,circle,cone,square,line,ranges', JSON.stringify(cycleSteps));
+  await page.click('.atlas-tabletop-measure-bars [data-measure-mode="ranges"]');
+  await wait(120);
+  const chosen = await page.evaluate(() => ({ mode: window.boardTest.measureTool().mode, face: document.querySelector('button[aria-label="Measure"]')?.innerHTML.includes('lucide-target'), bars: [...document.querySelectorAll('.atlas-tabletop-measure-bars [data-measure-mode]')].map((b) => b.getAttribute('aria-pressed')) }));
+  check('ranges offered: choosing Ranges sets the mode and the toolbar face shows its target', chosen.mode === 'ranges' && chosen.bars[5] === 'true' && chosen.face === true, JSON.stringify(chosen));
+  await shot('ranges-bar');
+  await page.evaluate(() => window.boardTest.host.setMovement(null));
+  await page.evaluate(() => window.boardTest.board.refreshToolbar());
+  await wait(200);
+  const left = await page.evaluate(() => ({ mode: window.boardTest.measureTool().mode, bars: [...document.querySelectorAll('.atlas-tabletop-measure-bars [data-measure-mode]')].map((b) => [b.disabled, b.getAttribute('aria-pressed')]) }));
+  check('ranges offered: Ranges left where it can no longer be chosen, the tool takes its first mode (Atlas)', left.mode === 'ruler' && left.bars[5][0] === true && left.bars[0][1] === 'true', JSON.stringify(left));
+  await page.evaluate(() => window.boardTest.setMeasurement({ mode: 'abstract', rangeBands: [{ name: 'Close', maxSquares: 2 }, { name: 'Far', maxSquares: 6 }, { name: 'Distant', maxSquares: 99 }] }));
+  await wait(150);
+  const bands = await modeBar();
+  check('ranges offered: a map that measures in range bands offers Ranges with no movement steps', bands[5][1] === false, JSON.stringify(bands));
+  await page.evaluate(() => window.boardTest.setMeasurement({ mode: 'abstract', rangeBands: [{ name: 'Only', maxSquares: 5 }] }));
+  await wait(150);
+  const lone = await modeBar();
+  check('ranges offered: bands where the only one has no end (no ring to draw) offer none', lone[5][1] === true, JSON.stringify(lone));
+});
+
+feature('ranges rings', async ({ page, shot }) => {
+  await rangesStart(page);
+  await page.click('.atlas-tabletop-measure-bars [data-measure-mode="ranges"]');
+  await wait(120);
+  // A token with a speed: a press on it shows a ring per movement step, named with how far it reaches, in the step's colour.
+  await rangesPress(page, await rangesAt(page, 'gob'));
+  const move = await rangesState(page);
+  check('ranges rings: a press on a token with a speed shows its movement steps, named with how far each reaches, in the step colours', JSON.stringify(move.texts) === '["Move · 30ft","Dash · 60ft"]' && JSON.stringify(move.colors) === '["#22c55e","#eab308"]' && move.labels === 2, JSON.stringify(move));
+  // Snap on (the grid's default): the cells within reach, 6 and 12 cells each way from the cell the goblin stands on (column 7, row 5).
+  const near = move.extents[0], far = move.extents[1];
+  const within = (a, b) => Math.abs(a - b) < 8;
+  check('ranges rings: with Snap on a ring is the outline of the cells in reach, drawn on the ground at the cells\' edges (Move 6 cells each way, Dash 12)',
+    move.kinds.join() === 'cells,cells' && within(near.minX, 70) && within(near.maxX, 980) && within(near.minZ, -70) && within(near.maxZ, 840) && within(far.minX, -350) && within(far.maxX, 1400), JSON.stringify(move.extents));
+  await shot('ranges-rings-snapped');
+  // A second press on the same token takes them off.
+  await rangesPress(page, await rangesAt(page, 'gob'));
+  const off = await rangesState(page);
+  check('ranges rings: a second press on the same token takes its rings off', !off.ringsShown && off.target === null, JSON.stringify(off));
+  // Snap off: round rings of the token's space plus the reach, in world units.
+  await page.evaluate(() => window.boardTest.host.setSnap('tokens', false));
+  await page.evaluate(() => window.boardTest.board.refresh());
+  await rangesPress(page, await rangesAt(page, 'gob'));
+  const round = await rangesState(page);
+  check('ranges rings: with Snap off the rings are circles: half a cell for the token plus 6 and 12 cells, in world units (35 + 420, 35 + 840)', round.kinds.join() === 'circle,circle' && Math.abs(round.radii[0] - 455) < 0.01 && Math.abs(round.radii[1] - 875) < 0.01, JSON.stringify(round.radii));
+  const r0 = round.extents[0];
+  check('ranges rings: the line is drawn at that radius round the token on the ground', within(r0.minX, 525 - 455) && within(r0.maxX, 525 + 455) && within(r0.minZ, 385 - 455) && within(r0.maxZ, 385 + 455), JSON.stringify(r0));
+  await shot('ranges-rings-round');
+  // The rings follow their token when it moves.
+  await page.evaluate(async () => { const { board } = window.boardTest; await board.load({ ...board.map, tokens: board.map.tokens.map((t) => (t.id === 'gob' ? { ...t, x: 665, y: 385 } : t)) }); });
+  await wait(250);
+  const followed = await rangesState(page);
+  check('ranges rings: they follow their token when it moves', within(followed.extents[0].minX, 665 - 455) && within(followed.extents[0].maxX, 665 + 455), JSON.stringify(followed.extents[0]));
+  // Escape takes them off, and the tool stays.
+  await page.keyboard.press('Escape');
+  await wait(120);
+  const escaped = await page.evaluate(() => ({ shown: window.boardTest.board.ranges.ringsShown, tool: window.boardTest.board.tools.tool }));
+  check('ranges rings: Escape takes the rings off and keeps the Measure tool', escaped.shown === false && escaped.tool === 'measure', JSON.stringify(escaped));
+  await page.evaluate(() => window.boardTest.host.setSnap('tokens', true));
+  await page.evaluate(async () => { const { board } = window.boardTest; await board.load({ ...board.map, tokens: board.map.tokens.map((t) => (t.id === 'gob' ? { ...t, x: 525, y: 385 } : t)) }); });
+  await wait(250);
+  // A token with no speed has no steps: nothing stays. A place has none on a map that measures distances.
+  await rangesPress(page, await rangesAt(page, 'hero'));
+  const slow = await rangesState(page);
+  check('ranges rings: a token that states no speed has no rings, and nothing stays of the press', !slow.ringsShown && slow.target === null, JSON.stringify(slow));
+  await rangesPress(page, await rangesWorld(page, 700, 140));
+  const place = await rangesState(page);
+  check('ranges rings: a place on a map that measures distances has no rings', !place.ringsShown, JSON.stringify(place));
+  // Another mode, or the tool put away, takes them off.
+  await rangesPress(page, await rangesAt(page, 'gob'));
+  check('ranges rings: (setup) shown again', (await rangesState(page)).ringsShown);
+  await page.click('.atlas-tabletop-measure-bars [data-measure-mode="circle"]');
+  await wait(150);
+  check('ranges rings: another mode takes them off', (await rangesState(page)).ringsShown === false);
+  await page.click('.atlas-tabletop-measure-bars [data-measure-mode="ranges"]');
+  await rangesPress(page, await rangesAt(page, 'gob'));
+  await page.click('button[aria-label="Measure"]');
+  await wait(150);
+  const away = await rangesState(page);
+  check('ranges rings: the Measure tool put away takes them off, and nothing is drawn', away.ringsShown === false && away.checkShown === false && away.labels === 0, JSON.stringify(away));
+  // Nothing is written to Atlas: no measure kept, no history step.
+  const kept = await page.evaluate(() => window.boardTest.keptMeasures().length);
+  check('ranges rings: nothing is kept in the map', kept === 0, String(kept));
+});
+
+feature('ranges rings: range bands and places', async ({ page, shot }) => {
+  await rangesStart(page, { steps: false });
+  await page.evaluate((bands) => window.boardTest.setMeasurement({ mode: 'abstract', rangeBands: bands }), RANGE_BANDS);
+  await wait(150);
+  await page.click('.atlas-tabletop-measure-bars [data-measure-mode="ranges"]');
+  await wait(120);
+  // A place on a band map: a ring per band that ends somewhere (the last band has none), in the accent, named by the band.
+  await rangesPress(page, await rangesWorld(page, 735, 105));
+  const bands = await rangesState(page);
+  check('ranges rings: a place on a map with range bands shows a ring per band that ends, named by the band (the last has none)', JSON.stringify(bands.texts) === '["Close","Far"]' && bands.colors.every((color) => color === null) && bands.target && bands.target.point, JSON.stringify(bands));
+  const [close, far] = bands.extents;
+  const within = (a, b) => Math.abs(a - b) < 8;
+  // The place stands for the cell it lies in (column 10, row 1): bands reach 2 and 6 cells each way.
+  check('ranges rings: the place is the cell it lies in; Close reaches 2 cells each way, Far 6', within(close.minX, 560) && within(close.maxX, 910) && within(far.minX, 280) && within(far.maxX, 1190), JSON.stringify(bands.extents));
+  await shot('ranges-rings-bands');
+  // A token on a band map has the same rings (no speed needed), around its own cells.
+  await rangesPress(page, await rangesAt(page, 'hero'));
+  const token = await rangesState(page);
+  check('ranges rings: a token on a band map shows the bands round it, with no speed needed', JSON.stringify(token.texts) === '["Close","Far"]' && within(token.extents[0].minX, (3 - 2) * 70) && within(token.extents[0].maxX, (3 + 3) * 70), JSON.stringify(token.extents));
+  // The rules change: the rings are worked out again.
+  await page.evaluate(() => window.boardTest.setMeasurement({ mode: 'abstract', rangeBands: [{ name: 'Near', maxSquares: 3 }, { name: 'Far', maxSquares: 9 }, { name: 'Distant', maxSquares: 99 }] }));
+  await page.evaluate(() => window.boardTest.board.refresh());
+  await wait(200);
+  const changed = await rangesState(page);
+  check('ranges rings: other rules draw the rings again', JSON.stringify(changed.texts) === '["Near","Far"]' && within(changed.extents[0].minX, 0), JSON.stringify(changed));
+  // Press on empty ground away from the token starts rings there instead (the token's go).
+  await rangesPress(page, await rangesWorld(page, 1050, 140));
+  const moved = await rangesState(page);
+  check('ranges rings: a press elsewhere puts the rings there, the old ones go', moved.target && moved.target.point && moved.texts.length === 2, JSON.stringify(moved.target));
+});
+
+feature('ranges check', async ({ page, shot }) => {
+  await rangesStart(page, { steps: false });
+  const state = () => rangesState(page);
+  // With one token selected, the pointer over another shows the distance between them, in any mode: a dashed line from edge to edge.
+  await page.evaluate(() => window.boardTest.board.select('hero'));
+  await wait(100);
+  await page.mouse.move(...Object.values(await rangesAt(page, 'gob')));
+  await wait(200);
+  const near = await state();
+  check('ranges check: with one token selected, the pointer over another shows the distance between them (Hero to the Goblin: 4 cells, 20ft)', near.checkShown && near.check.text === '20ft', JSON.stringify(near.check));
+  const line = near.check?.line;
+  // From the edge of the Hero's space (right: 245 + 35 along the way to the goblin) to the edge of the goblin's (back 35).
+  const apart = Math.hypot(525 - 245, 385 - 245);
+  check('ranges check: its line runs from the edge of one token\'s space to the edge of the other\'s along the line between their centres', line && Math.abs(Math.hypot(line.from.x - 245, line.from.y - 245) - 35) < 0.01 && Math.abs(Math.hypot(line.to.x - 525, line.to.y - 385) - 35) < 0.01 && Math.abs(Math.hypot(line.to.x - line.from.x, line.to.y - line.from.y) - (apart - 70)) < 0.01, JSON.stringify(line));
+  const dashes = await page.evaluate(() => { const g = window.boardTest.board.ranges.checkGroup; return { children: g.children.length, sprites: g.children.filter((c) => c.isSprite).length }; });
+  check('ranges check: it draws a dashed line and one label', dashes.children === 2 && dashes.sprites === 1, JSON.stringify(dashes));
+  await shot('ranges-check');
+  // The pointer leaves the token: it goes.
+  await page.mouse.move(60, 330);
+  await wait(150);
+  check('ranges check: off the token, the check is gone', (await state()).checkShown === false);
+  // A token next to the selected one touches: no line, the distance 0... one cell apart reads as one cell.
+  await page.evaluate(() => { const { board } = window.boardTest; board.select('gob'); });
+  await page.mouse.move(...Object.values(await rangesAt(page, 'gob2')));
+  await wait(200);
+  const far = await state();
+  check('ranges check: it reads between the new pair (Goblin to the other goblin: 5 cells, 25ft)', far.check?.text === '25ft', JSON.stringify(far.check));
+  // Hovering the selected token itself shows none.
+  await page.mouse.move(...Object.values(await rangesAt(page, 'gob')));
+  await wait(150);
+  check('ranges check: the selected token itself has none', (await state()).checkShown === false);
+  // Two tokens selected: none.
+  await page.evaluate(() => { const { board } = window.boardTest; board.group.add('hero'); board.group.add('gob'); board.select(null); });
+  await page.mouse.move(...Object.values(await rangesAt(page, 'gob2')));
+  await wait(150);
+  check('ranges check: with more than one token selected there is none', (await state()).checkShown === false);
+  await page.evaluate(() => { const { board } = window.boardTest; board.group.clear(); board.select('hero'); });
+  // A press ends it until the pointer moves again; a measurement being dragged shows none.
+  const g = await rangesAt(page, 'gob');
+  await page.mouse.move(g.x, g.y);
+  await wait(150);
+  check('ranges check: (setup) shown again', (await state()).checkShown === true);
+  await page.mouse.down();
+  await page.mouse.move(g.x + 40, g.y + 30, { steps: 4 });
+  await wait(100);
+  const measuring = await state();
+  await page.mouse.up();
+  await wait(100);
+  check('ranges check: while a measurement is dragged there is none', measuring.checkShown === false, JSON.stringify(measuring.check));
+  // On a band map it reads the band's name, as the map writes a distance.
+  await page.evaluate((bands) => window.boardTest.setMeasurement({ mode: 'abstract', rangeBands: bands }), RANGE_BANDS);
+  await page.evaluate(() => window.boardTest.board.refresh());
+  await page.mouse.move(60, 330);
+  await wait(100);
+  await page.mouse.move(...Object.values(await rangesAt(page, 'gob')));
+  await wait(200);
+  const bands = await state();
+  check('ranges check: a map in range bands reads the band a distance is in (4 cells: Far)', bands.check?.text === 'Far', JSON.stringify(bands.check));
+  // The Measure tool put away takes it off.
+  await page.click('button[aria-label="Measure"]');
+  await wait(150);
+  check('ranges check: the Measure tool put away takes it off', (await state()).checkShown === false);
+});
+
+feature('ranges players', async ({ page, shot }) => {
+  await rangesStart(page);
+  await page.click('.atlas-tabletop-measure-bars [data-measure-mode="ranges"]');
+  await wait(120);
+  // What a picture of each audience shows of the range marks, drawn by the board as it draws each.
+  const seen = () => page.evaluate(() => {
+    const { board } = window.boardTest;
+    const read = (viewer) => { board.showFor(viewer); return { rings: board.ranges.ringGroup.visible, check: board.ranges.checkGroup.visible }; };
+    const gm = read('gm'), player = read('player');
+    board.showFor(board.sessionView ? 'player' : 'gm');
+    return { gm, player };
+  });
+  await rangesPress(page, await rangesAt(page, 'gob'));
+  const shown = await seen();
+  check('ranges players: the rings of a token the players see are in the players\' window and the GM\'s board', shown.gm.rings && shown.player.rings, JSON.stringify(shown));
+  // Players see it off: the GM measures for themselves.
+  await page.click('.atlas-tabletop-measure-bars [data-measure-choice="players"]');
+  await wait(100);
+  const quiet = await seen();
+  check('ranges players: with Players see it off, the GM\'s board shows them and the players\' window does not', quiet.gm.rings && !quiet.player.rings, JSON.stringify(quiet));
+  await page.click('.atlas-tabletop-measure-bars [data-measure-choice="players"]');
+  await wait(100);
+  check('ranges players: with it on again they are back', (await seen()).player.rings);
+  // The rings of a token the players do not see (hidden) are the GM's alone.
+  await rangesPress(page, await rangesAt(page, 'gob'));
+  await rangesPress(page, await rangesAt(page, 'orc'));
+  const hidden = await seen();
+  check('ranges players: the rings of a hidden token are the GM\'s alone', (await rangesState(page)).ringsShown && hidden.gm.rings && !hidden.player.rings, JSON.stringify(hidden));
+  // A place has no token to hide: players see its rings (on a band map).
+  await page.evaluate((bands) => window.boardTest.setMeasurement({ mode: 'abstract', rangeBands: bands }), RANGE_BANDS);
+  await page.evaluate(() => window.boardTest.board.refresh());
+  await rangesPress(page, await rangesWorld(page, 735, 105));
+  const place = await seen();
+  check('ranges players: the rings round a place are in the players\' window', place.player.rings && place.gm.rings, JSON.stringify(place));
+  await shot('ranges-players-gm');
+  // The range check, of two tokens the players see.
+  await page.evaluate(() => window.boardTest.board.select('hero'));
+  await page.mouse.move(...Object.values(await rangesAt(page, 'gob')));
+  await wait(200);
+  const check1 = await seen();
+  check('ranges players: the range check between two tokens they see is in their window', check1.player.check && check1.gm.check, JSON.stringify(check1));
+  await page.evaluate(() => window.boardTest.board.select('gob'));
+  await page.mouse.move(60, 330);
+  await wait(100);
+  await page.mouse.move(...Object.values(await rangesAt(page, 'orc')));
+  await wait(200);
+  const check2 = await seen();
+  check('ranges players: a check that reaches a hidden token is the GM\'s alone', (await rangesState(page)).checkShown && check2.gm.check && !check2.player.check, JSON.stringify(check2));
+  // The players' window really draws them: its own picture, read from the canvas.
+  await page.evaluate(() => { const { board } = window.boardTest; board.attachPlayer(document.body.appendChild(Object.assign(document.createElement('div'), { id: 'pw', style: 'position:fixed;left:0;top:0;width:300px;height:200px;opacity:0' }))); });
+  await wait(300);
+  const attached = await page.evaluate(() => !!window.boardTest.board.player);
+  check('ranges players: the players\' window draws with the marks on, and shows the rings it is allowed', attached && (await page.evaluate(() => { const { board } = window.boardTest; board.showFor('player', true); const r = board.ranges.ringGroup.visible; board.showFor('gm'); return r; })) === true);
+  await page.evaluate(() => window.boardTest.board.detachPlayer());
+});
+
+feature('ranges cost', async ({ page }) => {
+  await rangesStart(page);
+  const unused = await page.evaluate(() => { const { board } = window.boardTest; return { shown: board.ranges.shown, children: board.ranges.object3d.children.reduce((n, c) => n + c.children.length, 0), pose: typeof board.ranges.pose }; });
+  check('ranges cost: with no mark shown nothing is built', unused.shown === false && unused.children === 0, JSON.stringify(unused));
+  await page.click('.atlas-tabletop-measure-bars [data-measure-mode="ranges"]');
+  await wait(100);
+  await page.evaluate(() => { const { board } = window.boardTest; board.camera.goal.yaw = 0; board.camera.goal.pitch = 0.9; board.camera.snap(); board.wake(true); });
+  const turn = (cpu) => page.evaluate((cpu) => new Promise((resolve) => {
+    const { board } = window.boardTest;
+    const draw = board.renderer.render, tilt = board.tilt?.render;
+    if (cpu) { board.renderer.render = () => {}; if (board.tilt) board.tilt.render = () => {}; }
+    const times = [];
+    let last = performance.now(), n = 0;
+    const step = () => {
+      const now = performance.now();
+      times.push(now - last); last = now;
+      board.camera.goal.yaw += 0.03; board.camera.snap(); board.wake();
+      if (++n < 160) requestAnimationFrame(step);
+      else { board.renderer.render = draw; if (board.tilt) board.tilt.render = tilt; const t = times.slice(10).sort((a, b) => a - b); resolve({ median: t[Math.floor(t.length / 2)], p90: t[Math.floor(t.length * 0.9)] }); }
+    };
+    requestAnimationFrame(step);
+  }), cpu);
+  await turn(true);
+  const off = await turn(true);
+  await rangesPress(page, await rangesAt(page, 'gob'));
+  await page.evaluate(() => window.boardTest.board.select('hero'));
+  await page.mouse.move(...Object.values(await rangesAt(page, 'gob2')));
+  await wait(300);
+  const info = await rangesState(page);
+  await turn(true);
+  const on = await turn(true);
+  const onFull = await turn(false);
+  check('ranges cost: with two rings and the check shown the board draws them', info.ringsShown && info.checkShown && info.labels === 2, JSON.stringify({ r: info.ringsShown, c: info.checkShown, l: info.labels }));
+  check('ranges cost: turning the camera with the marks shown costs within 2 ms of none (median, the board\'s own work per frame)', on.median - off.median <= 2, JSON.stringify({ off, on }));
+  console.log('RANGES FRAME TIME', JSON.stringify({ off, on, onFull }));
+});
