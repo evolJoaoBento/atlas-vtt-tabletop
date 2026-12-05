@@ -142,7 +142,7 @@ test('only the first files loaded play, up to the limit; a place freed goes to t
   await moving.acquire('b.webm');
   await moving.acquire('c.webm');
   assert.deepEqual(['a.webm', 'b.webm', 'c.webm'].map((key) => made.get(key)?.playing), [true, true, false]);
-  assert.deepEqual(moving.counts, { held: 3, playing: 2 });
+  assert.deepEqual(moving.counts, { held: 3, playing: 2, offScreen: 0 });
   first?.release();
   assert.equal(made.get('a.webm')?.freed, true);
   assert.deepEqual(['b.webm', 'c.webm'].map((key) => made.get(key)?.playing), [true, true]);
@@ -162,6 +162,43 @@ test('tokens that show one file share it, and the last to let go frees it; letti
   assert.equal(moving.any, false);
 });
 
+test('a video whose holders are all out of view is held still, and plays again when one comes back; a holder with no place counts as in view', async () => {
+  const { moving, made } = arts(16);
+  const at = { x: 0 };
+  const place = () => at as unknown as THREE.Vector3;
+  const inView = (v: THREE.Vector3): boolean => (v as unknown as { x: number }).x < 10;
+  const hold = await moving.acquire('a.webm', place);
+  const other = await moving.acquire('a.webm', () => ({ x: 50 }) as unknown as THREE.Vector3);
+  assert.equal(moving.look(inView), false);
+  assert.equal(made.get('a.webm')?.playing, true);
+  at.x = 99;
+  assert.equal(moving.look(inView), true);
+  assert.equal(made.get('a.webm')?.playing, false);
+  assert.deepEqual(moving.counts, { held: 1, playing: 0, offScreen: 1 });
+  // Nothing changed: nothing is told.
+  assert.equal(moving.look(inView), false);
+  at.x = 1;
+  assert.equal(moving.look(inView), true);
+  assert.equal(made.get('a.webm')?.playing, true);
+  assert.deepEqual(made.get('a.webm')?.plays, [true, false, true]);
+  hold?.release();
+  other?.release();
+  const free = await moving.acquire('b.webm');
+  assert.equal(moving.look(() => false), false);
+  assert.equal(made.get('b.webm')?.playing, true);
+  free?.release();
+});
+
+test('a file out of view gives its place to one in view', async () => {
+  const { moving, made } = arts(1);
+  const far = { x: 99 };
+  await moving.acquire('a.webm', () => far as unknown as THREE.Vector3);
+  await moving.acquire('b.webm', () => ({ x: 0 }) as unknown as THREE.Vector3);
+  assert.equal(made.get('a.webm')?.playing, true);
+  moving.look((v) => (v as unknown as { x: number }).x < 10);
+  assert.deepEqual(['a.webm', 'b.webm'].map((key) => made.get(key)?.playing), [false, true]);
+});
+
 test('a still is no moving art', async () => {
   const { moving } = arts(16);
   assert.equal(await moving.acquire('still.png'), null);
@@ -172,7 +209,7 @@ test('a board with no moving art asks nothing: setting it seen or not does nothi
   const { moving } = arts(16);
   moving.setSeen(false);
   moving.setSeen(true);
-  assert.deepEqual(moving.counts, { held: 0, playing: 0 });
+  assert.deepEqual(moving.counts, { held: 0, playing: 0, offScreen: 0 });
 });
 
 test('a player\'s board gets a video token\'s video beside its still', () => {

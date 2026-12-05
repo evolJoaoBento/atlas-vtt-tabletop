@@ -22,7 +22,10 @@ import { maskOfSource, motionsOf, waterKeyOf, type WaterSource } from './liquids
 import { waterDistance } from '../sound/waterSound';
 import { WaterSurface } from './waterSurface';
 import { releaseTexture } from './textures';
-import type { ArtHold } from './animatedArt';
+import type { ArtHold, ArtPlace } from './animatedArt';
+
+/** Where a layer's token stands, read for the moving art's look at the camera. */
+const placeOf = new THREE.Vector3();
 import { stretchPlacement, type MapStretch } from './mapStretch';
 import { ShapesView } from './shapeView';
 import { shapeHeightAt, type TerrainShape } from './terrainShapes';
@@ -82,7 +85,7 @@ export interface ElevationLayerHost {
   model(path: string): Promise<LoadedMini | null>;
   image(path: string): Promise<THREE.Texture | null>;
   /** A hold on a token's art (moving art is counted: the last to let go frees it). */
-  art(path: string): Promise<ArtHold | null>;
+  art(path: string, place?: ArtPlace): Promise<ArtHold | null>;
   /** Lets a material fade where it is between the camera and the pivot (the see-through setting). */
   cut(material: THREE.Material): void;
   wake(): void;
@@ -351,7 +354,7 @@ export class ElevationLayerView {
     if (artPath) {
       if (entry.art !== artPath) {
         entry.art = artPath;
-        void this.host.art(artPath).then((hold) => {
+        void this.host.art(artPath, () => entry.piece.object3d.getWorldPosition(placeOf)).then((hold) => {
           if (this.disposed || this.tokens.get(id) !== entry || entry.art !== artPath) { hold?.release(); return; }
           const old = entry.shown;
           entry.shown = hold;
