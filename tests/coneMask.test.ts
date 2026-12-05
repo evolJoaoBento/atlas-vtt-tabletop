@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { coneFade } from '../src/atlasPort/app/lighting/lightingConstants';
-import { coneMask, coneRegions, MAX_CONE_REGIONS, type ConeMask } from '../src/board/coneMask';
+import { coneMask, coneRegions, MAX_CONE_REGIONS, ringAround, type ConeMask } from '../src/board/coneMask';
+import { coneTexels } from '../src/board/coneFadeLayer';
 import { coneSightOf, type ConeRegion } from '../src/board/coneShade';
 
 const ANGLE = 1.2;
@@ -110,4 +111,50 @@ test('the ring of cells just outside a marked cell that memory shows (no region 
   const only = shownIn([region]);
   const hiddenRing = coneMask({ regions: [region] }, cells, only) as ConeMask;
   for (let i = 0; i < only.length; i++) if (only[i] === 0) assert.equal(hiddenRing.bits[i * 2]! | hiddenRing.bits[i * 2 + 1]!, 0);
+});
+
+test('ringAround: hidden cells within the reach (a square) of a marked one, never a shown cell, whatever the reach', () => {
+  const cols = 12, rows = 9;
+  const marked = new Uint8Array(cols * rows);
+  const shown = new Uint8Array(cols * rows);
+  marked[4 * cols + 5] = 1;
+  shown[4 * cols + 5] = 1;
+  shown[4 * cols + 6] = 1;
+  for (const reach of [0, 1, 2, 3]) {
+    const ring = ringAround(marked, shown, cols, rows, reach);
+    for (let row = 0; row < rows; row++) for (let col = 0; col < cols; col++) {
+      const near = reach > 0 && Math.abs(col - 5) <= reach && Math.abs(row - 4) <= reach;
+      assert.equal(ring[row * cols + col], near && shown[row * cols + col] !== 1 ? 1 : 0, `reach ${reach} at ${col},${row}`);
+    }
+  }
+});
+
+test('ringAround: a reach past the grid and a marked cell at the corner stay inside the grid', () => {
+  const marked = new Uint8Array(6 * 5);
+  marked[0] = 1;
+  const ring = ringAround(marked, new Uint8Array(30), 6, 5, 50);
+  assert.equal(ring.filter((v) => v === 1).length, 30);
+  assert.equal(ringAround(new Uint8Array(30), new Uint8Array(30), 6, 5, 3).some((v) => v === 1), false);
+});
+
+test('the mask rings the hidden cells beside the sides, with the shown picture, and no ring where none is asked', () => {
+  const region = wedge(100, 200, 0);
+  const shown = shownIn([region]);
+  const none = coneMask({ regions: [region] }, cells, shown) as ConeMask;
+  assert.equal(none.ring.some((v) => v === 1), false);
+  const mask = coneMask({ regions: [region] }, cells, shown, 3) as ConeMask;
+  assert.equal(mask.shown, shown);
+  let rung = 0;
+  for (let i = 0; i < mask.ring.length; i++) if (mask.ring[i]) { rung++; assert.equal(shown[i], 0, 'a ring cell is hidden'); assert.equal(mask.bits[i * 2]! | mask.bits[i * 2 + 1]!, 0, 'and not marked'); }
+  assert.ok(rung > 20);
+  // Just outside the side, a cell is in the ring; far from the cone it is not.
+  const a = ANGLE / 2 + 0.04;
+  const outside = Math.floor((200 + 100 * Math.sin(-a)) / 8) * mask.cols + Math.floor((100 + 100 * Math.cos(-a)) / 8);
+  assert.equal(mask.ring[outside], 1);
+  assert.equal(mask.ring[48 * mask.cols + 49], 0);
+});
+
+test('the texture bytes: bits low and high, 255 on a ring cell, 255 on a shown one', () => {
+  const mask = { cols: 2, rows: 1, size: 8, bits: new Uint8Array([5, 1, 0, 0]), regions: [], shown: new Uint8Array([1, 0]), ring: new Uint8Array([0, 1]) } as ConeMask;
+  assert.deepEqual([...coneTexels(mask)], [5, 1, 0, 255, 0, 0, 255, 0]);
 });

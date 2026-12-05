@@ -3,6 +3,9 @@
  * shown cell, which vision-cone regions hold it (one bit a region, 16 at most). The shader then works out each pixel's share of those cones
  * (`coneShare` in GLSL: Atlas's `sightShader.ts` fade) and takes the best, so the cone's side fades smoothly instead of in steps of a cell.
  *
+ * The hidden cells beside the marked ones are the veil's "ring" (`ringAround`): the veil draws them see-through where a ray lands on a shown cell, so a tilted
+ * camera sees the faded strip and not the cell stair of tall blocks standing over it; what stands in them (walls, shapes) is not drawn by the shader, as the block was all that hid it.
+ *
  * What is shown stays Atlas's own cell answer: a cell is marked only where it is shown and its centre lies in a cone region's polygon, as the
  * cell blocks of `coneShade.ts` were, so nothing hidden is ever shown. A cell that a sense seeing all round holds (or any region left out of the
  * 16) is left unmarked: Atlas takes the larger of the sight pictures, so it is whole there. A cell a cone holds wholly in its clear middle (every
@@ -28,6 +31,38 @@ export interface ConeMask {
   size: number;
   bits: Uint8Array;
   regions: ConeRegion[];
+  /** One byte a cell: 1 where the veil shows the cell (what a ray from the camera lands on, `sightVeil.ts`'s ring). */
+  shown: Uint8Array;
+  /** One byte a cell: 1 on a hidden cell within `ringCells` of a marked one (the veil's ring, drawn see-through over the side's strip; what stands in it is not drawn). */
+  ring: Uint8Array;
+}
+
+/** The most cells deep the ring reaches (a very small cell size would make a huge one). */
+export const MAX_RING_CELLS = 64;
+
+/** The hidden cells (`shown` 0) within `reach` cells (a square) of a marked one: running sums along rows, then columns, so the cost does not grow with the reach. */
+export function ringAround(marked: Uint8Array, shown: Uint8Array, cols: number, rows: number, reach: number): Uint8Array {
+  const ring = new Uint8Array(cols * rows);
+  if (reach <= 0) return ring;
+  const across = new Int32Array(cols * rows);
+  for (let row = 0; row < rows; row++) {
+    let count = 0;
+    const base = row * cols;
+    for (let col = -reach; col < cols; col++) {
+      if (col + reach < cols && marked[base + col + reach]) count++;
+      if (col - reach - 1 >= 0 && marked[base + col - reach - 1]) count--;
+      if (col >= 0) across[base + col] = count;
+    }
+  }
+  for (let col = 0; col < cols; col++) {
+    let count = 0;
+    for (let row = -reach; row < rows; row++) {
+      if (row + reach < rows) count += across[(row + reach) * cols + col]! > 0 ? 1 : 0;
+      if (row - reach - 1 >= 0) count -= across[(row - reach - 1) * cols + col]! > 0 ? 1 : 0;
+      if (row >= 0 && count > 0 && shown[row * cols + col] !== 1) ring[row * cols + col] = 1;
+    }
+  }
+  return ring;
 }
 
 /** Whether every point of the square of half-width `half` centred on (x, y) gets the whole of the region's picture: in the apex, or past the cone's fade. */
@@ -47,7 +82,7 @@ function whole(region: ConeRegion, x: number, y: number, half: number): boolean 
  * The picture of which cone regions hold each shown cell; null where no cell needs the fade, 'many' where there are more cone regions than
  * the shader takes (the caller falls back to `coneShade`).
  */
-export function coneMask(sight: ConeSight, cells: Pick<SightCells, 'cellSize' | 'cols' | 'rows'>, shown: Uint8Array): ConeMask | 'many' | null {
+export function coneMask(sight: ConeSight, cells: Pick<SightCells, 'cellSize' | 'cols' | 'rows'>, shown: Uint8Array, ringCells = 0): ConeMask | 'many' | null {
   const cones = coneRegions(sight);
   if (cones.length === 0) return null;
   if (cones.length > MAX_CONE_REGIONS) return 'many';
@@ -111,5 +146,8 @@ export function coneMask(sight: ConeSight, cells: Pick<SightCells, 'cellSize' | 
       }
     }
   }
-  return any ? { cols, rows, size: cellSize, bits, regions: cones } : null;
+  if (!any) return null;
+  const onSide = new Uint8Array(cols * rows);
+  for (const index of marked) onSide[index] = 1;
+  return { cols, rows, size: cellSize, bits, regions: cones, shown, ring: ringAround(onSide, shown, cols, rows, Math.min(MAX_RING_CELLS, Math.max(0, Math.round(ringCells)))) };
 }

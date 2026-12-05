@@ -13,6 +13,18 @@ import { attachConeRenderer, detachConeRenderer, setConeLit, type ConeUniforms }
 
 export type ConePicture = 'sight' | 'pov';
 
+/** The picture's bytes, four a cell: the regions' bits (low byte, high byte), 255 on a ring cell (a hidden one the veil draws see-through), 255 on a shown cell. */
+export function coneTexels(mask: ConeMask): Uint8Array {
+  const out = new Uint8Array(mask.cols * mask.rows * 4);
+  for (let i = 0; i < mask.cols * mask.rows; i++) {
+    out[i * 4] = mask.bits[i * 2]!;
+    out[i * 4 + 1] = mask.bits[i * 2 + 1]!;
+    out[i * 4 + 2] = mask.ring[i] ? 255 : 0;
+    out[i * 4 + 3] = mask.shown[i] === 1 ? 255 : 0;
+  }
+  return out;
+}
+
 interface Held {
   texture: THREE.DataTexture;
   mask: ConeMask;
@@ -59,7 +71,7 @@ export class ConeFadeLayer {
       this.held.delete(which);
     }
     if (mask) {
-      const texture = new THREE.DataTexture(mask.bits, mask.cols, mask.rows, THREE.RGFormat, THREE.UnsignedByteType);
+      const texture = new THREE.DataTexture(coneTexels(mask), mask.cols, mask.rows, THREE.RGBAFormat, THREE.UnsignedByteType);
       texture.minFilter = texture.magFilter = THREE.NearestFilter;
       texture.generateMipmaps = false;
       texture.needsUpdate = true;

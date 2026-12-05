@@ -16452,12 +16452,12 @@ const coneHelpers = (page) => {
    * The picture's brightness along a line across the cone's side, one reading a screen pixel: from `from` to `to` radians inside the
    * side at distance `r`, from one screenshot. Returns the readings, one for each different pixel the line passes over, in order.
    */
-  const strip = async (from, to, r = 250) => {
-    const pts = await tool(([ORIGIN, ANGLE, from, to, r]) => {
+  const strip = async (from, to, r = 250, side = -1) => {
+    const pts = await tool(([ORIGIN, ANGLE, from, to, r, side]) => {
       const out = [];
-      for (let i = 0; i <= 600; i++) { const a = -(ANGLE / 2 - (from + ((to - from) * i) / 600)); const p = window.boardTest.project(ORIGIN.x + r * Math.cos(a), ORIGIN.y + r * Math.sin(a), 0); out.push([p.x, p.y]); }
+      for (let i = 0; i <= 600; i++) { const a = side * (ANGLE / 2 - (from + ((to - from) * i) / 600)); const p = window.boardTest.project(ORIGIN.x + r * Math.cos(a), ORIGIN.y + r * Math.sin(a), 0); out.push([p.x, p.y]); }
       return out;
-    }, [ORIGIN, ANGLE, from, to, r]);
+    }, [ORIGIN, ANGLE, from, to, r, side]);
     const x0 = Math.floor(Math.min(...pts.map((p) => p[0]))) - 3, y0 = Math.floor(Math.min(...pts.map((p) => p[1]))) - 3;
     const w = Math.ceil(Math.max(...pts.map((p) => p[0]))) + 3 - x0, h = Math.ceil(Math.max(...pts.map((p) => p[1]))) + 3 - y0;
     const buf = await page.screenshot({ clip: { x: x0, y: y0, width: w, height: h } });
@@ -16539,6 +16539,89 @@ feature('cone fade vision', async ({ page, shot }) => {
   const gone = await fade();
   check('cone fade vision: the sight gone, the fade is taken away too (the chunk off the materials)', gone.sight === false && gone.on === 0 && gone.hooked === false, JSON.stringify(gone));
   await tool(() => { const { gmViewSwitch, board } = window.boardTest; gmViewSwitch.on = true; board.gmViewChanged(); board.wake(true); });
+});
+
+// ── A tilted camera over the near side of a cone: the stair of the veil's tall blocks is seen through (ring blocks, `sightVeil.ts`) ─────────────
+feature('cone stair near side', async ({ page, shot }) => {
+  const { tool, luma, lit, sight, fade, strip, share, ORIGIN, ANGLE } = coneHelpers(page);
+  // A wall standing just outside the cone's near side (the south one, from a camera looking north), where the ring's blocks stand.
+  const wallAt = await tool(([ORIGIN, ANGLE]) => {
+    const { board } = window.boardTest;
+    const a = ANGLE / 2, d = { x: Math.cos(a), y: Math.sin(a) }, n = { x: -d.y, y: d.x };
+    const side = { x: ORIGIN.x + 230 * d.x, y: ORIGIN.y + 230 * d.y };
+    const c = { x: side.x + 26 * n.x, y: side.y + 26 * n.y };
+    const wall = { id: 'stairwall', type: 'solid', p1: { x: c.x - 30 * d.x, y: c.y - 30 * d.y }, p2: { x: c.x + 30 * d.x, y: c.y + 30 * d.y }, direction: null, closed: true, locked: false, blocks: null, limited: false, chain: null };
+    window.stairWall = wall;
+    return c;
+  }, [ORIGIN, ANGLE]);
+  await lit();
+  const view = (pitch, yaw = 0) => tool(([pitch, yaw]) => { const { board } = window.boardTest; board.camera.goal.pitch = pitch; board.camera.goal.yaw = yaw; board.camera.goal.target.x = 600; board.camera.goal.target.z = 500; board.camera.goal.distance = 520; board.camera.snap(); board.wake(true); }, [pitch, yaw]);
+  const hideVeil = (on) => tool((on) => { const { board } = window.boardTest; for (const veil of [board.veilSight, board.veilPov]) veil.object3d.traverse((o) => { if (o.material && o.name !== 'sight-veil-fade') o.material.visible = !on; }); board.wake(true); }, on);
+  const ground = (side, pitch, ref) => async () => { await view(pitch); await wait(500); return share(await strip(-0.09, 0.14, 250, side), ref[`${side}:${pitch}`], 40); };
+  // The reference: the same ground with the veil away (squares and grid lines cancel in the ratio).
+  const ref = {};
+  await sight({ noCone: true });
+  await wait(900);
+  const plain = await tool(() => { const { board } = window.boardTest; return { ring: !!(board.veilSight.ringed || board.veilPov.ringed), held: board.coneFade.holds('sight') }; });
+  await hideVeil(true);
+  for (const pitch of [0.96, 1.5]) for (const side of [1, -1]) { await view(pitch); await wait(500); ref[`${side}:${pitch}`] = await strip(-0.09, 0.14, 250, side); }
+  const outsideSpots = [];
+  for (let i = 0; i < 12; i++) { const r = 80 + i * 20, a = ANGLE / 2 + 0.07 + (i % 4) * 0.06; for (const sgn of [1, -1]) outsideSpots.push([ORIGIN.x + r * Math.cos(sgn * a), ORIGIN.y + r * Math.sin(sgn * a), 0]); }
+  outsideSpots.push([ORIGIN.x + 430, ORIGIN.y, 0], [ORIGIN.x + 380, ORIGIN.y + 20, 0]);
+  await view(0.96);
+  await wait(500);
+  const onScreen = await tool((spots) => spots.filter(([x, y, h]) => { const p = window.boardTest.project(x, y, h); return p.x > 8 && p.y > 8 && p.x < innerWidth - 8 && p.y < innerHeight - 8; }), outsideSpots);
+  outsideSpots.length = 0;
+  outsideSpots.push(...onScreen);
+  const lights = [];
+  for (const spot of outsideSpots) lights.push(await luma(spot));
+  await hideVeil(false);
+  check('cone stair near side: with no cone in the sight no ring is made (no ring blocks, no picture)', plain.ring === false && plain.held === false, JSON.stringify(plain));
+  await sight();
+  await wait(1300);
+  const held = await fade();
+  const ringed = await tool(() => { const { board } = window.boardTest; const g = board.veilSight.ringMesh?.geometry; return { ring: !!board.veilSight.ringed, verts: g?.getAttribute('position')?.count ?? 0, tall: board.veilSight.object3d.geometry.getAttribute('position')?.count ?? 0 }; });
+  check('cone stair near side: a cone in the sight gives the veil a ring of see-through blocks beside its sides, and the plain blocks stay', held.sight && held.hooked && ringed.ring && ringed.verts > 0 && ringed.tall > 0, JSON.stringify({ held, ringed }));
+  const rows = {};
+  for (const pitch of [1.5, 0.96]) for (const side of [-1, 1]) {
+    await view(pitch);
+    await wait(500);
+    rows[`${side}:${pitch}`] = share(await strip(-0.09, 0.14, 250, side), ref[`${side}:${pitch}`], 40);
+    if (pitch === 0.96 && side === 1) await shot('cone-stair-near-tilted');
+    if (pitch === 0.96 && side === -1) await shot('cone-stair-far-tilted');
+  }
+  console.log('CONE STAIR', JSON.stringify(rows));
+  const top = rows['1:1.5'], near = rows['1:0.96'], far = rows['-1:0.96'];
+  check('cone stair near side: top down, the near side rises from the veil\'s dark to the whole ground, smoothly', top.n > 40 && top.lo < 0.2 && top.hi > 0.93 && top.step < 0.15 && top.fall < 0.12, JSON.stringify(top));
+  check('cone stair near side: the far side at a tilt does too (the squares of the ground keep its step under 0.2)', far.n > 40 && far.lo < 0.2 && far.hi > 0.93 && far.step < 0.2 && far.fall < 0.12, JSON.stringify(far));
+  check('cone stair near side: the near side at 55 degrees keeps its whole fade (from under a fifth to whole) with no step past the far side\'s and the top view\'s', near.n > 40 && near.lo < 0.2 && near.hi > 0.93 && near.step < 0.2 && near.step <= Math.max(top.step, far.step) + 0.04 && near.fall < 0.12, JSON.stringify({ near, far, top }));
+  // Nothing hidden shows: the ground and a wall outside both sides stay in the veil's dark; the goblin outside the cone is not drawn.
+  await view(0.96);
+  await wait(500);
+  const now = [];
+  for (const spot of outsideSpots) now.push(await luma(spot));
+  const shown = outsideSpots.map((spot, i) => ({ spot: spot.map(Math.round), ref: Math.round(lights[i]), now: Math.round(now[i]) })).filter((r, i) => lights[i] >= 60 && now[i] > lights[i] * 0.2 + 8);
+  check('cone stair near side: ground outside the cone stays hidden at the tilt (dark where the veil is away shows bright)', lights.filter((v) => v >= 60).length >= 10 && shown.length === 0, JSON.stringify(shown));
+  // The wall standing just outside the side is not drawn: the same view with that wall taken out of the map is the same picture (no outline of it over the ground behind).
+  const box = await tool(([c]) => { const { project } = window.boardTest; const ps = [[-50, -50, 0], [50, 50, 0], [-50, 50, 0], [50, -50, 0], [-30, -30, 70], [30, 30, 70]].map(([dx, dy, h]) => project(c.x + dx, c.y + dy, h)); const x0 = Math.max(0, Math.floor(Math.min(...ps.map((p) => p.x)))), y0 = Math.max(0, Math.floor(Math.min(...ps.map((p) => p.y)))); return { x: x0, y: y0, width: Math.min(innerWidth, Math.ceil(Math.max(...ps.map((p) => p.x)))) - x0, height: Math.min(innerHeight, Math.ceil(Math.max(...ps.map((p) => p.y)))) - y0 }; }, [wallAt]);
+  await tool(() => { const { board } = window.boardTest; return board.load({ ...board.map, walls: [...board.map.walls, window.stairWall] }); });
+  await sight();
+  await view(0.96);
+  await wait(1300);
+  const withWall = await page.screenshot({ clip: box });
+  await tool(() => { const { board } = window.boardTest; return board.load({ ...board.map, walls: board.map.walls.filter((w) => w.id !== 'stairwall') }); });
+  await sight();
+  await view(0.96);
+  await wait(1300);
+  const noWall = await page.screenshot({ clip: box });
+  const differ = await tool(async ([a, b]) => { const read = async (b64) => { const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode(); const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const g = c.getContext('2d'); g.drawImage(img, 0, 0); return g.getImageData(0, 0, c.width, c.height).data; }; const da = await read(a), db = await read(b); let worst = 0, n = 0; for (let i = 0; i < da.length; i += 4) { const d = Math.abs(da[i] - db[i]) + Math.abs(da[i + 1] - db[i + 1]) + Math.abs(da[i + 2] - db[i + 2]); if (d > 24) n++; worst = Math.max(worst, d); } return { n, worst, pixels: da.length / 4 }; }, [withWall.toString('base64'), noWall.toString('base64')]);
+  check('cone stair near side: a wall standing outside the side is not drawn at the tilt (the picture is the same with it taken out)', box.width > 40 && differ.n <= differ.pixels * 0.01, JSON.stringify({ box, differ }));
+  const goblin = await tool(() => { const { board } = window.boardTest; return [...board.tokens.values()].filter((e) => e.token.id !== 'hero').map((e) => e.piece.object3d.visible); });
+  check('cone stair near side: tokens outside the cone are not drawn', goblin.length > 0 && goblin.every((v) => v === false), JSON.stringify(goblin));
+  await sight({ noCone: true });
+  await wait(900);
+  const gone = await tool(() => { const { board } = window.boardTest; return { ring: !!board.veilSight.ringed, held: board.coneFade.holds('sight') }; });
+  check('cone stair near side: the cone gone, the ring is taken away', gone.ring === false && gone.held === false, JSON.stringify(gone));
 });
 
 feature('cone fade remembered ground', async ({ page, shot }) => {
