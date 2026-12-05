@@ -11,6 +11,7 @@ import AssetManager from '../atlasPort/app/packages/components/asset-manager/Ass
 import type { Tab } from '../atlasPort/app/packages/components/asset-manager/types';
 import { ContextMenuProvider } from '../atlasPort/app/react/root/ContextMenuContext';
 import { readLootRollerState } from '../atlasPort/app/stores/lootRollerSlice';
+import { CollectionSettingsModal } from '../atlasPort/shims/handOffs';
 import { setHandOffApp } from '../atlasPort/shims/assetHandOffs';
 import { openAtlasRecords } from '../atlasPort/shims/collectionHandOffs';
 import { AtlasUIContext } from '../atlasPort/shims/atlasUI';
@@ -30,6 +31,8 @@ export class AssetWindow {
    */
   private mounted = false;
   private tab: AssetTab | undefined;
+  /** The collection whose settings stand open on the board (Atlas's `CollectionSettingsModal`), on its Party tab. */
+  private settings: { id: string; tab: 'party' } | null = null;
 
   constructor(host: HTMLElement, private readonly app: App, private readonly board: BoardSpawnHost) {
     this.el = host.ownerDocument.createElement('div');
@@ -59,6 +62,16 @@ export class AssetWindow {
     // Atlas's records its collection screens read (presets, dice sets, campaigns), opened once as Atlas opens its own.
     openAtlasRecords(this.app);
     this.store.load(this.board.mapPath(), readLootRollerState(undefined));
+    this.render();
+  }
+
+  /** Opens Atlas's collection settings of `collectionId` on its Party tab, over the board (the tracker's party row). */
+  openCollectionSettings(collectionId: string): void {
+    if (!this.available()) return;
+    this.mounted = true;
+    setHandOffApp(this.app);
+    openAtlasRecords(this.app);
+    this.settings = { id: collectionId, tab: 'party' };
     this.render();
   }
 

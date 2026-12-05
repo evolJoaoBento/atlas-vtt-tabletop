@@ -7,6 +7,11 @@
 import { at } from '../atlasPort/atlasText';
 import type { MenuEntry } from './atlasMenu';
 import { turnBannerEnabled } from './turnBanner';
+import { missingPartyEntries } from '../atlasPort/app/initiative/party';
+import { nextTokenlessEnemy } from '../atlasPort/app/initiative/tokenlessEnemies';
+import { confirmAction } from '../atlasPort/app/ui/confirmDialog';
+import type { PartyMember } from '../atlasPort/app/types/collectionSettingsTypes';
+import type { InitiativeEntry } from './initiative';
 
 /** The members of Atlas's settings service the options use; each may be missing from an older Atlas. */
 export interface TrackerSettings {
@@ -42,4 +47,53 @@ export function trackerOptionEntries(settings: TrackerSettings | null): MenuEntr
     });
   }
   return entries;
+}
+
+/** What Atlas's options menu needs of the collection's party row (`initiativeTrackerOptions`'s `party`). */
+export interface PartyRowInput {
+  /** The collection the map belongs to; none outside every collection (the row is left out). */
+  readonly collectionId: string | null;
+  /** The collection's party as Atlas's `collectionParty` reads it. */
+  readonly party: readonly PartyMember[];
+  readonly entries: readonly InitiativeEntry[];
+  /** Adds one combatant without a token (Atlas's `addToInitiative`). */
+  add(entry: Record<string, unknown>): void;
+  /** Opens the collection's settings on its Party tab. */
+  openParty(collectionId: string): void;
+}
+
+/**
+ * Atlas's party row: adds the players at the table who are not in the fight yet; with none to add, opens the collection's
+ * party to set it up (Atlas's wording: Set up the party / Add the party / Edit the party).
+ */
+export function partyRow(input: PartyRowInput): { label: string; onClick: () => void } | null {
+  const { collectionId, party } = input;
+  if (collectionId === null) return null;
+  const missing = missingPartyEntries(party, input.entries as InitiativeEntry[]);
+  return {
+    label: party.length === 0 ? at('initiative.partySetUp') : missing.length > 0 ? at('initiative.partyAdd') : at('initiative.partyEdit'),
+    onClick: () => (missing.length > 0 ? missing.forEach((entry) => input.add(entry)) : input.openParty(collectionId)),
+  };
+}
+
+/** Atlas's Add enemy: an enemy without a token named by number, with the picture the collection gives enemies (when its file exists). */
+export function newEnemy(entries: readonly InitiativeEntry[], imagePath: string): Record<string, unknown> {
+  return { ...nextTokenlessEnemy(entries, imagePath) };
+}
+
+/**
+ * Asks before the tracker is emptied, as Atlas does (`clearInitiativeAsking`): initiative is no undo step, so a cleared fight
+ * cannot be brought back. An empty tracker is cleared without a question.
+ */
+export async function clearAsking(empty: boolean, clear: () => void): Promise<void> {
+  if (!empty) {
+    const confirmed = await confirmAction({
+      title: at('initiative.clearTitle'),
+      message: [at('initiative.clearBody')],
+      confirmLabel: at('initiative.clear'),
+      destructive: true,
+    });
+    if (!confirmed) return;
+  }
+  clear();
 }

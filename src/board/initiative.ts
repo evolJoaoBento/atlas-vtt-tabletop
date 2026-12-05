@@ -89,6 +89,8 @@ export type InitiativeAction =
   | { type: 'reset' }
   /** Atlas 0.18's "Reset initiative": ends the fight and empties every number, keeping everyone. Atlas only. */
   | { type: 'resetNumbers' }
+  /** Atlas's `addToInitiative` for a combatant with no token: an enemy added by name (Add enemy) or a party member. */
+  | { type: 'add'; entry: Record<string, unknown> }
   | { type: 'edit'; id: string; changes: Partial<Pick<InitiativeEntry, 'initiative' | 'initiativeModifier' | 'modifierByHand'>> }
   | { type: 'remove'; id: string; defeated?: readonly string[] }
   /** Atlas 0.9's delayed turn (by cards too since Atlas 0.21): the combatant waits outside the order; had it the turn, the turn passes on. Atlas only. */

@@ -2662,7 +2662,7 @@ feature('initiative compact layout and options menu', async ({ page, shot }) => 
 
   await openOptions();
   const menu = await rows();
-  check('28 the options menu holds Atlas rows: Compact view (list icon) and Turn banner (flag icon), with their hints, then Reset and Clear as Atlas 0.18 has them', menu.length === 4 && menu[2].text === 'Reset initiative' && menu[2].icon === 'rotate-ccw' && menu[3].text === 'Clear initiative' && menu[3].icon === 'trash-2' && menu[0].text === 'Compact view' && menu[0].icon === 'list' && /plain list without portraits/.test(menu[0].title) && menu[1].text === 'Turn banner' && menu[1].icon === 'flag' && /whose turn it is/.test(menu[1].title), JSON.stringify(menu));
+  check('28 the options menu holds Atlas rows: Compact view (list icon) and Turn banner (flag icon), with their hints, then Add enemy, Reset and Clear as Atlas has them', menu.length === 5 && menu[2].text === 'Add enemy' && menu[2].icon === 'swords' && menu[3].text === 'Reset initiative' && menu[3].icon === 'rotate-ccw' && menu[4].text === 'Clear initiative' && menu[4].icon === 'trash-2' && menu[0].text === 'Compact view' && menu[0].icon === 'list' && /plain list without portraits/.test(menu[0].title) && menu[1].text === 'Turn banner' && menu[1].icon === 'flag' && /whose turn it is/.test(menu[1].title), JSON.stringify(menu));
   check('28 Compact view is off and Turn banner on, as Atlas has them', menu[0].checked === 'false' && menu[1].checked === 'true', JSON.stringify(menu));
   await shot('initiative-options-menu');
   check('28 with the menu, Reset and Clear are no longer buttons in the narrow tracker', (await page.locator('.atlas-initiative-tracker__float--top button').count()) === 3, String(await page.locator('.atlas-initiative-tracker__float--top button').count()));
@@ -2711,12 +2711,101 @@ feature('initiative compact layout and options menu', async ({ page, shot }) => 
   await page.evaluate(() => { const { trackerSettings, panel } = window.boardTest; trackerSettings.compact = false; trackerSettings.without = new Set(['showsCompactInitiative', 'setCompactInitiative']); panel.render(); });
   await openOptions();
   const older = await rows();
-  check('28 an Atlas without the Compact view setting offers only Turn banner, and the tracker stays tiles', older.length === 3 && older[0].text === 'Turn banner' && older[2].text === 'Clear initiative' && !(await look()).compact, JSON.stringify(older));
+  check('28 an Atlas without the Compact view setting offers only Turn banner, and the tracker stays tiles', older.length === 4 && older[0].text === 'Turn banner' && older[1].text === 'Add enemy' && older[3].text === 'Clear initiative' && !(await look()).compact, JSON.stringify(older));
   await page.keyboard.press('Escape');
   await page.evaluate(() => { const { trackerSettings, panel } = window.boardTest; trackerSettings.without = new Set(['showsCompactInitiative', 'setCompactInitiative', 'initiativeTurnOptions', 'setInitiativeTurnOptions']); panel.render(); });
   const none = await look();
   check('28 with neither setting there is no options button, and Reset and Clear stay buttons: the layout as before', !none.options && !none.compact && none.cardWidth === 85 && (await page.locator('.atlas-initiative-tracker__float--top [aria-label="Clear initiative"]').count()) === 1 && (await page.locator('.atlas-initiative-tracker__float--top [aria-label="Reset initiative"]').count()) === 1, JSON.stringify(none));
   await page.evaluate(() => { const { trackerSettings, panel } = window.boardTest; trackerSettings.without.clear(); trackerSettings.compact = false; panel.render(); });
+});
+
+// ── The tracker options menu's rest: Add enemy, the party row and Clear's question, as Atlas's `initiativeTrackerOptions` has them ──
+feature('tracker menu polish: add enemy, party row and clear question', async ({ page, shot }) => {
+  const prepare = (party) => page.evaluate((party) => {
+    const { board, panel, trackerSettings, bannerSwitch, partyState } = window.boardTest;
+    trackerSettings.compact = false; trackerSettings.without.clear(); bannerSwitch.on = true;
+    partyState.collectionId = party ? 'c1' : null; partyState.party = party ?? []; partyState.enemyImage = ''; partyState.opened.length = 0;
+    const entry = (id, order) => ({ id, tokenId: id === 'e-hero' ? 'hero' : undefined, name: id, initiative: 10 - order, initiativeModifier: 0, imagePath: '', isActive: false, isNPC: true, order });
+    board.map.initiative = { entries: [entry('e-hero', 0)], currentIndex: 0, round: 0, isActive: false, config: { autoSort: true } };
+    window.boardTest.record.initiative.length = 0;
+    panel.setOpen(true);
+    panel.render();
+  }, party);
+  const rows = () => page.evaluate(() => [...document.querySelectorAll('.atlas-ctx-item')].map((row) => ({ text: row.textContent, icon: row.querySelector('.atlas-ctx-icon')?.dataset.icon ?? null, title: row.title, disabled: row.getAttribute('aria-disabled') })));
+  const openOptions = async () => { await page.locator('.atlas-initiative-card').first().hover(); await page.locator('.tabletop-initiative-tracker__btn--options').click(); await wait(150); };
+  const entries = () => page.evaluate(() => window.boardTest.board.map.initiative.entries.map((e) => ({ id: e.id, name: e.name, token: e.tokenId ?? null, party: e.partyMemberId ?? null, image: e.imagePath, awaiting: e.awaitingInitiative === true, npc: e.isNPC })));
+
+  // Outside every collection: no party row; Add enemy, Reset and Clear after the two switches
+  await prepare(null);
+  await wait(200);
+  await openOptions();
+  const plain = await rows();
+  check('tracker menu polish: outside a collection the menu has no party row (Compact, Banner, Add enemy, Reset, Clear)', plain.map((r) => r.text).join('|') === 'Compact view|Turn banner|Add enemy|Reset initiative|Clear initiative', JSON.stringify(plain));
+  check('tracker menu polish: Add enemy has Atlas\'s swords icon and hint', plain[2].icon === 'swords' && /without a token, named Enemy 1, Enemy 2/.test(plain[2].title), JSON.stringify(plain[2]));
+  await page.locator('.atlas-ctx-item', { hasText: 'Add enemy' }).click();
+  await wait(200);
+  const one = await entries();
+  const sent = await page.evaluate(() => window.boardTest.record.initiative.map((a) => a.type ?? a));
+  check('tracker menu polish: Add enemy puts "Enemy 1" in the tracker with no token, awaiting its number, as an NPC', one.length === 2 && one[1].name === 'Enemy 1' && one[1].token === null && one[1].party === null && one[1].awaiting && one[1].npc && sent.join() === 'add', JSON.stringify({ one, sent }));
+  check('tracker menu polish: the new enemy has a card in the tracker', (await page.locator('.atlas-initiative-card[data-entry]').count()) === 2 && (await page.locator('.atlas-initiative-card[aria-label*="Enemy 1"]').count()) === 1);
+  await openOptions();
+  await page.locator('.atlas-ctx-item', { hasText: 'Add enemy' }).click();
+  await wait(200);
+  const two = await entries();
+  check('tracker menu polish: the next enemy takes the first free number', two.length === 3 && two[2].name === 'Enemy 2', JSON.stringify(two));
+  await page.evaluate(() => { window.boardTest.board.map.initiative.entries.splice(1, 1); window.boardTest.panel.render(); });
+  await openOptions();
+  await page.locator('.atlas-ctx-item', { hasText: 'Add enemy' }).click();
+  await wait(200);
+  check('tracker menu polish: with Enemy 1 gone the next added is Enemy 1 again (first number no entry has)', (await entries()).some((e) => e.name === 'Enemy 1'), JSON.stringify(await entries()));
+  // The collection's enemy picture
+  await page.evaluate(() => { window.boardTest.partyState.enemyImage = 'red.png'; });
+  await openOptions();
+  await page.locator('.atlas-ctx-item', { hasText: 'Add enemy' }).click();
+  await wait(200);
+  check('tracker menu polish: an enemy takes the picture the collection gives enemies', (await entries()).at(-1).image === 'red.png', JSON.stringify(await entries()));
+
+  // Inside a collection: the party row follows the roster
+  await prepare([{ id: 'p1', name: 'Ayla' }, { id: 'p2', name: 'Brom', imagePath: 'red.png' }]);
+  await wait(200);
+  await openOptions();
+  const party = await rows();
+  check('tracker menu polish: in a collection with players to add the party row says Add the party (users icon), above Add enemy', party.length === 6 && party[2].text === 'Add the party' && party[2].icon === 'users' && party[3].text === 'Add enemy', JSON.stringify(party));
+  await shot('tracker-menu-party');
+  await page.locator('.atlas-ctx-item', { hasText: 'Add the party' }).click();
+  await wait(200);
+  const added = await entries();
+  check('tracker menu polish: Add the party adds each player at the table, no token, not an NPC', added.length === 3 && added[1].party === 'p1' && added[1].name === 'Ayla' && added[2].party === 'p2' && added[2].image === 'red.png' && !added[1].npc && added[1].token === null, JSON.stringify(added));
+  await openOptions();
+  const edit = await rows();
+  check('tracker menu polish: with everyone in, the row says Edit the party and opens the collection\'s party', edit[2].text === 'Edit the party', JSON.stringify(edit[2]));
+  await page.locator('.atlas-ctx-item', { hasText: 'Edit the party' }).click();
+  await wait(150);
+  check('tracker menu polish: Edit the party opens collection c1 and adds nobody', (await page.evaluate(() => window.boardTest.partyState.opened.join())) === 'c1' && (await entries()).length === 3);
+  await page.evaluate(() => { window.boardTest.partyState.party = []; window.boardTest.panel.render(); });
+  await openOptions();
+  check('tracker menu polish: a collection with no party says Set up the party', (await rows())[2].text === 'Set up the party');
+  await page.keyboard.press('Escape');
+
+  // Clear asks first
+  await prepare(null);
+  await wait(200);
+  await openOptions();
+  await page.locator('.atlas-ctx-item', { hasText: 'Clear initiative' }).click();
+  await wait(250);
+  const dialog = await page.evaluate(() => { const d = document.querySelector('.atlas-text-dialog'); return d ? { title: d.querySelector('.atlas-text-dialog__title')?.textContent, body: d.querySelector('.atlas-text-dialog__body')?.textContent, buttons: [...d.querySelectorAll('.atlas-text-dialog__footer button')].map((b) => b.textContent) } : null; });
+  check('tracker menu polish: Clear asks "Clear initiative?" with Atlas\'s text and a Cancel and a Clear initiative button', !!dialog && /Clear initiative\?/.test(dialog.title) && dialog.buttons.length === 2 && /Cancel/.test(dialog.buttons[0]) && /Clear initiative/.test(dialog.buttons[1]), JSON.stringify(dialog));
+  check('tracker menu polish: nothing is cleared while the question stands', (await entries()).length === 1 && !(await page.evaluate(() => window.boardTest.record.initiative.some((a) => a.type === 'reset'))));
+  await shot('tracker-clear-question');
+  await page.locator('.atlas-text-dialog__footer button', { hasText: 'Cancel' }).click();
+  await wait(200);
+  check('tracker menu polish: Cancel closes the question and keeps the combatants', (await page.locator('.atlas-text-dialog').count()) === 0 && (await entries()).length === 1);
+  await openOptions();
+  await page.locator('.atlas-ctx-item', { hasText: 'Clear initiative' }).click();
+  await wait(250);
+  await page.locator('.atlas-text-dialog__footer button', { hasText: 'Clear initiative' }).click();
+  await wait(250);
+  check('tracker menu polish: confirming clears the tracker through Atlas\'s reset', (await page.locator('.atlas-text-dialog').count()) === 0 && (await entries()).length === 0 && (await page.evaluate(() => window.boardTest.record.initiative.some((a) => a.type === 'reset'))));
 });
 
 // ── The local player window's initiative list: Atlas 0.20's players' list, in a row across the top ─────────────────

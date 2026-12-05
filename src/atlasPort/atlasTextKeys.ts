@@ -75,6 +75,14 @@ export const ATLAS_TEXT_KEYS = [
   'fog.noPictures',
   // Rooms bucket: the notice when a pour found no floor.
   'rooms.bucketFoundNothing',
+  // The tracker options menu's party row, Add enemy and Clear's confirmation (`src/board/trackerOptions.ts`).
+  'initiative.addEnemy',
+  'initiative.addEnemyHint',
+  'initiative.partyAdd',
+  'initiative.partySetUp',
+  'initiative.partyEdit',
+  'initiative.clearTitle',
+  'initiative.clearBody',
 ] as const;
 
 /** The fog tool's texts are Atlas 0.18's, the synced snapshot lacks them: `atlasTextFog.ts` has them (generated from 0.18). */
