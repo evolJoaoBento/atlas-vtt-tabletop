@@ -433,6 +433,12 @@ export const NEWER_ENTRIES = [
   // (`src/board/gmGrey.ts`), and the GM's fog opacity they depend on.
   'fog/gmHiddenLook.ts',
   'fog/gmFogOpacity.ts',
+  // The measure tool's Ranges mode (Atlas 0.19+): the rings (a collection's range bands, or a token's movement steps), their outline on the
+  // grid, the range check between two tokens, and which of the GM's marks players see. The board draws them as 3D marks (`src/board/rangeMarks.ts`).
+  'measure/rangeRings.ts',
+  'measure/rangeOutline.ts',
+  'measure/rangeCheck.ts',
+  'vision/measureOrigin.ts',
 ];
 
 /** Floor files the newer Atlas's version replaces (a superset: it only adds what the fog's room logic needs). */

@@ -6,7 +6,7 @@
  * The pen never snaps. The places are the measure tool's own, so one habit serves both tools.
  */
 
-import type { GridGeometry } from '../../shims/atlasTypes';
+import type { GridGeometry } from '../grid/gridDistance';
 import { isHexGridType } from '../grid/hexGeometry';
 import { snapAreaOrigin, snapRulerPoint } from '../measure/measureSnap';
 import type { Point } from '../../shims/atlasTypes';

@@ -5,7 +5,7 @@
  * fog shapes that cover exactly those cells.
  */
 
-import type { GridGeometry } from '../../shims/atlasTypes';
+import type { GridGeometry } from '../grid/gridDistance';
 import { axialToPixel, createHexLayout, isHexGridType, pixelToAxial, type HexGridType } from '../grid/hexGeometry';
 import type { StrokeShape } from '../tools/shapeStroke';
 import type { Point } from '../../shims/atlasTypes';
