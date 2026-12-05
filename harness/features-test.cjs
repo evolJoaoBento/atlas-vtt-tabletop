@@ -2560,6 +2560,69 @@ feature('tracker polish compact cap', async ({ page, shot }) => {
   check('tracker polish compact: a short compact list is as wide as its lines', five.fits && five.cards === 5, JSON.stringify(five));
 });
 
+feature('tracker polish video portrait', async ({ page, shot }) => {
+  await animatedArtSetup(page);
+  const look = () => page.evaluate(() => [...document.querySelectorAll('.atlas-initiative-card')].map((card) => {
+    const video = card.querySelector('video');
+    const frame = card.querySelector('.atlas-initiative-card__art, .atlas-initiative-card__backdrop');
+    const rect = video?.getBoundingClientRect();
+    return {
+      entry: card.dataset.entry, imgs: card.querySelectorAll('img').length, video: !!video, muted: video?.muted, loop: video?.loop, autoplay: video?.autoplay, paused: video?.paused, time: video?.currentTime,
+      ready: video?.readyState, width: video?.videoWidth, fills: !!(rect && frame) && Math.abs(rect.width - frame.getBoundingClientRect().width) < 1.5,
+    };
+  }));
+  // Tiles: one token of video art among stills.
+  await page.evaluate(() => { window.boardTest.images['still.png'] = window.boardTest.images['red.png']; });
+  await polishTracker(page, { count: 3, art: 'clip.webm' });
+  await wait(2500);
+  // The hero's card wears its token's own picture; the others have the video.
+  const tiles = (await look()).slice(1);
+  check('tracker polish video: a token of video art plays in its card as a muted, looped video, not a broken picture', tiles.length === 2 && tiles.every((one) => one.video && one.imgs === 0 && one.muted && one.loop && one.autoplay && one.width > 0), JSON.stringify(tiles));
+  check('tracker polish video: the video is playing and fills its tile', tiles.every((one) => !one.paused && one.time > 0 && one.fills), JSON.stringify(tiles));
+  await shot('tracker-polish-video-tiles');
+  const sizes = await page.evaluate(() => { const video = document.querySelector('.atlas-initiative-card__art video'); const style = getComputedStyle(video); return { fit: style.objectFit, display: style.display, height: video.getBoundingClientRect().height, card: video.closest('.atlas-initiative-card').getBoundingClientRect().height }; });
+  check('tracker polish video: it is dressed as Atlas dresses a picture there (cover, whole card)', sizes.fit === 'cover' && sizes.display === 'block' && Math.abs(sizes.height - sizes.card) < 8, JSON.stringify(sizes));
+  // Still art is unchanged: a picture in an img.
+  await polishTracker(page, { count: 3, art: 'red.png' });
+  const stills = (await look()).slice(1);
+  check('tracker polish video: a token of still art keeps its picture', stills.every((one) => !one.video && one.imgs === 1), JSON.stringify(stills));
+  // Compact lines.
+  await polishTracker(page, { count: 3, compact: true, art: 'clip.webm' });
+  await page.waitForFunction(() => [...document.querySelectorAll('.atlas-initiative-card__backdrop video')].length === 2 && [...document.querySelectorAll('.atlas-initiative-card__backdrop video')].every((video) => video.currentTime > 0), null, { timeout: 15000 }).catch(() => {});
+  const lines = (await look()).slice(1);
+  check('tracker polish video: a compact line plays it behind the name too', lines.every((one) => one.video && one.imgs === 0 && !one.paused && one.time > 0), JSON.stringify(lines));
+  await shot('tracker-polish-video-compact');
+  // Closing the tracker stops it.
+  await page.evaluate(() => window.boardTest.panel.setOpen(false));
+  const closed = await page.evaluate(() => [...document.querySelectorAll('video')].filter((video) => video.closest('.atlas-tabletop-initiative')).map((video) => video.paused));
+  check('tracker polish video: a closed tracker plays nothing', closed.length > 0 && closed.every(Boolean), JSON.stringify(closed));
+});
+
+feature('tracker polish video portrait player', async ({ page, shot }) => {
+  await wait(1200);
+  await page.evaluate(() => {
+    const { store } = window.listTest;
+    const initiative = store.getState().initiative;
+    store.setState({ initiative: { ...initiative, entries: initiative.entries.map((entry) => (entry.id === 'e-hero' ? { ...entry, imagePath: '/sweep.webm' } : entry)) } });
+  });
+  await wait(2500);
+  const seen = await page.evaluate(() => [...document.querySelectorAll('.atlas-player-initiative .atlas-initiative-card')].map((card) => {
+    const video = card.querySelector('.atlas-initiative-card__art video');
+    return { key: card.getAttribute('data-turn-key'), imgs: card.querySelectorAll('.atlas-initiative-card__art img').length, video: !!video, muted: video?.muted, loop: video?.loop, paused: video?.paused, time: video?.currentTime, width: video?.videoWidth };
+  }));
+  check('tracker polish video player: the player window\'s list plays a video token in its card; the others keep their pictures', seen.length >= 3 && seen.filter((one) => one.video).map((one) => one.key).join() === 'hero' && seen.filter((one) => one.video).every((one) => one.imgs === 0 && one.muted && one.loop && !one.paused && one.time > 0 && one.width > 0) && seen.filter((one) => !one.video).every((one) => one.imgs === 1), JSON.stringify(seen));
+  await shot('tracker-polish-video-player');
+  // The list is drawn again as the turn passes: the video is still there.
+  await page.evaluate(() => {
+    const { store } = window.listTest;
+    const initiative = store.getState().initiative;
+    store.setState({ initiative: { ...initiative, currentIndex: 1, entries: initiative.entries.map((entry) => ({ ...entry, isActive: entry.id === 'e-gob' })) } });
+  });
+  await wait(1500);
+  const again = await page.evaluate(() => ({ videos: document.querySelectorAll('.atlas-player-initiative .atlas-initiative-card__art video').length, broken: [...document.querySelectorAll('.atlas-player-initiative .atlas-initiative-card__art img')].filter((img) => img.getAttribute('src')?.endsWith('.webm')).length }));
+  check('tracker polish video player: drawn again, still a video and no broken picture', again.videos === 1 && again.broken === 0, JSON.stringify(again));
+}, '/playerInitiative.html');
+
 // ── Atlas 0.18's tracker options: the Compact view and the Turn banner, Atlas's own shared settings ─────────────
 feature('initiative compact layout and options menu', async ({ page, shot }) => {
   const prepare = () => page.evaluate(() => {
