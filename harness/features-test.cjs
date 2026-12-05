@@ -9445,6 +9445,9 @@ feature('gm view switch', async ({ page, shot }) => {
     };
   });
   const tip = async () => {
+    // A click leaves the pointer on the switch and Atlas's tooltip closes on press: the pointer must come in again, or the hover is no event.
+    await page.mouse.move(5, 5);
+    await wait(150);
     await page.hover(sw);
     await wait(700);
     const text = await page.evaluate(() => [...document.querySelectorAll('.atlas-tabletop-atlas-tooltip')].filter((e) => !e.hidden).map((e) => e.textContent).join('|'));
