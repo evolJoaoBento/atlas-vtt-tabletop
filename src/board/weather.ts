@@ -116,6 +116,8 @@ varying float vAlpha;
 varying float vAge;
 varying float vSeed;
 varying vec3 vLit;
+// The particle's place on the map, for the GM's grey (the sheets' vWorld).
+varying vec2 vWorld;
 uniform float uLook;
 
 void main() {
@@ -156,6 +158,7 @@ void main() {
     vec2 at = vec2(p.x / (uSeenInfo.x * uSeenInfo.z), p.z / (uSeenInfo.y * uSeenInfo.z));
     fade *= texture2D(uSeen, at).r;
   }
+  vWorld = p.xz;
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
 #ifdef LIT
   vLit = litAt(mv.xyz, p.xz, uLook);
@@ -216,6 +219,7 @@ varying float vAlpha;
 varying float vAge;
 varying float vSeed;
 varying vec3 vLit;
+varying vec2 vWorld;
 
 void main() {
   if (vAlpha <= 0.002) discard;
@@ -758,6 +762,7 @@ export class BoardWeather {
         mesh.renderOrder = order;
         mesh.castShadow = false;
         mesh.receiveShadow = false;
+        material.userData.greyWorld = true;
         mesh.onBeforeRender = (renderer, _scene, camera) => this.beforeRender(renderer, camera, mesh, kind);
         this.object3d.add(mesh);
         return mesh;

@@ -16967,6 +16967,52 @@ feature('gm grey views', async ({ page }) => {
 });
 
 // The grid's lines, the weather's sheets and the labels of a token in fog are marked as Atlas's fog filter marks what is beneath it
+feature('gm grey particles', async ({ page, shot }) => {
+  const { tool, stage, colors, info, luma } = greyHelpers(page);
+  const setWeather = async (weather) => { await tool((weather) => { const { board, pinStore } = window.boardTest; pinStore.getState().setSceneWeather(weather); board.wake(true); }, weather); await wait(900); };
+  const flag = (on) => tool((on) => {
+    const { board } = window.boardTest;
+    board.scene.traverse((o) => { const m = o.material; if (!m || Array.isArray(m) || !m.userData.greyWorld) return; m.userData.greyWorld = on; m.needsUpdate = true; });
+    board.wake(true);
+  }, on);
+  const inFog = []; const outFog = [];
+  for (let x = 60; x < 600; x += 18) for (let y = 60; y < 800; y += 20) inFog.push([x, y]);
+  for (let x = 700; x < 1150; x += 18) for (let y = 60; y < 800; y += 20) outFog.push([x, y]);
+  const mean = (cs) => cs.reduce((a, c) => a + luma(c), 0) / cs.length;
+  for (const kind of ['snow', 'embers']) {
+    await stage({ fog: true, grey: true });
+    await setWeather({ kind, direction: 90, speed: 0.3, density: 1 });
+    await tool(() => { const { board } = window.boardTest; board.weather.step = () => {}; board.wake(true); });
+    await wait(400);
+    const inf = await info();
+    const parts = await tool(() => { const w = window.boardTest.board.weather.drawn; const m = w?.particles?.material; return { has: !!m, flag: !!m?.userData.greyWorld }; });
+    const onIn = await colors(inFog), onOut = await colors(outFog);
+    const on = [mean(onIn), mean(onOut)];
+    if (kind === 'snow') await shot('gm-grey-particles-snow');
+    await flag(false);
+    await wait(700);
+    const plainIn = await colors(inFog), plainOut = await colors(outFog);
+    const plain = [mean(plainIn), mean(plainOut)];
+    const worst = Math.max(...onIn.map((c, k) => Math.max(...c.map((v, j) => Math.abs(v - plainIn[k][j])))));
+    const worstOut = Math.max(...onOut.map((c, k) => Math.max(...c.map((v, j) => Math.abs(v - plainOut[k][j])))));
+    await flag(true);
+    await tool(() => { delete window.boardTest.board.weather.step; });
+    check(`gm grey particles: ${kind} particles carry the grey mark and the hook is on`, parts.has && parts.flag && inf.hooked, JSON.stringify({ parts, inf }));
+    if (kind === 'snow') check('gm grey particles: snow over fog is greyed (darker than the same snow unmarked), out of the fog nothing changes', on[0] < plain[0] - 0.4 && Math.abs(on[1] - plain[1]) <= 1.5, JSON.stringify({ on, plain }));
+    else check('gm grey particles: embers over fog change with the mark, out of the fog nothing changes', worst > 10 && worstOut <= 6, JSON.stringify({ worst, worstOut, on, plain }));
+  }
+  await setWeather(null);
+  // Nothing hidden: no chunk, and with the switch off the same.
+  await stage({ fog: false, grey: true });
+  await setWeather({ kind: 'snow', direction: 90, speed: 0.3, density: 1 });
+  const bare = await info();
+  check('gm grey particles: with nothing hidden the particles carry no chunk (nothing hooked)', !bare.hooked, JSON.stringify(bare));
+  await stage({ fog: true, grey: false });
+  const off = await info();
+  check('gm grey particles: with the switch off the particles carry no chunk', !off.hooked, JSON.stringify(off));
+  await setWeather(null);
+});
+
 feature('gm grey extras', async ({ page, shot }) => {
   const { tool, stage, colors, info, hidden, luma, apart } = greyHelpers(page);
   /** Turns the grey off for what `flag` names on every material of the board (the counterfactual: the rest of the picture as it is). */
