@@ -8715,6 +8715,23 @@ ${imagePath ?? ''}`;
     this.wake();
   }
 
+  /** Whether the picture holds this token (on the shown level, not kept beside the map). */
+  holdsToken(id: string): boolean {
+    return this.tokens.has(id);
+  }
+
+  /**
+   * Atlas's `followTurn` on the board: the camera eases its target to the token whose turn begins, keeping its distance, angle
+   * and height (nothing selected, no zoom). False where the picture has no such token or the lock leaves the camera alone.
+   */
+  followTurn(id: string): boolean {
+    const entry = this.tokens.get(id);
+    if (!entry || !this.allows('camera')) return false;
+    this.camera.lookAt({ x: entry.goal.x, y: this.camera.goal.target.y, z: entry.goal.y });
+    this.wake();
+    return true;
+  }
+
   /**
    * After a stroke was kept (or refused): where the host's water is the water painted, nothing is drawn again; where
    * it is not (Atlas's limits gave something up, a liquid the brush may not change was erased over, the stroke was

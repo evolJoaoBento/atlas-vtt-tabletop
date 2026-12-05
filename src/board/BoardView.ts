@@ -75,7 +75,7 @@ import { withArtViewBox } from '../atlasPort/app/initiative/art/artInset';
 import { clearAsking, newEnemy, partyRow, trackerCompact, trackerOptionEntries } from './trackerOptions';
 import { collectionParty } from '../atlasPort/app/initiative/party';
 import { collectionEnemyImage } from '../atlasPort/app/initiative/tokenlessEnemies';
-import { bannerStateOf, TurnAnnouncer, turnBannerEnabled, type TurnBannerState } from './turnBanner';
+import { bannerStateOf, TurnAnnouncer, turnBannerEnabled, turnFollowed, type TurnBannerState } from './turnBanner';
 import { wholeWall, isWindow, mirroredDoor, rotatedDoor, windowSpan, WINDOW_STEP, type DoorFlip } from './walls';
 import { extrasOf, readLightHeight, readWallExtra, type RecordExtras, type WallExtraChange } from './recordExtras';
 import { planExtrasMove } from './extrasMigration';
@@ -2858,8 +2858,21 @@ export class BoardView extends ItemView {
     // Atlas's turn banner: the turn passing, a fight's start and end (opening the board in the middle of a fight says nothing).
     const turn = turnAnnouncement(fight);
     this.board?.showTurnBanner(this.turnAnnouncer.look(this.turnBannerState(), turnBannerEnabled(new AtlasBridge(this.app).settings())), (path) => this.portraitUrl(path));
+    // Atlas's GM view follows the turn (whatever the banner's switch says): the camera eases to the combatant whose turn begins.
+    if (this.turnAnnouncer.turnMoved) this.followTurn();
     // The horn goes through the board's own watcher, which also hears the file's tracker, so one turn sounds once.
     this.board?.hearTurn(turn?.key ?? null, currentTokenIds(fight, bySides));
+  }
+
+  /**
+   * Atlas's `followTurn`: the camera goes to the first holder of the new turn the board shows (`turnFollowed`).
+   */
+  private followTurn(): void {
+    const board = this.board;
+    const map = this.map;
+    if (!board || !map) return;
+    const id = turnFollowed(this.turnBannerState(), map.tokens, this.playerWindow !== null, (tokenId) => board.holdsToken(tokenId), this.rules.definitions);
+    if (id !== null) board.followTurn(id);
   }
 
   /** What says when the turn banner shows (Atlas's `TurnWatch` and `FightWatch`). */

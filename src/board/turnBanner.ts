@@ -2,13 +2,15 @@
  * Atlas 0.18's turn banner on the 3D board: a capsule over the toolbar that names whose turn it is for a moment as the turn
  * moves on, and a fight's start and end. What it says and when is Atlas's (`atlasPort/app/initiative/banner`, copied); this
  * is the board's wiring of it, as Atlas's `TurnAnnouncer` wires it on the GM's map: the GM's banner always names the turn
- * (the players' look is Atlas's player window's and Connect's), nothing is said on a scene's load or the first look at a
+ * (the players' banner is Atlas's `PlayerTurnBanner` in the player window, `playerInitiative.ts`), nothing is said on a scene's load or the first look at a
  * fight, and the GM's switch (`initiativeTurnOptions().banner`, Atlas's tracker menu) turns it off.
  */
 import { FightWatch, fightBanner } from '../atlasPort/app/initiative/banner/fightWatch';
 import { TurnWatch, type TurnBanner } from '../atlasPort/app/initiative/banner/turnBanner';
 import type { BoardToken } from './mapModel';
 import type { InitiativeState } from './initiative';
+import { followedToken, type FollowState } from '../atlasPort/app/initiative/followTurn';
+
 
 /** What Atlas's watches read of a store: the fight, the scene, and the tokens its entries name. */
 export type TurnBannerState = Parameters<TurnWatch['next']>[0];
@@ -32,14 +34,21 @@ export function turnBannerEnabled(settings: { initiativeTurnOptions?: () => { ba
   }
 }
 
-/** Follows a map's fight and says what its banner does at each look (Atlas's `TurnAnnouncer`, without the camera). */
+/** Follows a map's fight and says what its banner does at each look (Atlas's `TurnAnnouncer`; `turnMoved` tells the board's camera to follow). */
 export class TurnAnnouncer {
   private readonly turns = new TurnWatch();
   private readonly fights = new FightWatch();
 
+  /**
+   * Whether the last look found the turn moved on in a running fight (a fight's first turn too): where Atlas's GM view follows
+   * the turn (`TurnAnnouncer`), whatever the banner's switch says. Nothing on a scene's load or the first look at a fight.
+   */
+  turnMoved = false;
+
   look(state: TurnBannerState, enabled: boolean): TurnBannerCommand {
     const banner = this.turns.next(state, { kind: 'gm' });
     const change = this.fights.next(state);
+    this.turnMoved = banner !== null && state.initiative?.isActive === true;
     if (!state.initiative?.isActive) {
       // The fight ended: its banner replaces the turn's; a turn's banner leaves with the fight
       if (change === 'ended' && enabled) return { show: [fightBanner('ended')] };
@@ -56,4 +65,19 @@ export class TurnAnnouncer {
     this.turns.reset();
     this.fights.reset();
   }
+}
+
+/**
+ * The token the GM's view follows to for the turn that just began (Atlas's `followedToken`: the first holder the picture shows;
+ * `holds` says which tokens it holds). The players' window draws through the GM's camera, so while one is open (`playersWatch`)
+ * a combatant the players are not shown (a hidden token, or hidden from the list) is passed over, as Atlas's players' view leaves
+ * out what is out of its sight: the camera never points at where a hidden one stands. Null for none.
+ */
+export function turnFollowed(
+  state: TurnBannerState, tokens: readonly Pick<BoardToken, 'id' | 'hidden'>[], playersWatch: boolean, holds: (tokenId: string) => boolean, resources: readonly unknown[],
+): string | null {
+  const hidden = (id: string): boolean => playersWatch
+    && (tokens.find((token) => token.id === id)?.hidden === true
+      || (state.initiative?.entries as ReadonlyArray<{ tokenId?: string; hiddenFromPlayers?: boolean }> | undefined)?.some((entry) => entry.tokenId === id && entry.hiddenFromPlayers === true) === true);
+  return followedToken(state as unknown as FollowState, (id) => !hidden(id) && holds(id), resources as never)?.id ?? null;
 }

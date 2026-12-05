@@ -2808,6 +2808,131 @@ feature('tracker menu polish: add enemy, party row and clear question', async ({
   check('tracker menu polish: confirming clears the tracker through Atlas\'s reset', (await page.locator('.atlas-text-dialog').count()) === 0 && (await entries()).length === 0 && (await page.evaluate(() => window.boardTest.record.initiative.some((a) => a.type === 'reset'))));
 });
 
+// ── Atlas's followTurn: the camera goes to the combatant whose turn begins ──────────────────────────────────────────
+feature('turn follow: the camera eases to the combatant whose turn begins', async ({ page, shot }) => {
+  const fightAt = (active, round = 1, running = true) => page.evaluate(([active, round, running]) => {
+    const { board, announce } = window.boardTest;
+    const init = board.map.initiative;
+    init.entries.forEach((entry) => { entry.isActive = entry.id === active; });
+    init.isActive = running; init.round = round; init.currentIndex = init.entries.findIndex((entry) => entry.id === active);
+    announce();
+  }, [active, round, running]);
+  const cam = () => page.evaluate(() => { const { goal, pose } = window.boardTest.board.camera; return { x: goal.target.x, y: goal.target.y, z: goal.target.z, yaw: goal.yaw, pitch: goal.pitch, distance: goal.distance, drawn: { x: pose.target.x, z: pose.target.z } }; });
+  const at = (id) => page.evaluate((id) => { const entry = window.boardTest.board.tokens.get(id); return { x: entry.goal.x, z: entry.goal.y }; }, id);
+  const near = (a, b) => Math.hypot(a.x - b.x, a.z - b.z) < 1;
+  await page.evaluate(() => { const { board, bannerSwitch, followState, announce } = window.boardTest; bannerSwitch.on = true; followState.playersWatch = false; for (const t of board.map.tokens) t.hidden = t.id === 'orc'; });
+  await fightAt('none', 0, false);
+  await wait(300);
+  const start = await cam();
+  check('turn follow: with no fight the camera stays where it is', Math.abs(start.x - (await cam()).x) < 0.01);
+
+  // A fight starts: Atlas names the first turn and follows it
+  await fightAt('e-hero', 1);
+  const hero = await at('hero');
+  const first = await cam();
+  check('turn follow: the first turn of a fight takes the camera to its combatant', near(first, hero), JSON.stringify({ first, hero }));
+  await wait(1800);
+  await fightAt('e-gob', 1);
+  const gob = await at('gob');
+  const goal = await cam();
+  check('turn follow: the next turn sets the camera on the goblin, keeping its distance, angle and height', near(goal, gob) && goal.yaw === first.yaw && goal.pitch === first.pitch && goal.distance === first.distance && goal.y === first.y, JSON.stringify({ goal, first, gob }));
+  await wait(60);
+  const mid = await cam();
+  check('turn follow: the camera eases there rather than jumping', !near({ x: mid.drawn.x, z: mid.drawn.z }, gob) && !near({ x: mid.drawn.x, z: mid.drawn.z }, hero), JSON.stringify(mid));
+  await wait(1800);
+  const arrived = await cam();
+  check('turn follow: and arrives (within a few pixels: the ease settles gently)', Math.hypot(arrived.drawn.x - gob.x, arrived.drawn.z - gob.z) < 10, JSON.stringify(arrived));
+
+  // A look at the same turn does not pull the camera back
+  await page.evaluate(() => { const { board, announce } = window.boardTest; board.camera.lookAt({ x: 100, y: 0, z: 100 }); announce(); });
+  const kept = await cam();
+  check('turn follow: looking again at the same turn leaves the camera where the GM put it', kept.x === 100 && kept.z === 100, JSON.stringify(kept));
+
+  // The banner's switch does not stop it (Atlas's GM view always follows)
+  await page.evaluate(() => { window.boardTest.bannerSwitch.on = false; });
+  await fightAt('e-gob2', 1);
+  const gob2 = await at('gob2');
+  check('turn follow: with the Turn banner switch off the camera still follows', near(await cam(), gob2), JSON.stringify({ cam: await cam(), gob2 }));
+  await page.evaluate(() => { window.boardTest.bannerSwitch.on = true; });
+
+  // A hidden combatant, with the players' window open: the shared camera does not point at it
+  await page.evaluate(() => { window.boardTest.followState.playersWatch = true; });
+  const before = await cam();
+  await fightAt('e-orc', 1);
+  check('turn follow: with a players\' window open a hidden combatant\'s turn does not move the camera', near(await cam(), before), JSON.stringify({ before, now: await cam() }));
+  await fightAt('e-hero', 2);
+  await page.evaluate(() => { window.boardTest.followState.playersWatch = false; });
+  await fightAt('e-gob', 2);
+  await fightAt('e-orc', 2);
+  const orc = await at('orc');
+  check('turn follow: with no players\' window the camera goes to a hidden combatant', near(await cam(), orc), JSON.stringify({ cam: await cam(), orc }));
+  // A combatant with no token on the map (an enemy added by name) has nothing to follow
+  await page.evaluate(() => {
+    const { board, announce } = window.boardTest;
+    const init = board.map.initiative;
+    init.entries.push({ id: 'e-enemy', name: 'Enemy 1', initiative: 3, initiativeModifier: 0, imagePath: '', isActive: false, isNPC: true, order: 9 });
+    init.entries.forEach((entry) => { entry.isActive = entry.id === 'e-enemy'; });
+    init.currentIndex = init.entries.length - 1;
+    announce();
+  });
+  check('turn follow: a turn with no token to follow leaves the camera', near(await cam(), orc));
+  await fightAt('e-hero', 3);
+  await wait(1500);
+  await shot('turn-follow-hero');
+  await page.evaluate(() => { const { board } = window.boardTest; board.map.initiative.entries = board.map.initiative.entries.filter((e) => e.id !== 'e-enemy'); });
+});
+
+// ── The players' turn banner in the player window: Atlas's PlayerTurnBanner over the players' list ───────────────────
+feature('player banner: the turn is announced in the player window as the players\' list shows it', async ({ page, shot }) => {
+  const turnTo = (id, round = 2) => page.evaluate(([id, round]) => {
+    const { store } = window.listTest;
+    const { initiative } = store.getState();
+    store.setState({ initiative: { ...initiative, round, currentIndex: initiative.entries.findIndex((e) => e.id === id), entries: initiative.entries.map((e) => ({ ...e, isActive: e.id === id })) } });
+  }, [id, round]);
+  const titles = () => page.evaluate(() => [...document.querySelectorAll('.atlas-player-turn-banner .atlas-turn-banner__title')].map((el) => el.textContent));
+  await page.evaluate(() => { window.listTest.reset(); });
+  await wait(800);
+  check('player banner: nothing is announced when the window opens on a running fight', (await titles()).length === 0);
+  const host = await page.evaluate(() => { const el = document.querySelector('.atlas-player-turn-banner'); return el ? { vars: getComputedStyle(el).getPropertyValue('--atlas-accent') !== undefined, fixed: getComputedStyle(el).position, root: el.classList.contains('atlas-vtt-plugin') } : null; });
+  check('player banner: Atlas\'s banner stage stands in the window under Atlas\'s own look', !!host && host.fixed === 'fixed' && host.root, JSON.stringify(host));
+
+  // A hidden combatant's turn is not announced (the list marks no turn either)
+  await turnTo('e-orc');
+  await wait(900);
+  check('player banner: a hidden combatant\'s turn is not announced to the players', (await titles()).length === 0, JSON.stringify(await titles()));
+  await turnTo('e-gob');
+  await page.waitForSelector('.atlas-player-turn-banner .atlas-turn-banner__title', { timeout: 4000 });
+  await wait(700);
+  const named = await page.evaluate(() => ({ title: [...document.querySelectorAll('.atlas-player-turn-banner .atlas-turn-banner__title')].map((el) => el.textContent), portrait: document.querySelectorAll('.atlas-player-turn-banner .atlas-token-portrait').length, box: document.querySelector('.atlas-player-turn-banner .atlas-turn-banner')?.getBoundingClientRect().toJSON() }));
+  check('player banner: the next visible turn is announced with the combatant\'s name and portrait', named.title.join() === 'Goblin' && named.portrait >= 1, JSON.stringify(named));
+  check('player banner: it stands inside the window', named.box && named.box.left >= 0 && named.box.right <= page.viewportSize().width && named.box.top >= 0, JSON.stringify(named.box));
+  await shot('player-turn-banner');
+
+  // Names follow the Player view's setting: with none shown the banner names a placeholder
+  await page.evaluate(() => { window.listTest.settings.localPlayerView = { ...window.listTest.settings.localPlayerView, showTokenNameplates: false }; });
+  await turnTo('e-bat');
+  await wait(1000);
+  const unnamed = await titles();
+  const shown = await page.locator('.atlas-player-turn-banner .atlas-turn-banner').count();
+  check('player banner: with names off in the Player view the turn still shows but names no one', shown >= 1 && !unnamed.includes('Bat') && !unnamed.includes('Goblin'), JSON.stringify({ shown, unnamed }));
+  await page.evaluate(() => { window.listTest.settings.localPlayerView = { ...window.listTest.settings.localPlayerView, showTokenNameplates: true }; });
+
+  // The GM's Turn banner switch silences it
+  await page.evaluate(() => { window.listTest.settings.initiativeTurnOptions = () => ({ banner: false, movesOnTurn: false }); });
+  await wait(4600);
+  await turnTo('e-mira');
+  await wait(900);
+  check('player banner: with the GM\'s Turn banner switch off nothing is announced', (await titles()).length === 0, JSON.stringify(await titles()));
+  await page.evaluate(() => { window.listTest.settings.initiativeTurnOptions = () => ({ banner: true, movesOnTurn: false }); });
+
+  // The list closed: no banner either
+  await page.evaluate(() => { window.listTest.store.setState({ initiativeTrackerOpen: false }); window.listTest.tracker(false); });
+  await turnTo('e-hero', 3);
+  await wait(900);
+  check('player banner: with the tracker closed (no list) nothing is announced', (await titles()).length === 0, JSON.stringify(await titles()));
+  await page.evaluate(() => { window.listTest.store.setState({ initiativeTrackerOpen: true }); window.listTest.tracker(true); });
+}, '/playerInitiative.html');
+
 // ── The local player window's initiative list: Atlas 0.20's players' list, in a row across the top ─────────────────
 feature('player window initiative row', async ({ page, shot }) => {
   const look = () => page.evaluate(() => {
