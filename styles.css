@@ -1592,6 +1592,10 @@ body.atlas-tabletop-player-window .view-header {
   white-space: nowrap;
 }
 
+/* Atlas's compact list shows at most 12 lines before it scrolls (its `$compact-visible-lines`, as its column's max-height); across a row the cap is
+   12 lines' width, 184 px each with the 4 px gap between. */
+.atlas-tabletop-atlas .tabletop-initiative-tracker.atlas-initiative-tracker--compact .atlas-initiative-panel__list { max-width: calc(12 * 184px + 11 * 4px); }
+
 /* The compact lines are as high as one line of text: the round at the row's end reads along it, not up its height. */
 .atlas-tabletop-atlas .tabletop-initiative-tracker.atlas-initiative-tracker--compact .atlas-initiative-panel__round { writing-mode: horizontal-tb; transform: none; align-items: center; padding: 0 12px 0 16px; }
 

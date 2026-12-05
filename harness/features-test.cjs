@@ -2506,6 +2506,60 @@ feature('tracker polish side order', async ({ page, shot }) => {
   check('tracker polish side order: in a running fight the headings are not draggable', running.places.length === 0 && !/--arranges-sides/.test(running.list) && running.cursor !== 'grab', JSON.stringify(running));
 });
 
+feature('tracker polish scroll shades', async ({ page, shot }) => {
+  const shades = () => page.evaluate(() => {
+    const list = document.querySelector('.atlas-initiative-panel__list');
+    const shade = (name) => { const element = document.querySelector(`.atlas-initiative-panel__${name}`); return element ? Number(getComputedStyle(element).opacity) : null; };
+    return { top: shade('top-shade'), bottom: shade('bottom-shade'), round: !!document.querySelector('.atlas-initiative-panel__round'), scrolls: list.scrollWidth > list.clientWidth + 1, left: Math.round(list.scrollLeft), max: Math.round(list.scrollWidth - list.clientWidth) };
+  });
+  const scrollTo = (left) => page.evaluate(async (left) => { const list = document.querySelector('.atlas-initiative-panel__list'); list.style.scrollBehavior = 'auto'; list.scrollLeft = left < 0 ? list.scrollWidth : left; await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))); }, left);
+  // The list is drawn anew with each tracker: its ghosts leave and its scroll timeline starts within a few frames (slow here).
+  const settled = () => wait(1500);
+  await polishTracker(page, { count: 14, art: 'red.png' });
+  await settled();
+  const start = await shades();
+  check('tracker polish shades: a list that scrolls shows the shade at its end while more lies beyond (no round there outside a fight)', start.scrolls && start.bottom > 0.9 && start.top === 0 && !start.round, JSON.stringify(start));
+  await shot('tracker-polish-shade-start');
+  await scrollTo(300);
+  await wait(300);
+  const middle = await shades();
+  check('tracker polish shades: scrolled part way, shades lie over both ends', middle.top > 0.9 && middle.bottom > 0.9, JSON.stringify(middle));
+  await scrollTo(-1);
+  await wait(300);
+  const end = await shades();
+  check('tracker polish shades: scrolled to the end the end shade is gone and the start one stays', end.bottom < 0.1 && end.top > 0.9, JSON.stringify(end));
+  await shot('tracker-polish-shade-end');
+  await polishTracker(page, { count: 3, art: 'red.png' });
+  await settled();
+  const few = await shades();
+  check('tracker polish shades: a list that fits shows neither shade', !few.scrolls && few.bottom === 0 && few.top === 0, JSON.stringify(few));
+  await polishTracker(page, { count: 14, art: 'red.png', fight: true });
+  await settled();
+  const fight = await shades();
+  check('tracker polish shades: in a fight the round stands at the end instead of the shade', fight.round && fight.bottom === null, JSON.stringify(fight));
+});
+
+feature('tracker polish compact cap', async ({ page, shot }) => {
+  await page.evaluate(() => { document.getElementById('board').style.width = '3200px'; });
+  await polishTracker(page, { count: 16, compact: true, art: 'red.png' });
+  await wait(1500);
+  const look = await page.evaluate(() => {
+    const list = document.querySelector('.atlas-initiative-panel__list');
+    const cards = [...list.querySelectorAll('.atlas-initiative-card')];
+    const first = cards[0].getBoundingClientRect(); const second = cards[1].getBoundingClientRect();
+    const lineWidth = first.width; const gap = second.left - first.right;
+    const visible = cards.filter((card) => card.getBoundingClientRect().right <= list.getBoundingClientRect().right + 1).length;
+    return { clientWidth: list.clientWidth, scrollWidth: list.scrollWidth, lineWidth, gap, visible, bottom: Number(getComputedStyle(document.querySelector('.atlas-initiative-panel__bottom-shade')).opacity) };
+  });
+  check('tracker polish compact: the compact list shows at most 12 lines (Atlas\'s cap) before it scrolls', look.visible === 12 && look.scrollWidth > look.clientWidth && Math.abs(look.clientWidth - (12 * look.lineWidth + 11 * look.gap)) <= 2, JSON.stringify(look));
+  check('tracker polish compact: the shade at its end shows while more lies beyond', look.bottom > 0.9, JSON.stringify(look));
+  await shot('tracker-polish-compact-twelve');
+  await polishTracker(page, { count: 5, compact: true, art: 'red.png' });
+  await wait(1500);
+  const five = await page.evaluate(() => { const list = document.querySelector('.atlas-initiative-panel__list'); return { fits: list.scrollWidth <= list.clientWidth + 1, cards: list.querySelectorAll('.atlas-initiative-card').length }; });
+  check('tracker polish compact: a short compact list is as wide as its lines', five.fits && five.cards === 5, JSON.stringify(five));
+});
+
 // ── Atlas 0.18's tracker options: the Compact view and the Turn banner, Atlas's own shared settings ─────────────
 feature('initiative compact layout and options menu', async ({ page, shot }) => {
   const prepare = () => page.evaluate(() => {
