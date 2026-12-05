@@ -285,6 +285,11 @@ export const NEWER_ENTRIES = [
   'initiative/banner/turnBanner.ts',
   'initiative/banner/fightWatch.ts',
   'initiative/banner/turnBannerElement.ts',
+  // Atlas 0.22's turn following: which token the turn's holders put the GM's view on (`followedToken`); the board eases its own camera.
+  'initiative/followTurn.ts',
+  // The players' turn banner stage (the banners' places at the lists, and the dimming of a hidden turn) the player window shows.
+  'initiative/banner/turnBannerStage.ts',
+  'services/PlayerTurnBanner.ts',
   // Saved rolls (0.18): the collection's `dicePresets` and `diceRow` as the dice tray reads, changes and writes them, and a roll's look.
   'react/components/dice/diceShelf.ts',
   'react/components/dice/presetLook.ts',
