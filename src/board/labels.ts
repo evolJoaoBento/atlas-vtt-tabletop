@@ -315,6 +315,8 @@ export function conditionBadgeOffsets(count: number): Array<{ x: number; y: numb
 const sprite = (texture: THREE.Texture): THREE.Sprite => {
   const made = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, sizeAttenuation: false, transparent: true, depthTest: false }));
   made.renderOrder = 20;
+  // Atlas's labels and bars lie above its lighting and under its fog filter: the GM's grey marks them where their token stands in fog.
+  made.material.userData.greyLabel = true;
   return made;
 };
 

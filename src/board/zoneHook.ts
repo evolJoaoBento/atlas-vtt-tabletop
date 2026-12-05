@@ -152,6 +152,16 @@ function memoryEligible(material: THREE.Material): boolean {
   return !!(m.isMeshStandardMaterial || m.isMeshLambertMaterial || m.isMeshPhongMaterial || m.isMeshToonMaterial || ((m.isMeshBasicMaterial || m.isLineBasicMaterial) && material.userData.memoryLit));
 }
 
+/**
+ * A material the GM's grey reaches: those the memory reaches, the grid's lines (`greyLit`, which the memory leaves alone), the weather's sheets
+ * (`greyWorld`: a shader of its own that gives the pixel's map place as `vWorld`) and the sprites of a token's labels and bars (`greyLabel`).
+ */
+function greyEligible(material: THREE.Material): boolean {
+  const m = material as THREE.Material & { isMeshBasicMaterial?: boolean; isLineBasicMaterial?: boolean };
+  if (material.userData.memorySkip) return false;
+  return memoryEligible(material) || !!((m.isMeshBasicMaterial || m.isLineBasicMaterial) && material.userData.greyLit) || !!material.userData.greyWorld || !!material.userData.greyLabel;
+}
+
 function eligible(material: THREE.Material): boolean {
   const m = material as THREE.Material & { isMeshStandardMaterial?: boolean; isMeshLambertMaterial?: boolean; isMeshPhongMaterial?: boolean; isMeshToonMaterial?: boolean };
   if (material.userData.zoneSkip) return false;
@@ -299,16 +309,16 @@ vec3 greyDecode(vec3 c) { return mix(c / 12.92, pow((max(c, vec3(0.0)) + 0.055) 
  * look in by how much of the ground is unseen), then manual fog (its filter mixes the look in by how much the fog covers). Both read the pixel's
  * place on the map; clear ground is not touched. Whatever stands there takes it, by the pixel it is drawn as.
  */
-const greySet = `
-  if (uGreyFog > 0.0 || uGreySeen > 0.0) {
+const greySetAt = (at: string, unseen: boolean): string => `
+  if (uGreyFog > 0.0 || ${unseen ? 'uGreySeen > 0.0' : 'false'}) {
     float greyUnseen = 0.0;
     float greyFogged = 0.0;
-    if (uGreySeen > 0.0) {
-      vec2 greySeenUv = vZoneAt / uGreySeenSize;
+    if (${unseen ? 'uGreySeen > 0.0' : 'false'}) {
+      vec2 greySeenUv = ${at} / uGreySeenSize;
       if (greySeenUv.x >= 0.0 && greySeenUv.y >= 0.0 && greySeenUv.x <= 1.0 && greySeenUv.y <= 1.0) greyUnseen = 1.0 - texture2D(uGreySeenTex, greySeenUv).r;
     }
     if (uGreyFog > 0.0) {
-      vec2 greyFogUv = (vZoneAt - uGreyFogFrame.xy) * uGreyFogFrame.zw;
+      vec2 greyFogUv = (${at} - uGreyFogFrame.xy) * uGreyFogFrame.zw;
       if (greyFogUv.x >= 0.0 && greyFogUv.y >= 0.0 && greyFogUv.x <= 1.0 && greyFogUv.y <= 1.0) greyFogged = smoothstep(0.35, 0.65, texture2D(uGreyFogTex, greyFogUv).r);
     }
     if (greyUnseen > 0.004 || greyFogged > 0.004) {
@@ -318,9 +328,30 @@ const greySet = `
       greyColor = mix(greyColor, gmHidden(greyColor, uGreySeen), greyUnseen);
       greyColor = mix(greyColor, gmHidden(greyColor, uGreyFog), greyFogged);
       vec3 greyLit = greyLinear ? greyDecode(greyColor) : greyColor;
-${THROUGH_MIX('gl_FragColor.rgb', 'greyLit')}
+${unseen ? THROUGH_MIX('gl_FragColor.rgb', 'greyLit') : '      gl_FragColor.rgb = greyLit;'}
     }
   }`;
+const greySet = greySetAt('vZoneAt', true);
+/** What Atlas's lighting does not reach (its token labels and bars stand above it) is marked by the fog alone. */
+const greyFogOnlySet = (at: string): string => greySetAt(at, false);
+
+/**
+ * The grey on a shader that is not three's own (so has no `project_vertex`): the weather's sheets know their map place (`vWorld`) and are marked by
+ * both kinds of hidden ground; a token's label sprite is marked as one point, where it stands, by the fog alone (Atlas's labels and bars lie above its
+ * lighting and under its fog filter).
+ */
+function addGreyShader(material: THREE.Material, shader: THREE.WebGLProgramParametersWithUniforms, grey: GreyUniforms): void {
+  if (shader.fragmentShader.includes('uGreyFog')) return;
+  Object.assign(shader.uniforms, grey);
+  if (material.userData.greyLabel) {
+    if (!shader.vertexShader.includes('void main() {') || !shader.fragmentShader.includes('#include <fog_fragment>')) return;
+    shader.vertexShader = ('varying vec2 vGreyAt;' + String.fromCharCode(10) + shader.vertexShader).replace('void main() {', 'void main() { vGreyAt = modelMatrix[3].xz;');
+    shader.fragmentShader = ('varying vec2 vGreyAt;' + String.fromCharCode(10) + GREY_HEAD + shader.fragmentShader).replace('#include <fog_fragment>', `#include <fog_fragment>${greyFogOnlySet('vGreyAt')}`);
+    return;
+  }
+  if (!shader.fragmentShader.includes('#include <colorspace_fragment>') || !shader.fragmentShader.includes('varying vec2 vWorld')) return;
+  shader.fragmentShader = (GREY_HEAD + shader.fragmentShader).replace('#include <colorspace_fragment>', `#include <colorspace_fragment>${greySet.replaceAll('vZoneAt', 'vWorld')}`);
+}
 
 function addChunk(material: THREE.Material, shader: THREE.WebGLProgramParametersWithUniforms, renderer: THREE.WebGLRenderer): void {
   const zone = lit.size > 0 && eligible(material) ? shown.get(renderer) : undefined;
@@ -328,13 +359,17 @@ function addChunk(material: THREE.Material, shader: THREE.WebGLProgramParameters
   const lift = liftLit.size > 0 && eligible(material) ? liftShown.get(renderer) : undefined;
   // Chained hooks (a copy that kept the hooked read) add each once.
   const cloud = cloudLit.size > 0 && eligible(material) ? cloudShown.get(renderer) : undefined;
-  const grey = greyLit.size > 0 && memoryEligible(material) ? greyShown.get(renderer) : undefined;
+  const grey = greyLit.size > 0 && greyEligible(material) ? greyShown.get(renderer) : undefined;
   const addGrey = !!grey && !shader.fragmentShader.includes('uGreyFog');
   const addCloud = !!cloud && !shader.fragmentShader.includes('uCloudNoise');
   const addZone = !!zone && !shader.fragmentShader.includes('uZoneFrame');
   const addMemory = !!memory && !shader.fragmentShader.includes('uMemTex');
   const addLift = !!lift && !shader.fragmentShader.includes('uLiftTex');
   if (!addZone && !addMemory && !addLift && !addCloud && !addGrey) return;
+  if (material.userData.greyWorld || material.userData.greyLabel) {
+    if (addGrey) addGreyShader(material, shader, grey!);
+    return;
+  }
   if (!shader.vertexShader.includes('#include <project_vertex>') || !shader.fragmentShader.includes('#include <dithering_fragment>')) return;
   let fragment = shader.fragmentShader;
   let head = '';
@@ -416,7 +451,7 @@ function install(): void {
         let ref = refs.get(material);
         if (!ref) { ref = new WeakRef(material); refs.set(material, ref); known.add(ref); }
         const key = mine.call(material);
-        return `${key}${zoneHookOn() && eligible(material) ? `|zone${material.userData.zoneWall ? '-wall' : ''}` : ''}${liftHookOn() && eligible(material) ? '|lift' : ''}${memoryHookOn() && memoryEligible(material) ? '|mem' : ''}${cloudHookOn() && eligible(material) ? '|cloud' : ''}${greyHookOn() && memoryEligible(material) ? '|grey' : ''}`;
+        return `${key}${zoneHookOn() && eligible(material) ? `|zone${material.userData.zoneWall ? '-wall' : ''}` : ''}${liftHookOn() && eligible(material) ? '|lift' : ''}${memoryHookOn() && memoryEligible(material) ? '|mem' : ''}${cloudHookOn() && eligible(material) ? '|cloud' : ''}${greyHookOn() && greyEligible(material) ? '|grey' : ''}`;
       };
     },
     set(this: THREE.Material, fn: Key) {
