@@ -123,6 +123,11 @@ export class Shared<V> {
     for (const entry of this.entries.values()) if (entry.done) yield entry.done;
   }
 
+  /** The values that are open with their keys, in the same order. */
+  *pairs(): IterableIterator<[string, V]> {
+    for (const [key, entry] of this.entries) if (entry.done) yield [key, entry.done];
+  }
+
   /** Frees everything, whoever holds it. */
   clear(): void {
     const all = [...this.entries.values()];
@@ -132,6 +137,9 @@ export class Shared<V> {
     }
   }
 }
+
+/** Where a holder of art stands in the world now; null where it has no place (taken as in view). */
+export type ArtPlace = () => THREE.Vector3 | null;
 
 export interface MovingArtsOptions {
   /** Opens the file of `key` as moving art; null where it is not (a still) or cannot be played. */
@@ -147,6 +155,10 @@ export interface MovingArtsOptions {
 export class MovingArts {
   private readonly shared: Shared<MovingArt>;
   private seen = true;
+  /** Where each holder of a file stands (a token's place in the world); a holder without one is taken as in view. */
+  private readonly holders = new Map<string, Set<ArtPlace | undefined>>();
+  /** The files none of whose holders is in view: they are held still and give their place to one that is. */
+  private off = new Set<string>();
   /** What each open file was last told, so a file is told only when it changes. */
   private readonly told = new WeakMap<MovingArt, boolean>();
 
@@ -164,32 +176,61 @@ export class MovingArts {
   }
 
   /** How many files are held, and how many play. */
-  get counts(): { held: number; playing: number } {
+  get counts(): { held: number; playing: number; offScreen: number } {
     let held = 0, playing = 0;
     for (const art of this.shared.values()) {
       held += 1;
       if (this.told.get(art) === true) playing += 1;
     }
-    return { held, playing };
+    return { held, playing, offScreen: this.off.size };
   }
 
   /** The art of `key` for one more holder; null where it is not moving art. */
-  async acquire(key: string): Promise<ArtHold | null> {
+  async acquire(key: string, place?: ArtPlace): Promise<ArtHold | null> {
     const art = await this.shared.acquire(key);
     if (!art) {
       this.shared.release(key);
       return null;
     }
     let held = true;
+    let set = this.holders.get(key);
+    if (!set) this.holders.set(key, (set = new Set()));
+    set.add(place);
+    this.follow();
     return {
       texture: art.texture,
       release: () => {
         if (!held) return;
         held = false;
+        const mine = this.holders.get(key);
+        mine?.delete(place);
+        if (mine?.size === 0) this.holders.delete(key);
         this.shared.release(key);
         this.follow();
       },
     };
+  }
+
+  /**
+   * Works out which files no holder shows in view (`inView` is asked of each holder's place) and holds those still, as Atlas pauses
+   * a video whose tokens are all off screen. A holder with no place counts as in view. Returns whether the set of files held still changed.
+   */
+  look(inView: (place: THREE.Vector3) => boolean): boolean {
+    const off = new Set<string>();
+    for (const [key, set] of this.holders) {
+      let visible = false;
+      for (const place of set) {
+        const at = place?.();
+        if (!place || !at || inView(at)) { visible = true; break; }
+      }
+      if (!visible) off.add(key);
+    }
+    let same = off.size === this.off.size;
+    if (same) for (const key of off) if (!this.off.has(key)) { same = false; break; }
+    if (same) return false;
+    this.off = off;
+    this.follow();
+    return true;
   }
 
   /** The board is on screen (plays) or not (holds the frame shown). */
@@ -202,8 +243,8 @@ export class MovingArts {
   /** Tells each file whether it plays, where that changed: the first `max` while seen. */
   private follow(): void {
     let places = this.seen ? this.options.max() : 0;
-    for (const art of this.shared.values()) {
-      const plays = places > 0;
+    for (const [key, art] of this.shared.pairs()) {
+      const plays = places > 0 && !this.off.has(key);
       if (plays) places -= 1;
       if (this.told.get(art) === plays) continue;
       this.told.set(art, plays);

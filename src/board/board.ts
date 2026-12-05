@@ -142,7 +142,7 @@ import { BoardChanges } from '../sound/boardChanges';
 import { conditionSound } from '../sound/conditionSounds';
 import { staggerOffsets } from '../sound/thinning';
 import type { PlayOptions, SoundEngine, SoundId } from '../sound/soundEngine';
-import { artGuess, decodesAnimatedImages, kindOfBlob, MovingArts, openImageArt, openVideoArt, type ArtHold, type ArtKind, type MovingArt } from './animatedArt';
+import { artGuess, decodesAnimatedImages, kindOfBlob, MovingArts, openImageArt, openVideoArt, type ArtHold, type ArtPlace, type ArtKind, type MovingArt } from './animatedArt';
 import { isVideoPath, loadImageTexture, loadMapTexture, MAX_MAP_TEXTURE, mapImageSize, mapTextureFromPicture, plateTexture, screenScale } from './textures';
 import { capObjectTextures, capTexture } from './textureCap';
 import { widgetTakes } from './widgetKeys';
@@ -672,6 +672,8 @@ const WEATHER_LONGEST_STEP = 0.25;
 
 /** An animated map is redrawn this often, in milliseconds (about thirty frames a second). */
 const VIDEO_FRAME_MS = 33;
+/** How often (ms, at most) moving token art is looked at against the camera. */
+const ART_LOOK_MS = 250;
 /** The colour a sea of lava lights the board with from below (set from its tint). */
 const LAVA_UNDERLIGHT = new THREE.Color();
 
@@ -1628,7 +1630,7 @@ export class Board {
           tileOf: (path) => (path ? (this.wallMaterials.get(path)?.userData.tileScale as number | undefined) ?? 1 : 1),
           model: (path) => this.model(path),
           image: (path) => this.floorTexture(path),
-          art: (path) => this.holdArt(path),
+          art: (path, place) => this.holdArt(path, place),
           cut: (material) => addCutaway(material, this.cutaway),
           wake: () => this.wake(true),
           pictureRead: () => this.applyOpenings(),
@@ -2565,7 +2567,7 @@ ${imagePath ?? ''}`;
     let pending = sources.filter(([, path]) => path).length;
     for (const [rank, path] of sources) {
       if (!path) continue;
-      void this.holdArt(path).then((hold) => {
+      void this.holdArt(path, () => entry.piece.object3d.getWorldPosition(this.artAt)).then((hold) => {
         offer(rank, hold);
         pending -= 1;
         if (pending === 0 && current() && mine.rank < 0) {
@@ -2587,10 +2589,10 @@ ${imagePath ?? ''}`;
   }
 
   /** A hold on the art of a file: moving art is counted (the last to let go frees it), a still is kept by the board. */
-  private async holdArt(path: string): Promise<ArtHold | null> {
+  private async holdArt(path: string, place?: ArtPlace): Promise<ArtHold | null> {
     const kind = await this.artKindOf(path);
     if (kind !== 'still') {
-      const hold = await this.moving.acquire(path);
+      const hold = await this.moving.acquire(path, place);
       // A picture the browser cannot play frame by frame is shown as its first frame.
       if (hold || kind === 'video') return hold;
     }
@@ -8471,7 +8473,41 @@ ${imagePath ?? ''}`;
   private lookOnScreen(): void {
     this.onScreen = this.container.isConnected && this.container.getClientRects().length > 0;
     this.moving.setSeen(this.heard());
+    if (this.moving.any) this.lookAtArt();
   }
+
+  /** Where a token that shows moving art stands, read for the frustum test (shared: the test is one at a time). */
+  private readonly artAt = new THREE.Vector3();
+  private readonly artMatrix = new THREE.Matrix4();
+  /** When moving art was last looked at against the camera (ms), and the timer that asks for one more look when the last was too soon. */
+  private artLooked = -Infinity;
+  private artTimer = 0;
+
+  /**
+   * A video no token shows in view is held still (Atlas pauses a token video whose tokens are all off screen) and plays again when one comes
+   * back. The look is a few sphere-in-frustum tests, at most four times a second; a look skipped for being too soon is asked for by a timer so
+   * a camera that stopped is still looked at. The players' window counts: a token in its view keeps the video playing.
+   */
+  private lookAtArt(): void {
+    const win = this.container.ownerDocument.defaultView ?? window;
+    const now = win.performance.now();
+    if (now - this.artLooked < ART_LOOK_MS) {
+      if (this.artTimer === 0) this.artTimer = win.setTimeout(() => { this.artTimer = 0; this.wake(); }, ART_LOOK_MS);
+      return;
+    }
+    this.artLooked = now;
+    const radius = (this.map?.grid.size ?? 50) * 2;
+    const views = [this.view];
+    if (this.player && !this.player.container.ownerDocument.hidden) views.push(this.player.view);
+    const frusta = views.map((camera) => {
+      camera.updateMatrixWorld();
+      return new THREE.Frustum().setFromProjectionMatrix(this.artMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    });
+    const sphere = this.artSphere;
+    sphere.radius = radius;
+    if (this.moving.look((at) => { sphere.center.copy(at); return frusta.some((frustum) => frustum.intersectsSphere(sphere)); })) this.wake();
+  }
+  private readonly artSphere = new THREE.Sphere();
 
   /** A window was shown or hidden: moving art plays only while the board is seen. */
   private readonly shownChanged = (): void => this.moving.setSeen(this.heard());

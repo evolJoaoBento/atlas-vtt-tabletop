@@ -17410,6 +17410,65 @@ feature('animated tokens seen', async ({ page }) => {
   check('animated tokens seen: and the window shown again plays them', !shown.paused && shown.counts.playing === 2, JSON.stringify(shown));
 });
 
+feature('animated tokens off screen', async ({ page }) => {
+  await animatedArtSetup(page);
+  // Nothing moving: the board never looks at the camera for art.
+  const none = await page.evaluate(() => { const { board } = window.boardTest; return { looked: board.artLooked, any: board.moving.any }; });
+  check('animated tokens off screen: a board with no moving art never looks at the camera for it', !none.any && none.looked === -Infinity, JSON.stringify(none));
+  await animatedArtTokens(page, [{ id: 'clipA', imagePath: 'clip.webm', x: 200, y: 800 }, { id: 'clipB', imagePath: 'clip.webm', x: 330, y: 800 }, { id: 'gif', imagePath: 'walk.gif', x: 460, y: 800 }]);
+  const aim = (x, z, distance = 520) => page.evaluate(([x, z, distance]) => { const { board } = window.boardTest; board.camera.goal.yaw = 0; board.camera.goal.pitch = 1.5; board.camera.goal.target.x = x; board.camera.goal.target.z = z; board.camera.goal.distance = distance; board.camera.snap(); board.wake(true); }, [x, z, distance]);
+  const state = () => page.evaluate(() => {
+    const { board } = window.boardTest;
+    const video = board.tokens.get('clipA')?.piece.art?.image;
+    return { counts: board.moving.counts, paused: video?.paused, time: video?.currentTime, version: board.tokens.get('gif')?.piece.art?.version, map: [board.map.width, board.map.height] };
+  });
+  await aim(300, 800);
+  await wait(2500);
+  const seen = await state();
+  check('animated tokens off screen: tokens in view play their files', seen.counts.held === 2 && seen.counts.playing === 2 && seen.counts.offScreen === 0 && seen.paused === false, JSON.stringify(seen));
+  // The camera goes to the far corner: no token is in view.
+  await aim(300, 3000, 400);
+  await wait(900);
+  const away = await state();
+  await wait(700);
+  const later = await state();
+  check('animated tokens off screen: with every token out of the camera view the video is paused and the picture stops (no play, frames or time move)', away.paused === true && away.counts.playing === 0 && away.counts.offScreen === 2 && later.time === away.time && later.version === away.version, JSON.stringify({ away, later }));
+  // One of the three comes into view: its file plays, the other stays still.
+  await aim(560, 800, 150);
+  await wait(900);
+  const some = await page.evaluate(() => { const { board } = window.boardTest; return { counts: board.moving.counts, clipPaused: board.tokens.get('clipA').piece.art.image.paused, gifVersion: board.tokens.get('gif').piece.art.version }; });
+  await wait(500);
+  const some2 = await page.evaluate(() => { const { board } = window.boardTest; return { clipPaused: board.tokens.get('clipA').piece.art.image.paused, gifVersion: board.tokens.get('gif').piece.art.version }; });
+  check('animated tokens off screen: a file one token of which is in view plays, one with none in view stays paused', some.counts.playing === 1 && some.counts.offScreen === 1 && some.clipPaused === true && some2.gifVersion > some.gifVersion, JSON.stringify({ some, some2 }));
+  // Back over the video tokens: it plays again.
+  await aim(265, 800, 520);
+  await wait(900);
+  const back = await state();
+  await wait(500);
+  const back2 = await state();
+  check('animated tokens off screen: when a token comes back into view its video plays again', back.paused === false && back.counts.offScreen === 0 && back2.time !== back.time, JSON.stringify({ back, back2 }));
+  // A token that stands in view only through a long camera move: the look follows without a frame of its own (the timer asks).
+  await aim(300, 3000, 400);
+  await wait(700);
+  await aim(300, 800, 520);
+  await wait(700);
+  const quick = await state();
+  check('animated tokens off screen: a camera that went away and came straight back leaves them playing', quick.paused === false && quick.counts.playing === 2, JSON.stringify(quick));
+  // Cost: a look is a few tests, not per frame per token.
+  const looks = await page.evaluate(() => new Promise((resolve) => {
+    const { board } = window.boardTest;
+    const real = board.moving.look.bind(board.moving);
+    let n = 0;
+    board.moving.look = (...args) => { n += 1; return real(...args); };
+    const start = performance.now();
+    const spin = () => { board.camera.goal.yaw += 0.01; board.camera.snap(); board.wake(true); if (performance.now() - start < 2000) requestAnimationFrame(spin); else { board.moving.look = real; resolve({ n, ms: performance.now() - start }); } };
+    spin();
+  }));
+  check('animated tokens off screen: looks are at most four a second while the camera moves every frame', looks.n <= Math.ceil(looks.ms / 250) + 1 && looks.n >= 2, JSON.stringify(looks));
+  await row_clear(page);
+});
+async function row_clear(page) { await page.evaluate(() => { const t = window.boardTest; t.board.load({ ...t.map, tokens: t.map.tokens.filter((one) => one.id === 'hero') }); }); await wait(500); }
+
 feature('animated tokens cost', async ({ page }) => {
   await animatedArtSetup(page);
   /**
