@@ -232,6 +232,8 @@ export class BoardSurface {
     // Atlas's line width, in map pixels: a strip, since WebGL draws lines one pixel thin whatever the width.
     const geometry = stripGeometry(styledGrid(grid, this.width, this.height).segments, Math.max(0.5, grid.lineWidth));
     this.grid = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: grid.opacity, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
+    // The GM's grey reaches the grid's lines (Atlas draws its grid under the lighting and the fog, so both mark it); the memory does not.
+    (this.grid.material as THREE.Material).userData.greyLit = true;
     this.object3d.add(this.grid);
     if (this.cut) cutWith(this.grid.material as THREE.Material, this.cut);
   }

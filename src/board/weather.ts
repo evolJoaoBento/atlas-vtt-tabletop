@@ -809,6 +809,7 @@ export class BoardWeather {
         mesh.frustumCulled = false;
         mesh.castShadow = false;
         mesh.receiveShadow = false;
+        material.userData.greyWorld = true;
         this.object3d.add(mesh);
         drawn.sheets.push({ mesh, material, lift: spec.lift, pace: spec.pace, strength: spec.strength });
       });
@@ -843,6 +844,7 @@ export class BoardWeather {
       mesh.frustumCulled = false;
       mesh.castShadow = false;
       mesh.receiveShadow = false;
+      material.userData.greyWorld = true;
       this.object3d.add(mesh);
       drawn.wisps = { mesh, material, lift: high / cell, pace: 1.6, strength: WISP_STRENGTH };
       }
@@ -887,6 +889,7 @@ export class BoardWeather {
       mesh.frustumCulled = false;
       mesh.castShadow = false;
       mesh.receiveShadow = false;
+      material.userData.greyWorld = true;
       this.object3d.add(mesh);
       drawn.veil = { mesh, material, lift: 0.03, pace: 1, strength: look.base };
     }

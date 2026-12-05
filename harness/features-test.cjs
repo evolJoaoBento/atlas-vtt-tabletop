@@ -16629,6 +16629,165 @@ feature('gm grey views', async ({ page }) => {
   await tool(() => { const { board } = window.boardTest; board.setAtlasSight({ kind: 'unlit' }, null); window.boardTest.fog.reset(); });
 });
 
+// The grid's lines, the weather's sheets and the labels of a token in fog are marked as Atlas's fog filter marks what is beneath it
+feature('gm grey extras', async ({ page, shot }) => {
+  const { tool, stage, colors, info, hidden, luma, apart } = greyHelpers(page);
+  /** Turns the grey off for what `flag` names on every material of the board (the counterfactual: the rest of the picture as it is). */
+  const flag = (name, on) => tool(([name, on]) => {
+    const { board } = window.boardTest;
+    board.scene.traverse((o) => { const m = o.material; if (!m || Array.isArray(m) || !m.userData[`${name}Was`] && !m.userData[name]) return; m.userData[`${name}Was`] = true; m.userData[name] = on; m.needsUpdate = true; });
+    board.wake(true);
+  }, [name, on]);
+  // 1. The grid: fat white lines so a point on one reads clean.
+  await stage({ fog: false, grey: true });
+  await tool(() => {
+    const { board } = window.boardTest;
+    const s = board.surface;
+    s.gridState = { ...s.gridState, enabled: true, visible: true, lineType: 'solid', lineWidth: 22, color: '#ffffff', opacity: 1, offsetX: 0, offsetY: 0 };
+    s.drawGrid(s.image.map?.image);
+    board.wake(true);
+  });
+  await wait(700);
+  // Grid lines at x = 280 (in the fog, which covers x < 650) and x = 1120 (out of it), across y = 315.
+  const scan = await colors(Array.from({ length: 17 }, (_, k) => [280 + (k - 8) * 6, 315]));
+  const best = scan.reduce((b, c, k) => (luma(c) > luma(scan[b]) ? k : b), 0);
+  const lines = [[280 + (best - 8) * 6, 315], [280 + (best - 8) * 6 + 840, 315]];
+  const gridState = await tool(() => { const g = window.boardTest.board.surface.gridState; return { size: g.size, ox: g.offsetX, oy: g.offsetY, type: g.type, w: g.lineWidth, lt: g.lineType }; });
+  const gridOff = await colors(lines);
+  await shot('gm-grey-grid-off');
+  await stage({ fog: true, grey: true });
+  await wait(300);
+  const gridOn = await colors(lines);
+  const gridInfo = await info();
+  await shot('gm-grey-grid-on');
+  await flag('greyLit', false);
+  await wait(700);
+  const gridPlain = await colors(lines);
+  await flag('greyLit', true);
+  const wantGrid = await hidden(gridOff[0], 0.5);
+  check('gm grey extras grid: a grid line in the fog is marked as Atlas marks the picture beneath its fog (gmHidden of the line as drawn), less bright than clear', gridInfo.hooked && apart(gridOn[0], wantGrid) <= 14 && luma(gridOn[0]) < luma(gridOff[0]) - 8, JSON.stringify({ on: gridOn[0], want: wantGrid, off: gridOff[0], gridInfo }));
+  check('gm grey extras grid: without the mark on the grid the line would stay white (the mark is what changes it), and a line out of the fog is left as it is', apart(gridPlain[0], gridOff[0]) <= 14 && luma(gridPlain[0]) > luma(gridOn[0]) + 20 && luma(gridOff[0]) > 200 && apart(gridOn[1], gridOff[1]) <= 10, JSON.stringify({ plain: gridPlain[0], on: gridOn[0], off: gridOff[0], outOn: gridOn[1], outOff: gridOff[1], lines, best, scan: scan.map((c) => Math.round(luma(c))), state: gridState }));
+  // Nothing hidden: nothing is made for the grid either.
+  await stage({ fog: false, grey: true });
+  const bare = await info();
+  check('gm grey extras grid: with nothing hidden the grid carries no chunk (nothing hooked)', !bare.hooked, JSON.stringify(bare));
+
+  // 2. The weather's sheets (mist, four of them, with the veil of snow and rain, the sand's and the clouds').
+  const setWeather = async (weather) => { await tool((weather) => { const { board, pinStore } = window.boardTest; pinStore.getState().setSceneWeather(weather); board.wake(true); }, weather); await wait(900); };
+  const spots = [[245, 315], [245, 735], [1085, 315]];
+  for (const kind of ['mist', 'sand']) {
+    await stage({ fog: false, grey: true });
+    await setWeather({ kind, direction: 90, speed: 0.01, density: 1 });
+    // The sheets drift: held still, so the pictures compared are the same weather.
+    await tool(() => { const { board } = window.boardTest; board.weather.step = () => {}; board.wake(true); });
+    await wait(300);
+    const off = await colors(spots);
+    await stage({ fog: true, grey: true });
+    await wait(500);
+    const on = await colors(spots);
+    const inf = await info();
+    if (kind === 'mist') await shot('gm-grey-mist');
+    await flag('greyWorld', false);
+    await wait(900);
+    const plain = await colors(spots);
+    await flag('greyWorld', true);
+    await tool(() => { delete window.boardTest.board.weather.step; });
+    const want = await hidden(off[1], 0.5);
+    check(`gm grey extras weather: ${kind} over fog is marked with the ground (gmHidden of the picture with the ${kind} as drawn)`, inf.hooked && apart(on[1], want) <= 14, JSON.stringify({ on: on[1], want, off: off[1], inf }));
+    check(`gm grey extras weather: the marks on the ${kind} sheets are what make the difference (they would stay brighter than the ground under them), and out of the fog nothing changes`, Math.max(apart(plain[0], on[0]), apart(plain[1], on[1])) > 6 && apart(on[2], plain[2]) <= 6, JSON.stringify({ on: on[1], plain: plain[1], outOn: on[2], outPlain: plain[2] }));
+  }
+  await setWeather(null);
+
+  // 3. The labels and bars of a token whose ground is in fog.
+  await stage({ fog: false, grey: true });
+  const hero = await tool(() => {
+    const { board } = window.boardTest;
+    const e = board.tokens.get('hero');
+    e.piece.object3d.visible = true; e.labels.object3d.visible = true;
+    board.camera.goal.yaw = 0; board.camera.goal.pitch = 1.5; board.camera.goal.target.x = e.at.x; board.camera.goal.target.z = e.at.y; board.camera.goal.distance = 420; board.camera.snap(); board.wake(true);
+    const bar = e.labels.resourceTargets.find((r) => r.kind === 'bar');
+    return { at: e.at, bar: !!bar };
+  });
+  check('gm grey extras labels: the hero has a bar to look at', hero.bar, JSON.stringify(hero));
+  await wait(900);
+  // The bar's screen rectangle: where its sprite stands, a bar wide and a bar high above it.
+  const rect = () => tool(() => {
+    const { board } = window.boardTest;
+    const e = board.tokens.get('hero');
+    const bar = e.labels.resourceTargets.find((r) => r.kind === 'bar').object;
+    const world = bar.getWorldPosition(new bar.position.constructor());
+    const at = window.boardTest.project(world.x, world.z, world.y);
+    const sprite = { x: at.x, y: at.y };
+    return sprite;
+  });
+  const sample = async () => {
+    const p = await rect();
+    const buf = await page.screenshot();
+    return tool(async ([b64, p]) => {
+      const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode();
+      const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+      const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+      // The bar's left part (its fill) and its right part (its track), above the sprite's anchor.
+      const part = (x, y) => { const d = g.getImageData(Math.round(x) - 3, Math.round(y) - 2, 6, 4).data; const m = [0, 0, 0]; for (let i = 0; i < d.length; i += 4) { m[0] += d[i]; m[1] += d[i + 1]; m[2] += d[i + 2]; } return m.map((v) => v / (d.length / 4)); };
+      return { fill: part(p.x - 30, p.y - 8), track: part(p.x + 40, p.y - 8), p };
+    }, [buf.toString('base64'), p]);
+  };
+  const barOff = await sample();
+  const heroAt = hero.at;
+  await tool(([at]) => { const { board } = window.boardTest; board.map.fog = [{ id: 'cover', type: 'rectangle', timestamp: 1, isErasing: false, offsetX: 0, offsetY: 0, x: at.x - 300, y: at.y - 300, width: 600, height: 600 }]; board.refresh(); board.wake(true); }, [heroAt]);
+  await wait(1000);
+  const barOn = await sample();
+  const inf3 = await info();
+  await shot('gm-grey-labels');
+  await flag('greyLabel', false);
+  await wait(800);
+  const barPlain = await sample();
+  await flag('greyLabel', true);
+  const wantFill = await hidden(barOff.fill, 0.5);
+  check('gm grey extras labels: a bar over a token in fog is marked like the ground under it (gmHidden of the bar as drawn)', inf3.hooked && apart(barOn.fill, wantFill) <= 16 && luma(barOn.fill) < luma(barOff.fill) - 5, JSON.stringify({ on: barOn, off: barOff, want: wantFill, inf3 }));
+  check('gm grey extras labels: without the mark on the sprites the bar stays as bright as clear', apart(barPlain.fill, barOff.fill) <= 12 && luma(barPlain.fill) > luma(barOn.fill) + 5, JSON.stringify({ plain: barPlain, on: barOn }));
+  // The same token, ground not in fog: its bar is left as it is, and a token out of sight (not fog) is not marked either (Atlas's labels lie above its lighting).
+  await tool(() => { const { board } = window.boardTest; const e = board.tokens.get('hero'); board.map.fog = [{ id: 'far', type: 'rectangle', timestamp: 1, isErasing: false, offsetX: 0, offsetY: 0, x: e.at.x + 800, y: e.at.y + 800, width: 200, height: 200 }]; board.refresh(); board.wake(true); });
+  await wait(900);
+  const barClear = await sample();
+  check('gm grey extras labels: the bar of a token on clear ground is as bright as it was', apart(barClear.fill, barOff.fill) <= 5, JSON.stringify({ clear: barClear, off: barOff }));
+  await tool(() => { const { board } = window.boardTest; board.map.fog = []; board.refresh(); });
+  const seenOnly = await tool(() => {
+    const { board } = window.boardTest;
+    const cell = 35, W = board.size.width, H = board.size.height, cols = Math.ceil(W / cell), rows = Math.ceil(H / cell);
+    const shown = new Uint8Array(cols * rows);
+    const cells = { cellSize: cell, cols, rows, shown };
+    const sight = { kind: 'ready', seen: new Set(), cells, live: null, seenAt: () => false, below: { levels: new Map(), tokens: new Set() } };
+    board.setAtlasSight(sight, sight);
+    board.wake(true);
+    return board.greyInfo();
+  });
+  await wait(1200);
+  const seenOnlyNow = await tool(() => window.boardTest.board.greyInfo());
+  const barUnseen = await sample();
+  check('gm grey extras labels: ground out of every token\'s sight (no fog) marks the ground but not the bar, as Atlas\'s lighting lies under its labels', seenOnlyNow.seen && !seenOnlyNow.fog && apart(barUnseen.fill, barOff.fill) <= 5, JSON.stringify({ seenOnlyNow, unseen: barUnseen, off: barOff }));
+  await tool(() => { const { board } = window.boardTest; board.setAtlasSight({ kind: 'unlit' }, null); window.boardTest.fog.reset(); });
+
+  // 4. The players' window never carries any of it.
+  await stage({ fog: true, grey: true });
+  await setWeather({ kind: 'mist', direction: 90, speed: 0.01, density: 1 });
+  await tool(() => { const { board } = window.boardTest; const el = document.createElement('div'); el.id = 'grey-stage2'; el.style.cssText = 'position:fixed;left:0;top:0;width:320px;height:200px;z-index:1'; document.body.appendChild(el); board.attachPlayer(el); board.wake(true); });
+  await wait(1200);
+  const carried = await tool(() => {
+    const { board } = window.boardTest;
+    const count = (renderer) => { const gl = renderer.getContext(); const out = { grid: 0, weather: 0, sprites: 0 }; board.scene.traverse((o) => {
+      const m = o.material; if (!m || Array.isArray(m)) return;
+      const program = renderer.properties.get(m).currentProgram; if (!program) return;
+      if (!gl.getShaderSource(program.fragmentShader).includes('uGreyFog')) return;
+      if (m.userData.greyLit) out.grid++; if (m.userData.greyWorld) out.weather++; if (m.userData.greyLabel) out.sprites++; }); return out; };
+    return { gm: count(board.renderer), player: count(board.player.renderer) };
+  });
+  check('gm grey extras views: the GM\'s picture carries the grey on the grid and the weather\'s sheets; the players\' window carries none of it', carried.gm.grid >= 1 && carried.gm.weather >= 1 && carried.player.grid === 0 && carried.player.weather === 0 && carried.player.sprites === 0, JSON.stringify(carried));
+  await tool(() => { window.boardTest.board.detachPlayer(); document.getElementById('grey-stage2')?.remove(); });
+  await setWeather(null);
+  await tool(() => { window.boardTest.fog.reset(); });
+});
+
 feature('gm grey cost', async ({ page }) => {
   const { tool, stage, info } = greyHelpers(page);
   /** Frames drawn one after another: the draw calls and triangles of one of them, the textures made over all of them, and their time. */
