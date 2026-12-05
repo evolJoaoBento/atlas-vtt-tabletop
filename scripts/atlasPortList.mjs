@@ -260,6 +260,7 @@ import type { BoardHotkeyHelp } from '@shims/boardHotkeyHelp';`,
  * the newer version. The fog tool's pure logic (snapping, cells, rooms, polygons, strokes) is here.
  */
 export const NEWER_ENTRIES = [
+  'imageProcessing/animatedImages.ts',
   'fog/fogSnap.ts',
   'fog/fogConstrain.ts',
   'fog/fogCells.ts',
