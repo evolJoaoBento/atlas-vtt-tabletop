@@ -16616,6 +16616,31 @@ feature('cone stair near side', async ({ page, shot }) => {
   const noWall = await page.screenshot({ clip: box });
   const differ = await tool(async ([a, b]) => { const read = async (b64) => { const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode(); const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const g = c.getContext('2d'); g.drawImage(img, 0, 0); return g.getImageData(0, 0, c.width, c.height).data; }; const da = await read(a), db = await read(b); let worst = 0, n = 0; for (let i = 0; i < da.length; i += 4) { const d = Math.abs(da[i] - db[i]) + Math.abs(da[i + 1] - db[i + 1]) + Math.abs(da[i + 2] - db[i + 2]); if (d > 24) n++; worst = Math.max(worst, d); } return { n, worst, pixels: da.length / 4 }; }, [withWall.toString('base64'), noWall.toString('base64')]);
   check('cone stair near side: a wall standing outside the side is not drawn at the tilt (the picture is the same with it taken out)', box.width > 40 && differ.n <= differ.pixels * 0.01, JSON.stringify({ box, differ }));
+  // A map text, an ink and an icon standing in the ring (beyond the side, hidden ground): the picture with them is the picture without them.
+  const spot = (r, out) => ({ x: ORIGIN.x + r * Math.cos(ANGLE / 2) - out * Math.sin(ANGLE / 2), y: ORIGIN.y + r * Math.sin(ANGLE / 2) + out * Math.cos(ANGLE / 2) });
+  const kinds = {
+    text: (at) => ({ texts: [{ id: 'ringtext', x: at.x, y: at.y, text: 'HI', fontSize: 20, fontFamily: 'Arial', color: '#ffffff', backgroundColor: '#ff00ff', padding: 8, borderRadius: 4, opacity: 1, align: 'center', bold: true, italic: false, rotation: 0, scale: 1 }] }),
+    ink: (at) => ({ inks: [{ id: 'ringink', points: [{ x: at.x - 22, y: at.y - 8 }, { x: at.x + 22, y: at.y + 8 }], color: '#00ff00', width: 14, opacity: 1, rank: 5, layer: 'above' }] }),
+    icon: (at) => ({ icons: [{ id: 'ringicon', icon: 'flame', x: at.x, y: at.y, color: '#ffff00', size: 70, opacity: 1 }] }),
+  };
+  const pictureWith = async (extra, at) => {
+    await tool(([extra]) => { const { board } = window.boardTest; const base = window.stairBase; return board.load({ ...base, ...Object.fromEntries(Object.entries(extra).map(([k, v]) => [k, [...base[k], ...v]])) }); }, [extra]);
+    await sight();
+    await view(0.96);
+    await wait(1300);
+    const clip = await tool(([at]) => { const { project } = window.boardTest; const ps = [[-60, -60, 0], [60, 60, 0], [-60, 60, 0], [60, -60, 0]].map(([dx, dy, h]) => project(at.x + dx, at.y + dy, h)); const x0 = Math.max(0, Math.floor(Math.min(...ps.map((p) => p.x)))), y0 = Math.max(0, Math.floor(Math.min(...ps.map((p) => p.y)))); return { x: x0, y: y0, width: Math.min(innerWidth, Math.ceil(Math.max(...ps.map((p) => p.x)))) - x0, height: Math.min(innerHeight, Math.ceil(Math.max(...ps.map((p) => p.y)))) - y0 }; }, [at]);
+    return { clip, buf: await page.screenshot({ clip }) };
+  };
+  await tool(() => { window.stairBase = window.boardTest.board.map; });
+  const compare = (a, b) => tool(async ([a, b]) => { const read = async (b64) => { const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode(); const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const g = c.getContext('2d'); g.drawImage(img, 0, 0); return g.getImageData(0, 0, c.width, c.height).data; }; const da = await read(a), db = await read(b); let n = 0; for (let i = 0; i < da.length; i += 4) if (Math.abs(da[i] - db[i]) + Math.abs(da[i + 1] - db[i + 1]) + Math.abs(da[i + 2] - db[i + 2]) > 24) n++; return { n, pixels: da.length / 4 }; }, [a.toString('base64'), b.toString('base64')]);
+  for (const [kind, make] of Object.entries(kinds)) {
+    const at = spot(kind === 'ink' ? 150 : kind === 'icon' ? 290 : 230, 44);
+    const none = await pictureWith({}, at);
+    const have = await pictureWith(make(at), at);
+    const diff = await compare(have.buf, none.buf);
+    if (kind === 'text') await shot('cone-stair-ring-things');
+    check(`cone stair near side: a map ${kind} standing in the ring is not drawn at the tilt (the picture is the same with it taken out)`, none.clip.width > 40 && diff.n <= diff.pixels * 0.01, JSON.stringify({ clip: have.clip, diff }));
+  }
   const goblin = await tool(() => { const { board } = window.boardTest; return [...board.tokens.values()].filter((e) => e.token.id !== 'hero').map((e) => e.piece.object3d.visible); });
   check('cone stair near side: tokens outside the cone are not drawn', goblin.length > 0 && goblin.every((v) => v === false), JSON.stringify(goblin));
   await sight({ noCone: true });
