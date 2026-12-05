@@ -11,7 +11,7 @@ const pattern = process.argv.slice(4).find((arg) => !arg.startsWith('--'));
 const only = pattern ? new RegExp(pattern) : null;
 const affected = require('./affected.cjs');
 const cache = require('../scripts/testCache.cjs');
-const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript; charset=utf-8', '.webm': 'video/webm' };
+const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript; charset=utf-8', '.webm': 'video/webm', '.gif': 'image/gif', '.png': 'image/png' };
 const server = http.createServer((req, res) => {
   const file = path.join(root, decodeURIComponent(req.url.split('?')[0]).replace(/^\/$/, '/index.html'));
   fs.readFile(file, (err, data) => { if (err) { res.writeHead(404); res.end(); return; } res.writeHead(200, { 'content-type': types[path.extname(file)] ?? 'application/octet-stream' }); res.end(data); });
@@ -9683,7 +9683,7 @@ feature('hold M to measure', async ({ page, shot }) => {
 function globalHash() {
   let rest = fs.readFileSync(__filename, 'utf8');
   for (const one of features) rest = rest.replace(one.run.toString(), '');
-  const files = ['harness/affected.cjs', 'scripts/testCache.cjs', 'harness/run-ui.mjs', 'harness/make-test-video.cjs', 'harness/board.html', 'package-lock.json', ...cache.repoFiles(['tests/fixtures'])];
+  const files = ['harness/affected.cjs', 'scripts/testCache.cjs', 'harness/run-ui.mjs', 'harness/make-test-video.cjs', 'harness/make-test-art.cjs', 'harness/board.html', 'package-lock.json', ...cache.repoFiles(['tests/fixtures'])];
   // The styles without their comments: a comment changes no page.
   return cache.hashText([rest, cache.hashFiles(files), affected.cssHash('styles.css'), affected.cssHash(path.join(root, 'atlas.css'))].join('\n'));
 }
@@ -16432,4 +16432,265 @@ feature('gm grey cost', async ({ page }) => {
   await tool(() => { const { board, fog } = window.boardTest; fog.reset(); board.map.fog = []; board.refresh(); board.drawMain(); fog.state.gmOpacity = 0.5; board.refreshFogOpacity(); });
   const gone = await info();
   check('gm grey cost: the last fog gone, the shape is let go and the chunk comes off the materials', !gone.fog && !gone.hooked, JSON.stringify(gone));
+});
+
+// ── Item 24: animated tokens (a video, or an animated GIF, WebP or PNG, as a token's art) ───────────────────────────
+/** Puts the test pictures where the board reads images: a WebM (also under a name with no extension, as an asset id on a player's board), a GIF and an APNG. */
+const animatedArtSetup = (page) => page.evaluate(async () => {
+  const t = window.boardTest;
+  t.images['clip.webm'] = URL.createObjectURL(await (await fetch('/sweep.webm')).blob());
+  t.images['asset-clip'] = t.images['clip.webm'];
+  t.images['walk.gif'] = '/walk.gif';
+  t.images['pulse.png'] = '/pulse.png';
+  t.images['flat.png'] = '/flat.png';
+});
+/** The scene's tokens and `list`'s (each `{ id, imagePath, videoPath?, x, y }`), shown. */
+const animatedArtTokens = (page, list) => page.evaluate((list) => {
+  const t = window.boardTest;
+  const base = t.map.tokens.find((one) => one.id === 'hero');
+  const extra = list.map((one) => ({ ...base, id: one.id, imagePath: one.imagePath, ...(one.videoPath ? { videoPath: one.videoPath } : {}), x: one.x, y: one.y, name: null, hidden: false, resources: {}, conditions: [], showNameplate: false, size: 1.5 }));
+  t.board.load({ ...t.map, tokens: [...t.map.tokens, ...extra] });
+}, list);
+/** What a token wears: its texture's kind, and the video's or the picture's state. */
+const animatedArtLook = (page, id) => page.evaluate((id) => {
+  const art = window.boardTest.board.tokens.get(id)?.piece.art ?? null;
+  if (!art) return null;
+  const video = art.isVideoTexture ? art.image : null;
+  return { moving: art.userData.moving ?? null, video: !!video, still: !art.userData.moving, muted: video?.muted, loop: video?.loop, inline: video?.playsInline, paused: video?.paused, time: video?.currentTime, version: art.version, canvas: art.isCanvasTexture };
+}, id);
+
+feature('animated tokens video', async ({ page, shot }) => {
+  await animatedArtSetup(page);
+  await animatedArtTokens(page, [{ id: 'clipA', imagePath: 'clip.webm', x: 200, y: 800 }, { id: 'clipB', imagePath: 'asset-clip', x: 400, y: 800 }]);
+  await wait(2500);
+  const a = await animatedArtLook(page, 'clipA');
+  const b = await animatedArtLook(page, 'clipB');
+  check('animated tokens video: a WebM token wears a playing video texture: muted, looped, inline', a?.video && a.moving === 'video' && a.muted && a.loop && a.inline && !a.paused, JSON.stringify(a));
+  check('animated tokens video: a file with no extension is told by its bytes (a player\'s board has asset ids)', b?.video && b.moving === 'video' && !b.paused, JSON.stringify(b));
+  const still = await animatedArtLook(page, 'hero');
+  check('animated tokens video: a still picture is as it was: a plain texture, not moving', still?.still && !still.video && !still.canvas, JSON.stringify(still));
+  const first = await animatedArtLook(page, 'clipA');
+  await wait(500);
+  const second = await animatedArtLook(page, 'clipA');
+  check('animated tokens video: its texture advances over time (the video\'s time moves, the texture is renewed)', second.time !== first.time && second.version > first.version, JSON.stringify([first, second]));
+  // The picture on the board changes from frame to frame.
+  const spot = await page.evaluate(() => window.boardTest.project(200, 800, 0));
+  const clip = { x: Math.max(0, spot.x - 60), y: Math.max(0, spot.y - 60), width: 120, height: 120 };
+  await page.mouse.move(5, 5);
+  const frames = [];
+  for (let i = 0; i < 4; i++) { frames.push(await page.screenshot({ clip })); await wait(260); }
+  check('animated tokens video: the token\'s picture on the board changes from frame to frame', frames.some((frame) => Buffer.compare(frame, frames[0]) !== 0));
+  const held = await page.evaluate(() => window.boardTest.board.moving.counts);
+  check('animated tokens video: two files are held and both play', held.held === 2 && held.playing === 2, JSON.stringify(held));
+  await page.evaluate(() => { const { board } = window.boardTest; board.camera.goal.target.x = 300; board.camera.goal.target.z = 800; board.camera.goal.distance = 520; board.camera.snap(); board.wake(true); });
+  await wait(700);
+  await shot('animated-tokens-video');
+});
+
+feature('animated tokens shared', async ({ page }) => {
+  await animatedArtSetup(page);
+  const row = (ids) => animatedArtTokens(page, ids.map((id, i) => ({ id, imagePath: 'clip.webm', x: 200 + i * 130, y: 800 })));
+  await row(['v1', 'v2', 'v3']);
+  await wait(2000);
+  const shared = await page.evaluate(() => {
+    const { board } = window.boardTest;
+    const arts = ['v1', 'v2', 'v3'].map((id) => board.tokens.get(id).piece.art);
+    const video = arts[0].image;
+    window.__video = video; window.__texture = arts[0]; window.__disposed = 0;
+    arts[0].addEventListener('dispose', () => { window.__disposed += 1; });
+    return { one: arts.every((art) => art === arts[0]), holders: board.moving.shared.count('clip.webm'), files: board.moving.shared.size };
+  });
+  check('animated tokens shared: three tokens with one file wear one texture and one video element, held three times', shared.one && shared.holders === 3 && shared.files === 1, JSON.stringify(shared));
+  await row(['v1']);
+  await wait(500);
+  const some = await page.evaluate(() => { const { board } = window.boardTest; return { holders: board.moving.shared.count('clip.webm'), paused: window.__video.paused, hasSrc: window.__video.hasAttribute('src'), disposed: window.__disposed }; });
+  check('animated tokens shared: with two of the three gone the video keeps playing for the one left', some.holders === 1 && !some.paused && some.hasSrc && some.disposed === 0, JSON.stringify(some));
+  await row([]);
+  await wait(500);
+  const none = await page.evaluate(() => { const { board } = window.boardTest; return { files: board.moving.shared.size, any: board.moving.any, paused: window.__video.paused, hasSrc: window.__video.hasAttribute('src'), disposed: window.__disposed }; });
+  check('animated tokens shared: the last one gone, the video is stopped, its file let go and its texture disposed', none.files === 0 && !none.any && none.paused && !none.hasSrc && none.disposed >= 1, JSON.stringify(none));
+  await row(['w1']);
+  await wait(1500);
+  const again = await page.evaluate(() => { const { board } = window.boardTest; const art = board.tokens.get('w1').piece.art; return { fresh: art !== window.__texture && art.image !== window.__video, playing: !art.image.paused, files: board.moving.shared.size }; });
+  check('animated tokens shared: a token that shows it again opens a new one', again.fresh && again.playing && again.files === 1, JSON.stringify(again));
+  // A token that changes its art lets go of the old and holds the new.
+  await page.evaluate(() => { const t = window.boardTest; t.board.load({ ...t.map, tokens: t.map.tokens.map((one) => (one.id === 'hero' ? { ...one, imagePath: 'clip.webm' } : one)).concat(t.board.map.tokens.filter((one) => one.id === 'w1').map((one) => ({ ...one }))) }); });
+  await wait(1500);
+  const swapped = await page.evaluate(() => { const { board } = window.boardTest; return { holders: board.moving.shared.count('clip.webm'), hero: board.tokens.get('hero').piece.art?.isVideoTexture === true }; });
+  check('animated tokens shared: a still token given the video wears it, sharing the file with the other', swapped.hero && swapped.holders === 2, JSON.stringify(swapped));
+  await page.evaluate(() => { const t = window.boardTest; t.board.load({ ...t.map }); });
+  await wait(1500);
+  const back = await page.evaluate(() => { const { board } = window.boardTest; return { files: board.moving.shared.size, hero: board.tokens.get('hero').piece.art?.userData.moving ?? null }; });
+  check('animated tokens shared: a token given a still again lets the video go', back.files === 0 && back.hero === null, JSON.stringify(back));
+});
+
+feature('animated tokens pictures', async ({ page, shot }) => {
+  await animatedArtSetup(page);
+  await animatedArtTokens(page, [{ id: 'gif', imagePath: 'walk.gif', x: 200, y: 800 }, { id: 'apng', imagePath: 'pulse.png', x: 400, y: 800 }, { id: 'flat', imagePath: 'flat.png', x: 600, y: 800 }]);
+  await wait(1500);
+  /**
+   * The colour at the middle of each frame as it is drawn onto the token's canvas over `ms`, and whether its corner is clear
+   * (read from the frame, not from the canvas: reading a canvas the graphics card holds stalls software GL for a second).
+   */
+  const colours = (id, ms) => page.evaluate(({ id, ms }) => new Promise((resolve) => {
+    const art = window.boardTest.board.tokens.get(id).piece.art;
+    const context = art.image.getContext('2d');
+    const draw = context.drawImage;
+    const probe = new OffscreenCanvas(48, 48).getContext('2d', { willReadFrequently: true });
+    const seen = new Set();
+    let clear = true, painted = false;
+    const first = art.version;
+    context.drawImage = function (frame, ...rest) {
+      probe.clearRect(0, 0, 48, 48);
+      probe.drawImage(frame, 0, 0, 48, 48);
+      const middle = probe.getImageData(24, 24, 1, 1).data;
+      clear = clear && probe.getImageData(0, 0, 1, 1).data[3] === 0;
+      if (middle[3] === 255) { seen.add(`${middle[0]},${middle[1]},${middle[2]}`); painted = true; }
+      return draw.call(this, frame, ...rest);
+    };
+    setTimeout(() => { context.drawImage = draw; resolve({ colours: [...seen].sort(), clear, painted, versions: art.version - first, size: [art.image.width, art.image.height] }); }, ms);
+  }), { id, ms });
+  const gif = await colours('gif', 1500);
+  check('animated tokens pictures: an animated GIF plays its frames (red, green, blue) on a canvas texture', JSON.stringify(gif.colours) === JSON.stringify(['220,40,40', '40,190,60', '50,90,230']) && gif.versions >= 5, JSON.stringify(gif));
+  check('animated tokens pictures: the GIF keeps its transparency (the corner stays clear)', gif.clear && gif.painted, JSON.stringify(gif));
+  const apng = await colours('apng', 1700);
+  check('animated tokens pictures: an animated PNG plays its frames at its own timing, transparency kept', JSON.stringify(apng.colours) === JSON.stringify(['220,40,40', '40,190,60', '50,90,230']) && apng.clear && apng.painted, JSON.stringify(apng));
+  // The canvas the board draws from keeps the alpha too (read once; the frames above were read from the decoder).
+  const canvas = await page.evaluate(() => { const art = window.boardTest.board.tokens.get('apng').piece.art; const context = art.image.getContext('2d'); return { corner: context.getImageData(0, 0, 1, 1).data[3], disc: context.getImageData(art.image.width >> 1, art.image.height >> 1, 1, 1).data[3] }; });
+  check('animated tokens pictures: the canvas texture itself is transparent where the picture is and opaque where it is not', canvas.corner === 0 && canvas.disc === 255, JSON.stringify(canvas));
+  // The frame timing: the GIF's frames last 100 ms and the APNG's 200 ms, so the GIF renews its texture about twice as often.
+  check('animated tokens pictures: each at its own frame rate (the APNG renews its texture less often than the GIF)', apng.versions < gif.versions && apng.versions >= 3, JSON.stringify([gif.versions, apng.versions]));
+  const flat = await animatedArtLook(page, 'flat');
+  check('animated tokens pictures: a PNG of one frame is a still: a plain texture, nothing playing', flat?.still && !flat.canvas && !flat.video, JSON.stringify(flat));
+  const held = await page.evaluate(() => window.boardTest.board.moving.counts);
+  check('animated tokens pictures: the two animated pictures are held and play, the still is not held', held.held === 2 && held.playing === 2, JSON.stringify(held));
+  await page.evaluate(() => { const { board } = window.boardTest; board.camera.goal.target.x = 400; board.camera.goal.target.z = 800; board.camera.goal.distance = 520; board.camera.snap(); board.wake(true); });
+  await wait(700);
+  await shot('animated-tokens-pictures');
+});
+
+feature('animated tokens seen', async ({ page }) => {
+  await animatedArtSetup(page);
+  await animatedArtTokens(page, [{ id: 'clip', imagePath: 'clip.webm', x: 200, y: 800 }, { id: 'gif', imagePath: 'walk.gif', x: 400, y: 800 }]);
+  await wait(2000);
+  const playing = await page.evaluate(() => window.boardTest.board.moving.counts);
+  check('animated tokens seen: the board in view plays both', playing.held === 2 && playing.playing === 2, JSON.stringify(playing));
+  /** How many times the board was asked for a frame over `ms`. */
+  const wakes = (ms) => page.evaluate((ms) => new Promise((resolve) => {
+    const { board } = window.boardTest;
+    const wake = board.wake;
+    let n = 0;
+    board.wake = function (...args) { n += 1; return wake.apply(this, args); };
+    setTimeout(() => { board.wake = wake; resolve(n); }, ms);
+  }), ms);
+  const state = () => page.evaluate(() => {
+    const { board } = window.boardTest;
+    return { paused: board.tokens.get('clip')?.piece.art.image.paused, time: board.tokens.get('clip')?.piece.art.image.currentTime, counts: board.moving.counts, version: board.tokens.get('gif')?.piece.art.version };
+  });
+  const playingTime = await state();
+  await wait(600);
+  const playedTime = await state();
+  check('animated tokens seen: while they play, the video time and the picture frames move on', playedTime.time !== playingTime.time && playedTime.version > playingTime.version, JSON.stringify([playingTime, playedTime]));
+  // Put behind another tab: the pane is not displayed.
+  await page.evaluate(() => { const { board } = window.boardTest; board.container.style.display = 'none'; board.fit(); });
+  await wait(500);
+  const hidden = await state();
+  await wait(800);
+  const after = await state();
+  check('animated tokens seen: a board put behind another tab pauses its videos and stops its frames', hidden.paused && hidden.counts.playing === 0 && hidden.counts.held === 2 && after.paused, JSON.stringify([hidden, after]));
+  check('animated tokens seen: and nothing moves while it is not seen: the video time and the picture frames stand still', after.time === hidden.time && after.version === hidden.version, JSON.stringify([hidden, after]));
+  await page.evaluate(() => { const t = window.boardTest; t.board.load({ ...t.map }); });
+  await wait(1000);
+  await animatedArtTokens(page, [{ id: 'clip', imagePath: 'clip.webm', x: 200, y: 800 }, { id: 'gif', imagePath: 'walk.gif', x: 400, y: 800 }]);
+  await wait(1500);
+  const loadedHidden = await state();
+  check('animated tokens seen: art that loads while the board is hidden waits for it to be shown', loadedHidden.paused && loadedHidden.counts.playing === 0 && loadedHidden.counts.held === 2, JSON.stringify(loadedHidden));
+  await page.evaluate(() => { const { board } = window.boardTest; board.container.style.display = ''; board.fit(); board.wake(true); });
+  await wait(600);
+  const back = await state();
+  check('animated tokens seen: shown again, the video plays and the frames come', !back.paused && back.counts.playing === 2, JSON.stringify(back));
+  await wait(400);
+  const later = await state();
+  check('animated tokens seen: and the video time and the picture frames move on', later.version > back.version && later.time !== back.time, JSON.stringify([back, later]));
+  // A hidden window (the document is hidden): the same.
+  await page.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')); });
+  await wait(300);
+  const windowHidden = await state();
+  check('animated tokens seen: a hidden window pauses them too', windowHidden.paused && windowHidden.counts.playing === 0, JSON.stringify(windowHidden));
+  await page.evaluate(() => { delete document.hidden; document.dispatchEvent(new Event('visibilitychange')); });
+  await wait(500);
+  const shown = await state();
+  check('animated tokens seen: and the window shown again plays them', !shown.paused && shown.counts.playing === 2, JSON.stringify(shown));
+});
+
+feature('animated tokens cost', async ({ page }) => {
+  await animatedArtSetup(page);
+  /**
+   * The board's own work per frame over a camera turn of `n` frames: the time inside `frame` with the drawing left out
+   * (what the board adds), and with the drawing in (the textures' upload to the graphics card too).
+   */
+  const turn = (n, drawn) => page.evaluate(({ n, drawn }) => new Promise((resolve) => {
+    const { board } = window.boardTest;
+    const draw = board.renderer.render, tilt = board.tilt?.render, frame = board.frame;
+    if (!drawn) { board.renderer.render = () => {}; if (board.tilt) board.tilt.render = () => {}; }
+    const inside = [];
+    board.frame = function (time) { const t0 = performance.now(); frame.call(this, time); inside.push(performance.now() - t0); };
+    let count = 0;
+    const step = () => {
+      board.camera.goal.yaw += 0.03; board.camera.snap(); board.wake();
+      if (++count < n + 5) requestAnimationFrame(step);
+      else {
+        board.renderer.render = draw; if (board.tilt) board.tilt.render = tilt; board.frame = frame;
+        const t = inside.slice(5).sort((a, b) => a - b);
+        resolve({ median: t[t.length >> 1], mean: t.reduce((sum, value) => sum + value, 0) / t.length });
+      }
+    };
+    requestAnimationFrame(step);
+  }), { n, drawn });
+  const wakes = (ms) => page.evaluate((ms) => new Promise((resolve) => {
+    const { board } = window.boardTest;
+    const wake = board.wake;
+    let n = 0;
+    board.wake = function (...args) { n += 1; return wake.apply(this, args); };
+    setTimeout(() => { board.wake = wake; resolve(n); }, ms);
+  }), ms);
+  // No token animated: nothing is held, and the board does the work it did before.
+  await wait(1500);
+  const none = await page.evaluate(() => window.boardTest.board.moving.counts);
+  const asksNone = await wakes(1000);
+  await turn(30, false);
+  const offWork = await turn(120, false);
+  const offDrawn = await turn(40, true);
+  check('animated tokens cost: with no token animated nothing is held or playing', none.held === 0 && none.playing === 0, JSON.stringify(none));
+  // One video token and one animated picture.
+  await animatedArtTokens(page, [{ id: 'clip', imagePath: 'clip.webm', x: 200, y: 800 }, { id: 'gif', imagePath: 'walk.gif', x: 400, y: 800 }]);
+  await wait(2000);
+  const asksOn = await wakes(1000);
+  await turn(30, false);
+  const onWork = await turn(120, false);
+  const onDrawn = await turn(40, true);
+  check('animated tokens cost: one video and one animated picture ask for a frame as they have one (about 25 a second), no more', asksOn - asksNone >= 5 && asksOn - asksNone <= 45, JSON.stringify([asksNone, asksOn]));
+  check('animated tokens cost: the board\'s own work per frame, the drawing left out, is within 1 ms of the same board with none animated (camera turning, median)', onWork.median - offWork.median <= 1, JSON.stringify({ offWork, onWork }));
+  check('animated tokens cost: with the drawing in (software GL, the frames\' upload too) a frame stays within 30% and 5 ms of the one with none animated (mean)', onDrawn.mean <= offDrawn.mean * 1.3 + 5, JSON.stringify({ offDrawn, onDrawn }));
+  console.log('ANIMATED TOKENS COST', JSON.stringify({ asksNone, asksOn, offWork, onWork, offDrawn, onDrawn }));
+  // Both gone: the board is as it was, everything let go.
+  await page.evaluate(() => { const t = window.boardTest; t.board.load({ ...t.map }); });
+  await wait(1500);
+  const rest = await page.evaluate(() => window.boardTest.board.moving.counts);
+  const asksBack = await wakes(1000);
+  check('animated tokens cost: with them gone the board lets go of them and asks for no more frames than before', rest.held === 0 && asksBack <= asksNone + 8, JSON.stringify([rest, asksNone, asksBack]));
+});
+
+feature('animated tokens player', async ({ page }) => {
+  // A Connect player's board has a video token's still (`imagePath`) and its video (`videoPath`): the still shows at once, the video when it has come.
+  await animatedArtSetup(page);
+  await animatedArtTokens(page, [
+    { id: 'pv', imagePath: 'red.png', videoPath: 'asset-clip', x: 200, y: 800 },
+    { id: 'lost', imagePath: 'green.png', videoPath: 'asset-never-came', x: 400, y: 800 },
+  ]);
+  await wait(2500);
+  const video = await animatedArtLook(page, 'pv');
+  check('animated tokens player: a token with a video beside its still wears the playing video', video?.video && video.moving === 'video' && !video.paused, JSON.stringify(video));
+  const lost = await animatedArtLook(page, 'lost');
+  check('animated tokens player: one whose video never comes keeps its still', lost?.still && !lost.video, JSON.stringify(lost));
 });

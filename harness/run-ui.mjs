@@ -26,6 +26,7 @@ const atlas = process.env.ATLAS_CSS ?? '../../atlas-vtt/styles.css';
 if (existsSync(atlas)) copyFileSync(atlas, `${out}/atlas.css`);
 const run = (args) => spawnSync(process.execPath, args, { stdio: 'inherit', env: process.env }).status ?? 1;
 let status = run(['harness/make-test-video.cjs', `${out}/sweep.webm`]);
+if (status === 0) status = run(['harness/make-test-art.cjs', out]);
 if (status === 0) status = run(['harness/features-test.cjs', out, `${out}/shots`, ...(only ? [only] : []), ...(process.argv.includes('--full') ? ['--full'] : [])]);
 if (all && status === 0) status = run(['harness/board-test.cjs', out, `${out}/shots`]);
 process.exit(status);
