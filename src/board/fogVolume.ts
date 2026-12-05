@@ -160,6 +160,8 @@ export class FogVolume {
       depthWrite: false,
       side: THREE.FrontSide,
     });
+    // Players see the fog: it is what hides ground, so the veil's ring does not take it away (`zoneHook.ts`).
+    this.material.userData.ringSkip = true;
   }
 
   /** Shows the fog of `operations`, `height` grid squares of `cellSize` pixels tall (0 lays it flat on the map). */

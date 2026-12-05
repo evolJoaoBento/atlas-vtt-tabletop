@@ -193,6 +193,18 @@ function coneEligible(material: THREE.Material): boolean {
   return eligible(material) || memoryEligible(material);
 }
 
+/**
+ * A material the veil's ring hides (`sightVeil.ts`): everything depth-tested that the cone fade does not reach and that draws a map position, the ring's blocks
+ * being all that hid it: the built-in meshes, lines and points (lights' bulbs, areas, spell meshes), and shader materials that give their pixel's place as
+ * `vWorld` (spells' effects). Not what is drawn over everything (`depthTest` off: the veil never hid it), the weather (it keeps off hidden ground by its own cells),
+ * the fog's volume (`ringSkip`: players see the fog, it is what hides) and sprites (pins, labels: hidden with what they belong to).
+ */
+function ringEligible(material: THREE.Material): boolean {
+  const m = material as THREE.Material & { isShaderMaterial?: boolean; isRawShaderMaterial?: boolean; isSpriteMaterial?: boolean };
+  if (coneEligible(material) || material.userData.ringSkip || material.userData.greyWorld || material.userData.greyLabel || !material.depthTest) return false;
+  return !m.isSpriteMaterial && !m.isRawShaderMaterial;
+}
+
 function eligible(material: THREE.Material): boolean {
   const m = material as THREE.Material & { isMeshStandardMaterial?: boolean; isMeshLambertMaterial?: boolean; isMeshPhongMaterial?: boolean; isMeshToonMaterial?: boolean };
   if (material.userData.zoneSkip) return false;
@@ -379,6 +391,17 @@ ${THROUGH_MIX('gl_FragColor.rgb', 'coneLit')}
     }
   }`;
 
+const RING_HEAD = `uniform sampler2D uConeMask;
+uniform vec2 uConeMap;
+uniform float uConeOn;
+`;
+/** A ring cell of the veil (`coneMask.ts`): what stands there is not drawn, `at` being the pixel's place on the map. */
+const ringSet = (at: string): string => `
+  if (uConeOn > 0.5) {
+    vec2 ringUv = ${at} / uConeMap;
+    if (ringUv.x >= 0.0 && ringUv.y >= 0.0 && ringUv.x <= 1.0 && ringUv.y <= 1.0 && texture2D(uConeMask, ringUv).b > 0.5) discard;
+  }`;
+
 const GREY_HEAD = `uniform sampler2D uGreyFogTex;
 uniform vec4 uGreyFogFrame;
 uniform float uGreyFog;
@@ -448,12 +471,22 @@ function addChunk(material: THREE.Material, shader: THREE.WebGLProgramParameters
   const grey = greyLit.size > 0 && greyEligible(material) ? greyShown.get(renderer) : undefined;
   const cone = coneLit.size > 0 && coneEligible(material) ? coneShown.get(renderer) : undefined;
   const addCone = !!cone && !shader.fragmentShader.includes('uConeMask');
+  const ring = coneLit.size > 0 && ringEligible(material) ? coneShown.get(renderer) : undefined;
+  const addRing = !!ring && !shader.fragmentShader.includes('uConeMask');
   const addGrey = !!grey && !shader.fragmentShader.includes('uGreyFog');
   const addCloud = !!cloud && !shader.fragmentShader.includes('uCloudNoise');
   const addZone = !!zone && !shader.fragmentShader.includes('uZoneFrame');
   const addMemory = !!memory && !shader.fragmentShader.includes('uMemTex');
   const addLift = !!lift && !shader.fragmentShader.includes('uLiftTex');
-  if (!addZone && !addMemory && !addLift && !addCloud && !addGrey && !addCone) return;
+  if (!addZone && !addMemory && !addLift && !addCloud && !addGrey && !addCone && !addRing) return;
+  // A shader material that gives its pixel's place (`vWorld`): the test goes first in its main.
+  if (addRing && !shader.vertexShader.includes('#include <project_vertex>')) {
+    if (/varying vec3 vWorld;/.test(shader.vertexShader) && /varying vec3 vWorld;/.test(shader.fragmentShader) && shader.fragmentShader.includes('void main() {')) {
+      Object.assign(shader.uniforms, ring!);
+      shader.fragmentShader = (RING_HEAD + shader.fragmentShader).replace('void main() {', `void main() {${ringSet('vWorld.xz')}`);
+    }
+    return;
+  }
   if (material.userData.greyWorld || material.userData.greyLabel) {
     if (addGrey) addGreyShader(material, shader, grey!);
     return;
@@ -483,6 +516,11 @@ function addChunk(material: THREE.Material, shader: THREE.WebGLProgramParameters
     Object.assign(shader.uniforms, memory);
     head += MEMORY_HEAD;
     set += memorySet;
+  }
+  if (addRing) {
+    Object.assign(shader.uniforms, ring!);
+    head += RING_HEAD;
+    set += ringSet('vZoneAt');
   }
   // The GM's grey after the memory (which the GM's picture does not show): the pixel as lit, then marked as hidden ground.
   if (addGrey) {
@@ -545,7 +583,7 @@ function install(): void {
         let ref = refs.get(material);
         if (!ref) { ref = new WeakRef(material); refs.set(material, ref); known.add(ref); }
         const key = mine.call(material);
-        return `${key}${zoneHookOn() && eligible(material) ? `|zone${material.userData.zoneWall ? '-wall' : ''}` : ''}${liftHookOn() && eligible(material) ? '|lift' : ''}${memoryHookOn() && memoryEligible(material) ? '|mem' : ''}${cloudHookOn() && eligible(material) ? '|cloud' : ''}${greyHookOn() && greyEligible(material) ? '|grey' : ''}${coneHookOn() && coneEligible(material) ? '|cone' : ''}`;
+        return `${key}${zoneHookOn() && eligible(material) ? `|zone${material.userData.zoneWall ? '-wall' : ''}` : ''}${liftHookOn() && eligible(material) ? '|lift' : ''}${memoryHookOn() && memoryEligible(material) ? '|mem' : ''}${cloudHookOn() && eligible(material) ? '|cloud' : ''}${greyHookOn() && greyEligible(material) ? '|grey' : ''}${coneHookOn() && coneEligible(material) ? '|cone' : ''}${coneHookOn() && ringEligible(material) ? '|ring' : ''}`;
       };
     },
     set(this: THREE.Material, fn: Key) {
