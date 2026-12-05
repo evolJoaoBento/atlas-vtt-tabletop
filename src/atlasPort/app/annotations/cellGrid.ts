@@ -11,7 +11,7 @@
  */
 
 import type { CellLattice, MapRect } from '../grid/cellNumbering';
-import type { GridGeometry } from '../../shims/atlasTypes';
+import type { GridGeometry } from '../grid/gridDistance';
 import { axialToPixel, createHexLayout, hexVertices, isHexGridType, nearestHexCenter, pixelToAxial, type AxialCoord, type HexLayout } from '../grid/hexGeometry';
 import { hexLattice } from '../grid/hexLattice';
 import { squareCellCentre, squareLattice, type SquareGrid } from '../grid/squareLattice';

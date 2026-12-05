@@ -2,7 +2,7 @@
 // @ts-nocheck
 /** A kept measurement moved as a whole (every point by the same way, so its shape and size stay), an area resized and turned by its far end, and an area turned about its start without any change of size. */
 
-import type { GridGeometry } from '../../shims/atlasTypes';
+import type { GridGeometry } from '../grid/gridDistance';
 import type { Point } from '../../shims/atlasTypes';
 import { snapAreaEnd, snapAreaOrigin, snapRulerPoint } from './measureSnap';
 import type { MeasureShapeKind } from './measureTypes';

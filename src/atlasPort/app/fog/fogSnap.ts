@@ -8,7 +8,7 @@
  * snap; the brush and the lasso never do.
  */
 
-import type { GridGeometry } from '../../shims/atlasTypes';
+import type { GridGeometry } from '../grid/gridDistance';
 import { isHexGridType } from '../grid/hexGeometry';
 import { snapAreaOrigin } from '../measure/measureSnap';
 import type { Point } from '../../shims/atlasTypes';

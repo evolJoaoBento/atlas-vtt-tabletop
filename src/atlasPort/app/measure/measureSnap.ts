@@ -5,7 +5,7 @@
  * is off or the map has no grid, and then nothing snaps. `free` is the key that places freely.
  */
 
-import type { GridGeometry } from '../../shims/atlasTypes';
+import type { GridGeometry } from '../grid/gridDistance';
 import { hexVertices } from '../grid/hexGeometry';
 import type { Point } from '../../shims/atlasTypes';
 import { cellCentreAt, hexLayoutOf } from './measureGrid';

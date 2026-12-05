@@ -2,7 +2,7 @@
 // @ts-nocheck
 /** A grid as measurements read it: the cell a point lies in, a cell's outline, and a length in cells. */
 
-import type { GridGeometry } from '../../shims/atlasTypes';
+import type { GridGeometry } from '../grid/gridDistance';
 import { createHexLayout, hexVertices, isHexGridType, nearestHexCenter, pixelToAxial, type HexLayout } from '../grid/hexGeometry';
 import { axialKey } from '../grid/hexLattice';
 import { squareCellCentre } from '../grid/squareLattice';
