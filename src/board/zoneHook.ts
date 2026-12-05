@@ -81,7 +81,7 @@ export interface GreyUniforms {
 
 /** What the cone fade chunk reads, shared by reference with every shader it is added to (`coneFadeLayer.ts` owns it). */
 export interface ConeUniforms {
-  /** Which cone regions hold each cell of the veil (two bytes a cell, one bit a region), nearest-filtered over the map's corner. */
+  /** Which cone regions hold each cell of the veil (r, g: one bit a region; b: a ring cell; a: a shown cell), nearest-filtered over the map's corner. */
   uConeMask: { value: THREE.Texture | null };
   /** The picture's extent in map pixels. */
   uConeMap: { value: THREE.Vector2 };
@@ -343,8 +343,11 @@ const coneSet = (memory: boolean, toneMapped: boolean): string => `
   if (uConeOn > 0.5) {
     vec2 coneUv = vZoneAt / uConeMap;
     if (coneUv.x >= 0.0 && coneUv.y >= 0.0 && coneUv.x <= 1.0 && coneUv.y <= 1.0) {
-      vec2 coneBits = texture2D(uConeMask, coneUv).rg;
+      vec4 coneBits = texture2D(uConeMask, coneUv);
       int coneHeld = int(coneBits.r * 255.0 + 0.5) + int(coneBits.g * 255.0 + 0.5) * 256;
+      // A ring cell (hidden, beside a cone's side: the veil draws it see-through where the ground behind is shown): what stands there is not drawn, as the veil's block was
+      // all that hid it, so a wall or a shape in it shows no outline against the shown ground behind. Ring cells are never marked.
+      if (coneBits.b > 0.5) discard;
       if (coneHeld != 0) {
         float coneBest = 0.0;
         for (int i = 0; i < 16; i++) {

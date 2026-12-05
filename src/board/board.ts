@@ -939,10 +939,10 @@ export class Board {
   /** The handles the AR table is placed with, and where it stands as they are dragged. */
   private gizmo: PlacementGizmo | null = null;
   private adjustPlacement: Placement = NO_PLACEMENT;
-  private readonly veilSight = new SightVeil();
-  private readonly veilPov = new SightVeil();
   /** The sides of vision cones, faded per pixel in the materials' shaders (`coneFadeLayer.ts`); the veils' cell blocks only where a sight has too many cones for it. */
   private readonly coneFade = new ConeFadeLayer();
+  private readonly veilSight = new SightVeil(this.coneFade.uniforms);
+  private readonly veilPov = new SightVeil(this.coneFade.uniforms);
   /** The scene's weather (Atlas 0.22), in 3D: nothing is made while the scene has none (`weather.ts`). */
   private readonly weather = new BoardWeather();
   /** The picture the fog wears (Atlas 0.22's fog look): made only once a map's fog look names one (`fogPicture.ts`). */
@@ -1804,9 +1804,10 @@ export class Board {
       const shown = shownOf(mask.cells);
       // The sides of vision cones fade inside the cone (Atlas's sight picture); nothing is worked out where no sight has a cone.
       // Per pixel in the materials' shaders (a picture of which cones hold each cell); the cell blocks only past the shader's 16 cones.
-      const planned = cones ? coneMask(cones, mask.cells, shown) : null;
+      // A ring of hidden cells beside a side is seen through where the camera sees shown ground past it (`sightVeil.ts`): as deep as a block's shadow at 45 degrees.
+      const planned = cones ? coneMask(cones, mask.cells, shown, Math.ceil(veilHeight / cellSize)) : null;
       this.coneFade.set(which, planned === 'many' || planned === null ? null : planned, which === 'sight' ? map.lighting.unexploredColor ?? VEIL_COLOR : VEIL_COLOR);
-      target.update(shown, { cols, rows, size: cellSize, startX: 0, startY: 0 }, this.size, veilHeight, cones && planned === 'many' ? coneShade(cones, mask.cells, shown) : null);
+      target.update(shown, { cols, rows, size: cellSize, startX: 0, startY: 0 }, this.size, veilHeight, cones && planned === 'many' ? coneShade(cones, mask.cells, shown) : null, planned !== null && planned !== 'many' ? planned.ring : null);
       return { cols, rows, size: cellSize, shown };
     };
     this.veilSight.setColor(map.lighting.unexploredColor);
