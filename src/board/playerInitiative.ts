@@ -10,6 +10,7 @@ import { PlayerInitiativePanel } from '../atlasPort/app/services/PlayerInitiativ
 import { initiativeScaleOf } from '../atlasPort/app/services/playerInitiativeView';
 import { playerWindowSettings } from '../atlasPort/shims/settingsService';
 import type { WidgetBarView } from './widgetBar';
+import { watchVideoPortraits } from './videoPortrait';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export class PlayerWindowInitiative {
@@ -17,6 +18,7 @@ export class PlayerWindowInitiative {
   private view: WidgetBarView | null = null;
   private readonly listeners = new Set<(state: any, previous: any) => void>();
   private readonly stopScale: () => void;
+  private readonly stopVideos: () => void;
 
   /** `trackerOpen` says whether the board's tracker is open: players see the list while it is, as they do while Atlas's own tracker is. */
   constructor(readonly parent: HTMLElement, app: App, private readonly trackerOpen: () => boolean) {
@@ -30,6 +32,8 @@ export class PlayerWindowInitiative {
     const scale = (): void => container?.style.setProperty('--atlas-player-initiative-scale', String(initiativeScaleOf(settings?.getLocalPlayerViewSettings?.()?.initiativeScale)));
     scale();
     this.stopScale = settings?.onChange?.(scale) ?? (() => {});
+    // A token of video art is drawn by Atlas's list in an `<img>`, which a video does not fill: it plays in a `<video>` instead
+    this.stopVideos = container ? watchVideoPortraits(container) : () => {};
   }
 
   /** The Atlas view now holding the map; with none, the list last shown stays (Atlas's player window holds it so too). */
@@ -64,6 +68,7 @@ export class PlayerWindowInitiative {
 
   dispose(): void {
     this.stopScale();
+    this.stopVideos();
     this.panel.destroy();
     this.listeners.clear();
     this.parent.querySelector(':scope > .atlas-player-initiative-container')?.remove();

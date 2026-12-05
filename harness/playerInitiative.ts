@@ -76,7 +76,7 @@ const settings = {
 
 const app = {
   workspace: { on: () => ({}), offref: () => undefined, getLeavesOfType: () => [] },
-  vault: { adapter: { getResourcePath: (path: string) => images[path] ?? path }, getAbstractFileByPath: () => null },
+  vault: { adapter: { getResourcePath: (path: string) => images[path] ?? path }, getAbstractFileByPath: () => null, getFileByPath: () => null },
   plugins: { plugins: { 'atlas-vtt': { settingsService: settings } } },
 };
 

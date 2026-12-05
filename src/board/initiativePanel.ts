@@ -29,6 +29,8 @@ import { TURN_KEY_ATTRIBUTE, adoptGhosts, ghostsOf, playTurnMotion, snapshotTurn
 import { scrollWithin } from '../atlasPort/app/utils/scrollWithin';
 import { TURN_FLASH_MS } from '../atlasPort/app/services/playerInitiativeView';
 import { DRAG_GROUP_ATTRIBUTE, RowDrag, SidePile } from './rowDrag';
+import { videoPortrait } from './videoPortrait';
+import { isVideoPath } from './textures';
 
 export interface InitiativePanelHost {
   /** The tracker as Atlas (or the map file) holds it now. */
@@ -170,7 +172,13 @@ export class InitiativePanel {
     if (open === this.open) return;
     this.open = open;
     this.root.hidden = !open;
-    if (!open) { this.cardDrag.cancel(); this.sideDrag.cancel(); this.closePopup(); }
+    if (!open) {
+      this.cardDrag.cancel();
+      this.sideDrag.cancel();
+      this.closePopup();
+      // A closed tracker plays nothing
+      for (const video of this.root.querySelectorAll('video')) video.pause();
+    }
     this.render();
     this.onOpenChange?.();
   }
@@ -377,13 +385,18 @@ export class InitiativePanel {
     // The life it lost rises in red over its art (`woundShare`, of the resources that defeat it)
     const lost = token ? woundShare(visibleResources(token, definitions, [], 'gm').filter(({ definition }) => definition.defeatedWhenSpent)) : null;
     const art = (frame: HTMLElement, imagePath: string): void => {
-      const img = this.el('img', '', frame);
-      img.src = this.host.imageUrl(imagePath);
-      img.alt = '';
-      img.draggable = false;
-      img.decoding = 'async';
-      // Its art alone, where the image has transparent margins, so it fills the card
-      this.host.artViewBox?.(imagePath, (viewBox) => img.style.setProperty('--atlas-art-view-box', viewBox));
+      if (isVideoPath(imagePath)) {
+        // A token of video art plays in its card, muted and looped, as it does on the map
+        frame.appendChild(videoPortrait(this.doc, this.host.imageUrl(imagePath)));
+      } else {
+        const img = this.el('img', '', frame);
+        img.src = this.host.imageUrl(imagePath);
+        img.alt = '';
+        img.draggable = false;
+        img.decoding = 'async';
+        // Its art alone, where the image has transparent margins, so it fills the card
+        this.host.artViewBox?.(imagePath, (viewBox) => img.style.setProperty('--atlas-art-view-box', viewBox));
+      }
       if (lost !== null) this.el('div', 'atlas-initiative-wound', frame).style.setProperty('--atlas-wound', String(lost));
       frame.setAttribute('aria-hidden', 'true');
     };
