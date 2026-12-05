@@ -942,17 +942,21 @@ server.listen(0, async () => {
       check('Roll rolls everyone (the hero, last, rolls 3 and adds its +2) and sorts highest first', rolled.length === 1 && numbers.every((n, i) => i === 0 || numbers[i - 1] >= n) && list.find((c) => c.id === 'e-hero').number === '5', list.map((c) => `${c.id}:${c.number}`));
 
       const before = await ids();
-      // The browser's own drag events, as a mouse drag sends them (Playwright's drag scrolls the list as it goes).
-      await page.evaluate(([from, to]) => {
-        const source = document.querySelector(`[data-entry="${from}"]`);
-        const target = document.querySelector(`[data-entry="${to}"]`);
-        const transfer = new DataTransfer();
-        const r = target.getBoundingClientRect();
-        source.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: transfer }));
-        target.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: transfer, clientX: r.left + 2 }));
-        target.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }));
-        source.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: transfer }));
-      }, [list[3].id, list[0].id]);
+      // A mouse drag by pointer, as Atlas 0.19's cards are dragged (`rowDrag.ts`): in steps along the row, the list scrolling at its end.
+      const centre = async (id) => { const box = await page.locator(`[data-entry="${id}"]`).boundingBox(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; };
+      await page.locator(`[data-entry="${list[3].id}"]`).scrollIntoViewIfNeeded();
+      const from = await centre(list[3].id);
+      // Where the first card stands before the others slide aside for the card held
+      const first = await centre(list[0].id);
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await page.mouse.move(from.x - 12, from.y, { steps: 3 });
+      // The first card may be scrolled out of view: the pointer goes to the row's start, which scrolls the list towards it.
+      const row = await page.locator('.atlas-initiative-panel__list').boundingBox();
+      await page.mouse.move(row.x + 8, from.y, { steps: 20 });
+      await wait(1500);
+      await page.mouse.move(first.x, first.y, { steps: 10 });
+      await page.mouse.up();
       await wait(100);
       const reorder = (await record()).initiative.filter((a) => a.type === 'reorder').at(-1);
       check('dragging a card onto another moves it to that place', reorder && reorder.from === 3 && reorder.to === 0 && (await ids()).split(',')[0] === before.split(',')[3], { reorder, before, after: await ids() });

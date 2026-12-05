@@ -1595,9 +1595,24 @@ body.atlas-tabletop-player-window .view-header {
 /* The compact lines are as high as one line of text: the round at the row's end reads along it, not up its height. */
 .atlas-tabletop-atlas .tabletop-initiative-tracker.atlas-initiative-tracker--compact .atlas-initiative-panel__round { writing-mode: horizontal-tb; transform: none; align-items: center; padding: 0 12px 0 16px; }
 
-/* Where a dragged card would land: before or after the card it is over. */
-.atlas-tabletop-atlas .tabletop-initiative-tracker .atlas-initiative-card.tabletop-initiative-card--drop-before { box-shadow: -3px 0 0 0 var(--interactive-accent); }
-.atlas-tabletop-atlas .tabletop-initiative-tracker .atlas-initiative-card.tabletop-initiative-card--drop-after { box-shadow: 3px 0 0 0 var(--interactive-accent); }
+/* Cards and side headings are dragged by pointer (`rowDrag.ts`, Atlas 0.19's `useRowDrag`; Atlas's styles shiver, lift and pile them): nothing
+   under the pointer is selected as text while one is held, and a finger drags rather than scrolls. */
+.atlas-tabletop-atlas .tabletop-initiative-tracker .atlas-initiative-card,
+.atlas-tabletop-atlas .tabletop-initiative-tracker .atlas-initiative-side__label { user-select: none; -webkit-user-select: none; }
+.atlas-tabletop-atlas .tabletop-initiative-tracker .atlas-initiative-card { touch-action: none; }
+.atlas-tabletop-atlas .tabletop-initiative-tracker .atlas-initiative-tracker__list--arranges-sides .atlas-initiative-side__label { touch-action: none; }
+/* A side held by its heading (Atlas piles its cards under the heading in its column; in the row they pile beside it, and the cards
+   peeking out under the first peek out to its right). */
+.atlas-tabletop-atlas .tabletop-initiative-tracker .atlas-initiative-tracker__list--dragging-sides [data-side-place][data-held] {
+  grid-auto-flow: column;
+  padding-bottom: 0;
+  padding-right: 8px;
+}
+.atlas-tabletop-atlas .tabletop-initiative-tracker .atlas-initiative-tracker__list--dragging-sides [data-side-place][data-held] > .atlas-initiative-side__label { grid-area: 1 / 1; }
+.atlas-tabletop-atlas .tabletop-initiative-tracker .atlas-initiative-tracker__list--dragging-sides [data-side-place][data-held] > .atlas-initiative-card { grid-area: 1 / 2; }
+.atlas-tabletop-atlas .tabletop-initiative-tracker .atlas-initiative-tracker__list--dragging-sides [data-side-place][data-held] > .atlas-initiative-card:nth-child(3) { translate: 4px 3px; }
+.atlas-tabletop-atlas .tabletop-initiative-tracker .atlas-initiative-tracker__list--dragging-sides [data-side-place][data-held] > .atlas-initiative-card:nth-child(4) { translate: 7px -3px; }
+.atlas-tabletop-atlas .tabletop-initiative-tracker .atlas-initiative-tracker__list--dragging-sides [data-side-place][data-held] > .atlas-initiative-card:nth-child(n + 5) { translate: 7px 0; }
 
 /* The Connect banner stands below the row while it is open. */
 .atlas-tabletop-initiative:not([hidden]) ~ .atlas-tabletop-banner { top: 164px; }

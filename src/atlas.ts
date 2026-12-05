@@ -84,6 +84,8 @@ export interface AtlasSceneState {
   nextTurn?: (defeated?: ReadonlySet<string>) => void;
   previousTurn?: (defeated?: ReadonlySet<string>) => void;
   reorderInitiative?: (fromIndex: number, toIndex: number) => void;
+  /** Atlas 0.19: the order the sides of a fight by sides act in, as the GM dragged them. */
+  setSideOrder?: (order: string[]) => void;
   moveToFront?: (id: string) => void;
   moveToBack?: (id: string) => void;
   startCombat?: (rules?: unknown, defeated?: ReadonlySet<string>) => void;
