@@ -91,6 +91,8 @@ export interface BoardToken {
   speed: number | null;
   /** On another level than the one shown: it stays in the map for the tracker, but is not drawn. */
   offLevel: boolean;
+  /** On a Connect player's board: the token's art as a video (an asset id) where it is one; `imagePath` is then its still. */
+  videoPath?: string;
   /** On a Connect player's board: each bar's colour as Connect worked it out (yellow, then red as it runs low), by key. */
   resourceColors?: Record<string, string>;
   /**

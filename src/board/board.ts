@@ -140,6 +140,7 @@ import { BoardChanges } from '../sound/boardChanges';
 import { conditionSound } from '../sound/conditionSounds';
 import { staggerOffsets } from '../sound/thinning';
 import type { PlayOptions, SoundEngine, SoundId } from '../sound/soundEngine';
+import { artGuess, decodesAnimatedImages, kindOfBlob, MovingArts, openImageArt, openVideoArt, type ArtHold, type ArtKind, type MovingArt } from './animatedArt';
 import { isVideoPath, loadImageTexture, loadMapTexture, MAX_MAP_TEXTURE, mapImageSize, mapTextureFromPicture, plateTexture, screenScale } from './textures';
 import { capObjectTextures, capTexture } from './textureCap';
 import { widgetTakes } from './widgetKeys';
@@ -691,6 +692,10 @@ interface TokenEntry {
   /** Sliding to a spot another board put it on (heard picked up at the start): the put-down is heard on arriving, after `glideDelay` ms. */
   gliding?: boolean;
   glideDelay?: number;
+  /** The art it asked for last (`key`), and how good what has come of it is (`rank`: a picture 0, a video 1; -1 none yet). */
+  art?: { key: string; rank: number };
+  /** The hold on the art it shows: moving art is counted (the last to let go frees it), a still is kept by the board. */
+  shown?: ArtHold | null;
 }
 
 /** The local player view's own drawing of the scene, in its window. */
@@ -1050,6 +1055,14 @@ export class Board {
   private stackedVersion = -1;
   private readonly standRay = new THREE.Raycaster();
   private readonly arts = new Map<string, Promise<THREE.Texture | null>>();
+  /** What each token art file holds (a still, a video, an animated picture), found once. */
+  private readonly artKinds = new Map<string, Promise<ArtKind>>();
+  /** Token art that moves (a video, an animated picture): shared by file and counted; it plays only while the board is seen, and the first `max` files. */
+  private readonly moving = new MovingArts({
+    open: (path) => this.openMoving(path),
+    // A phone's board (the leaner presets) plays fewer at once, as Atlas's phone budget does.
+    max: () => ((this.quality.imageSide ?? Infinity) <= 1024 ? 4 : 16),
+  });
   private readonly models = new Map<string, Promise<LoadedMini | null>>();
   private press: Press | null = null;
   /** The map's painted liquids, each a sheet drawn over its floor; a liquid the map has none of has none. */
@@ -1492,6 +1505,7 @@ export class Board {
 
     this.resize = new ResizeObserver(() => this.fit());
     this.resize.observe(container);
+    container.ownerDocument.addEventListener('visibilitychange', this.shownChanged);
     this.listen();
     this.fit();
   }
@@ -1609,7 +1623,7 @@ export class Board {
           tileOf: (path) => (path ? (this.wallMaterials.get(path)?.userData.tileScale as number | undefined) ?? 1 : 1),
           model: (path) => this.model(path),
           image: (path) => this.floorTexture(path),
-          art: (path) => this.artTexture(path),
+          art: (path) => this.holdArt(path),
           cut: (material) => addCutaway(material, this.cutaway),
           wake: () => this.wake(true),
           pictureRead: () => this.applyOpenings(),
@@ -2435,6 +2449,7 @@ export class Board {
     }
     for (const [id, entry] of [...this.tokens]) {
       if (seen.has(id)) continue;
+      this.dropArt(entry);
       entry.labels.dispose();
       entry.playerLabels.dispose();
       entry.piece.dispose();
@@ -2507,15 +2522,93 @@ export class Board {
     this.wake(true);
   }
 
+  /**
+   * Dresses a token in its art (a video or an animated picture moves). On a Connect player's board a video token has its
+   * still (`imagePath`) first, which shows at once, and the video (`videoPath`), which takes its place when it has come.
+   */
   private applyArt(entry: TokenEntry): void {
-    const path = entry.token.imagePath;
-    if (!path) { entry.piece.setArt(null); return; }
-    void this.artTexture(path).then((texture) => {
-      if (this.tokens.get(entry.token.id) !== entry || entry.token.imagePath !== path) return;
-      if (!texture) this.host.warn(`Tabletop: cannot show the token art ${path}.`);
-      entry.piece.setArt(texture);
+    const { videoPath, imagePath } = entry.token;
+    if (!videoPath && !imagePath) { this.dropArt(entry); entry.piece.setArt(null); return; }
+    const key = `${videoPath ?? ''}
+${imagePath ?? ''}`;
+    if (entry.art?.key === key) return;
+    // The art it shows stays on the token until the new art is there, and is let go then.
+    const mine = { key, rank: -1 };
+    entry.art = mine;
+    const current = (): boolean => this.tokens.get(entry.token.id) === entry && entry.art === mine;
+    const offer = (rank: number, hold: ArtHold | null): void => {
+      if (!current() || (hold && rank <= mine.rank)) { hold?.release(); return; }
+      if (!hold) return;
+      const old = entry.shown;
+      entry.shown = hold;
+      mine.rank = rank;
+      entry.piece.setArt(hold.texture);
+      old?.release();
       this.wake(true);
-    });
+    };
+    const sources: Array<[number, string | null | undefined]> = [[0, imagePath], [1, videoPath]];
+    let pending = sources.filter(([, path]) => path).length;
+    for (const [rank, path] of sources) {
+      if (!path) continue;
+      void this.holdArt(path).then((hold) => {
+        offer(rank, hold);
+        pending -= 1;
+        if (pending === 0 && current() && mine.rank < 0) {
+          this.host.warn(`Tabletop: cannot show the token art ${imagePath ?? videoPath}.`);
+          entry.piece.setArt(null);
+          entry.shown?.release();
+          entry.shown = null;
+          this.wake(true);
+        }
+      });
+    }
+  }
+
+  /** A token let go of (or about to be): its art is let go, so a video no token shows is freed. */
+  private dropArt(entry: TokenEntry): void {
+    entry.shown?.release();
+    entry.shown = null;
+    entry.art = undefined;
+  }
+
+  /** A hold on the art of a file: moving art is counted (the last to let go frees it), a still is kept by the board. */
+  private async holdArt(path: string): Promise<ArtHold | null> {
+    const kind = await this.artKindOf(path);
+    if (kind !== 'still') {
+      const hold = await this.moving.acquire(path);
+      // A picture the browser cannot play frame by frame is shown as its first frame.
+      if (hold || kind === 'video') return hold;
+    }
+    const texture = await this.artTexture(path);
+    return texture ? { texture, release: () => undefined } : null;
+  }
+
+  /** What a token art file holds: by its name where that says (Atlas's formats), else by its first bytes, once. */
+  private artKindOf(path: string): Promise<ArtKind> {
+    let kind = this.artKinds.get(path);
+    if (!kind) {
+      const guess = artGuess(path);
+      kind = guess !== 'sniff'
+        ? Promise.resolve(guess)
+        : this.host.readImage(path).then(async (url): Promise<ArtKind> => {
+          if (!url) return 'still';
+          const found = await kindOfBlob(await (await fetch(url)).blob());
+          return found === 'animated-image' && !decodesAnimatedImages() ? 'still' : found;
+        }).catch((): ArtKind => 'still');
+      this.artKinds.set(path, kind);
+    }
+    return kind;
+  }
+
+  /** Opens a token art file as moving art (a video, an animated picture); null for a still. */
+  private async openMoving(path: string): Promise<MovingArt | null> {
+    const kind = await this.artKindOf(path);
+    if (kind === 'still') return null;
+    const url = await this.host.readImage(path);
+    if (!url) return null;
+    const onFrame = (): void => this.wake();
+    if (kind === 'video') return openVideoArt(url, onFrame);
+    return openImageArt(await (await fetch(url)).blob(), this.quality.imageSide ?? 1024, onFrame);
   }
 
   /** A token's art as a texture, kept: tokens share it. */
@@ -8360,7 +8453,11 @@ export class Board {
   /** Looks once whether the board is on screen (a layout read): at the top of each frame and when the container is resized. */
   private lookOnScreen(): void {
     this.onScreen = this.container.isConnected && this.container.getClientRects().length > 0;
+    this.moving.setSeen(this.heard());
   }
+
+  /** A window was shown or hidden: moving art plays only while the board is seen. */
+  private readonly shownChanged = (): void => this.moving.setSeen(this.heard());
 
   /**
    * Whether this board is heard now: on screen in a shown window, or driving the local players' window while that is in
@@ -8419,7 +8516,7 @@ export class Board {
   }
 
   /** The players' window was shown or hidden: no frame may come to tell the engine (both windows hidden), so the loops are eased now. */
-  private readonly playersVisibility = (): void => this.reissueLoops();
+  private readonly playersVisibility = (): void => { this.reissueLoops(); this.moving.setSeen(this.heard()); };
 
   /**
    * The host's engine is another one (the tab moved to another window): this board's loops stop on the old engine and
@@ -11001,6 +11098,7 @@ export class Board {
     this.detachPlayer();
     for (const stop of this.stops) stop();
     this.resize.disconnect();
+    this.container.ownerDocument.removeEventListener('visibilitychange', this.shownChanged);
     for (const entry of this.tokens.values()) { entry.labels.dispose(); entry.playerLabels.dispose(); entry.piece.dispose(); }
     this.tokens.clear();
     for (const pin of this.pins) pin.dispose();
@@ -11047,6 +11145,7 @@ export class Board {
     this.liquids.clear();
     this.surface?.dispose();
     for (const art of this.arts.values()) void art.then((texture) => texture?.dispose());
+    this.moving.dispose();
     this.tilt?.dispose();
     } finally {
       this.paintDepth?.dispose();

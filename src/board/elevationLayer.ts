@@ -22,6 +22,7 @@ import { maskOfSource, motionsOf, waterKeyOf, type WaterSource } from './liquids
 import { waterDistance } from '../sound/waterSound';
 import { WaterSurface } from './waterSurface';
 import { releaseTexture } from './textures';
+import type { ArtHold } from './animatedArt';
 import { stretchPlacement, type MapStretch } from './mapStretch';
 import { ShapesView } from './shapeView';
 import { shapeHeightAt, type TerrainShape } from './terrainShapes';
@@ -80,7 +81,8 @@ export interface ElevationLayerHost {
   tileOf(path: string | null): number;
   model(path: string): Promise<LoadedMini | null>;
   image(path: string): Promise<THREE.Texture | null>;
-  art(path: string): Promise<THREE.Texture | null>;
+  /** A hold on a token's art (moving art is counted: the last to let go frees it). */
+  art(path: string): Promise<ArtHold | null>;
   /** Lets a material fade where it is between the camera and the pivot (the see-through setting). */
   cut(material: THREE.Material): void;
   wake(): void;
@@ -109,6 +111,10 @@ interface Standing {
   x: number;
   y: number;
   mini: string | null;
+  /** The art it asked for last. */
+  art?: string;
+  /** The hold on the art it shows. */
+  shown?: ArtHold | null;
 }
 
 export class ElevationLayerView {
@@ -334,6 +340,7 @@ export class ElevationLayerView {
     }
     for (const [id, entry] of [...this.tokens]) {
       if (seen.has(id)) continue;
+      entry.shown?.release();
       entry.piece.dispose();
       this.tokens.delete(id);
     }
@@ -342,13 +349,22 @@ export class ElevationLayerView {
   /** The art and the mini on a token. */
   private dress(id: string, artPath: string | null, entry: Standing): void {
     if (artPath) {
-      void this.host.art(artPath).then((texture) => {
-        if (this.disposed || this.tokens.get(id) !== entry) return;
-        entry.piece.setArt(texture);
-        this.contentDirty = true;
-        this.host.wake();
-      });
+      if (entry.art !== artPath) {
+        entry.art = artPath;
+        void this.host.art(artPath).then((hold) => {
+          if (this.disposed || this.tokens.get(id) !== entry || entry.art !== artPath) { hold?.release(); return; }
+          const old = entry.shown;
+          entry.shown = hold;
+          entry.piece.setArt(hold?.texture ?? null);
+          old?.release();
+          this.contentDirty = true;
+          this.host.wake();
+        });
+      }
     } else {
+      entry.shown?.release();
+      entry.shown = null;
+      entry.art = undefined;
       entry.piece.setArt(null);
     }
     const placement = this.data.placement(id);
@@ -739,7 +755,7 @@ export class ElevationLayerView {
     this.fadedCopies.clear();
     for (const piece of this.props.values()) piece.dispose();
     this.shapes.dispose();
-    for (const entry of this.tokens.values()) entry.piece.dispose();
+    for (const entry of this.tokens.values()) { entry.shown?.release(); entry.piece.dispose(); }
     releaseTexture(this.image.map);
     this.image.dispose();
     this.shade.dispose();
