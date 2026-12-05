@@ -21,9 +21,15 @@
  * The fifth chunk is the GM's look of hidden ground (`gmGrey.ts` owns its two textures): in the GM's picture, ground the players cannot see (under
  * manual fog, or out of every token's sight) and whatever stands on it loses its colour and some light and takes a cool cast, by Atlas's own
  * `gmHidden` (`fog/gmHiddenLook.ts`, used as it is). Its own flag (`greyLit`) comes with the first hidden ground and goes with the last.
+ *
+ * The sixth is the sides of the players' vision cones (`coneFadeLayer.ts`, `coneMask.ts`): where a cone's side crosses ground the veil shows, the pixel
+ * fades towards the veil's colour by Atlas's own `fadeOf(inside / coneFade)`, worked per pixel from the cones' origins and angles (a few uniforms) at
+ * the cells a small picture marks. It lies before the memory's chunk, so remembered ground fades to its remembered look and not to the veil's colour.
+ * Its own flag (`coneLit`) comes with the first cone and goes with the last.
  */
 import * as THREE from 'three';
 import { GM_HIDDEN_GLSL } from '../atlasPort/app/fog/gmHiddenLook';
+import { FADE_POWER } from '../atlasPort/app/lighting/lightingConstants';
 
 /** The picture and the frame that places it on the map, shared by reference with every shader the chunk is added to. */
 export interface ZoneUniforms {
@@ -73,6 +79,21 @@ export interface GreyUniforms {
   uGreySeen: { value: number };
 }
 
+/** What the cone fade chunk reads, shared by reference with every shader it is added to (`coneFadeLayer.ts` owns it). */
+export interface ConeUniforms {
+  /** Which cone regions hold each cell of the veil (two bytes a cell, one bit a region), nearest-filtered over the map's corner. */
+  uConeMask: { value: THREE.Texture | null };
+  /** The picture's extent in map pixels. */
+  uConeMap: { value: THREE.Vector2 };
+  /** 1 where this picture fades cones (the one shown now has some), else 0: no recompile to switch it. */
+  uConeOn: { value: number };
+  /** The veil's colour, linear. */
+  uConeColor: { value: THREE.Color };
+  /** Each region: origin (x, y) and the facing's cosine and sine; half the cone's angle, one over its fade, the viewer's own radius. */
+  uConeA: { value: THREE.Vector4[] };
+  uConeB: { value: THREE.Vector4[] };
+}
+
 type Before = (shader: THREE.WebGLProgramParametersWithUniforms, renderer: THREE.WebGLRenderer) => void;
 type Key = () => string;
 
@@ -106,6 +127,9 @@ const cloudLit = new Set<THREE.WebGLRenderer>();
 /** The boards' renderers that can show the GM's grey, the uniforms each reads, and those whose board has hidden ground to show now. */
 const greyShown = new Map<THREE.WebGLRenderer, GreyUniforms>();
 const greyLit = new Set<THREE.WebGLRenderer>();
+/** The boards' renderers that can fade a vision cone's sides, the uniforms each reads, and those whose board holds a cone's fade now. */
+const coneShown = new Map<THREE.WebGLRenderer, ConeUniforms>();
+const coneLit = new Set<THREE.WebGLRenderer>();
 const refs = new WeakMap<THREE.Material, WeakRef<THREE.Material>>();
 const own = new WeakMap<THREE.Material, { before?: Before; key?: Key }>();
 let installed = false;
@@ -124,7 +148,9 @@ export const liftHookOn = (): boolean => liftLit.size > 0;
 export const cloudHookOn = (): boolean => cloudLit.size > 0;
 /** Whether the GM's grey chunk is on the materials now. */
 export const greyHookOn = (): boolean => greyLit.size > 0;
-const anyOn = (): boolean => lit.size > 0 || memoryLit.size > 0 || liftLit.size > 0 || cloudLit.size > 0 || greyLit.size > 0;
+/** Whether the cone fade chunk is on the materials now. */
+export const coneHookOn = (): boolean => coneLit.size > 0;
+const anyOn = (): boolean => lit.size > 0 || memoryLit.size > 0 || liftLit.size > 0 || cloudLit.size > 0 || greyLit.size > 0 || coneLit.size > 0;
 /**
  * Whether any chunk has ever been on. three keeps each material's programs by key and, on going back to one it compiled before, does not
  * give the material that program's uniforms again: the ones of the last compile stay (a program with the chunk, seen again after one without,
@@ -133,7 +159,7 @@ const anyOn = (): boolean => lit.size > 0 || memoryLit.size > 0 || liftLit.size 
  */
 let everOn = false;
 const carry = (shader: THREE.WebGLProgramParametersWithUniforms, renderer: THREE.WebGLRenderer): void => {
-  for (const uniforms of [shown.get(renderer), memoryShown.get(renderer), liftShown.get(renderer), cloudShown.get(renderer), greyShown.get(renderer)]) {
+  for (const uniforms of [shown.get(renderer), memoryShown.get(renderer), liftShown.get(renderer), cloudShown.get(renderer), greyShown.get(renderer), coneShown.get(renderer)]) {
     if (uniforms) Object.assign(shader.uniforms, uniforms);
   }
 };
@@ -160,6 +186,11 @@ function greyEligible(material: THREE.Material): boolean {
   const m = material as THREE.Material & { isMeshBasicMaterial?: boolean; isLineBasicMaterial?: boolean };
   if (material.userData.memorySkip) return false;
   return memoryEligible(material) || !!((m.isMeshBasicMaterial || m.isLineBasicMaterial) && material.userData.greyLit) || !!material.userData.greyWorld || !!material.userData.greyLabel;
+}
+
+/** A material the cone fade reaches: what the zones' light or the memory's look reaches (the pixel fades to what the veil would leave of it). */
+function coneEligible(material: THREE.Material): boolean {
+  return eligible(material) || memoryEligible(material);
 }
 
 function eligible(material: THREE.Material): boolean {
@@ -293,6 +324,58 @@ ${THROUGH_MIX('gl_FragColor.rgb', 'memLit')}
     }
   }`;
 
+const CONE_HEAD = `uniform sampler2D uConeMask;
+uniform vec2 uConeMap;
+uniform float uConeOn;
+uniform vec3 uConeColor;
+uniform vec4 uConeA[16];
+uniform vec4 uConeB[16];
+// Atlas's \`fadeOf\` (lightingConstants.ts): 0 where the fade ends, 1 where it begins.
+float coneFadeOf(float u) { float c = clamp(u, 0.0, 1.0); return pow(c * (2.0 - c), ${(1.5 * FADE_POWER).toFixed(3)}); }
+`;
+/**
+ * The sides of vision cones (Atlas's \`sightShader.ts\`): inside a cone's side the picture is \`fadeOf(inside / coneFade)\` of what it would be (0 on the
+ * side itself), the viewer's own space whole, and the meshes of a sight combine by the larger. The picture marks the shown cells such cones hold
+ * (\`coneMask.ts\`), so the pixel works out each of those regions' share from its own place and takes the best; what is left of 1 darkens it to the
+ * veil's colour, or, where the scene's memory holds the ground, to nothing (the memory chunk after this one then makes up its remembered look).
+ */
+const coneSet = (memory: boolean, toneMapped: boolean): string => `
+  if (uConeOn > 0.5) {
+    vec2 coneUv = vZoneAt / uConeMap;
+    if (coneUv.x >= 0.0 && coneUv.y >= 0.0 && coneUv.x <= 1.0 && coneUv.y <= 1.0) {
+      vec2 coneBits = texture2D(uConeMask, coneUv).rg;
+      int coneHeld = int(coneBits.r * 255.0 + 0.5) + int(coneBits.g * 255.0 + 0.5) * 256;
+      if (coneHeld != 0) {
+        float coneBest = 0.0;
+        for (int i = 0; i < 16; i++) {
+          if (((coneHeld >> i) & 1) == 0) continue;
+          vec4 coneA = uConeA[i];
+          vec4 coneB = uConeB[i];
+          vec2 coneV = vZoneAt - coneA.xy;
+          float coneD = length(coneV);
+          float coneShare = 1.0;
+          if (coneD > coneB.z) {
+            float coneAlong = clamp(dot(coneV, coneA.zw) / max(coneD, 1e-4), -1.0, 1.0);
+            coneShare = coneFadeOf((coneB.x - acos(coneAlong)) * coneB.y);
+          }
+          coneBest = max(coneBest, coneShare);
+        }
+        float coneAlpha = 1.0 - coneBest;
+        if (coneAlpha > 0.002) {
+          vec3 coneColor = uConeColor;
+${toneMapped ? '#ifdef TONE_MAPPING\n          coneColor = toneMapping(coneColor);\n#endif\n' : ''}          float coneKeep = 0.0;
+${memory ? `          if (uMemOn > 0.5) {
+            vec2 coneMemUv = vZoneAt / uMemMap.xy;
+            if (coneMemUv.x >= 0.0 && coneMemUv.y >= 0.0 && coneMemUv.x <= 1.0 && coneMemUv.y <= 1.0) coneKeep = texture2D(uMemTex, coneMemUv).r;
+          }
+` : ''}          vec3 coneTo = linearToOutputTexel(vec4(coneColor, 1.0)).rgb * (1.0 - coneKeep);
+          vec3 coneLit = mix(gl_FragColor.rgb, coneTo, coneAlpha);
+${THROUGH_MIX('gl_FragColor.rgb', 'coneLit')}
+        }
+      }
+    }
+  }`;
+
 const GREY_HEAD = `uniform sampler2D uGreyFogTex;
 uniform vec4 uGreyFogFrame;
 uniform float uGreyFog;
@@ -360,12 +443,14 @@ function addChunk(material: THREE.Material, shader: THREE.WebGLProgramParameters
   // Chained hooks (a copy that kept the hooked read) add each once.
   const cloud = cloudLit.size > 0 && eligible(material) ? cloudShown.get(renderer) : undefined;
   const grey = greyLit.size > 0 && greyEligible(material) ? greyShown.get(renderer) : undefined;
+  const cone = coneLit.size > 0 && coneEligible(material) ? coneShown.get(renderer) : undefined;
+  const addCone = !!cone && !shader.fragmentShader.includes('uConeMask');
   const addGrey = !!grey && !shader.fragmentShader.includes('uGreyFog');
   const addCloud = !!cloud && !shader.fragmentShader.includes('uCloudNoise');
   const addZone = !!zone && !shader.fragmentShader.includes('uZoneFrame');
   const addMemory = !!memory && !shader.fragmentShader.includes('uMemTex');
   const addLift = !!lift && !shader.fragmentShader.includes('uLiftTex');
-  if (!addZone && !addMemory && !addLift && !addCloud && !addGrey) return;
+  if (!addZone && !addMemory && !addLift && !addCloud && !addGrey && !addCone) return;
   if (material.userData.greyWorld || material.userData.greyLabel) {
     if (addGrey) addGreyShader(material, shader, grey!);
     return;
@@ -384,6 +469,12 @@ function addChunk(material: THREE.Material, shader: THREE.WebGLProgramParameters
     Object.assign(shader.uniforms, lift);
     head += LIFT_HEAD;
     set += liftSet(!(material as THREE.Material & { isMeshBasicMaterial?: boolean }).isMeshBasicMaterial && !(material as THREE.Material & { isLineBasicMaterial?: boolean }).isLineBasicMaterial);
+  }
+  // The cone's sides fade before the memory, which then makes up the remembered look of what the fade darkened.
+  if (addCone) {
+    Object.assign(shader.uniforms, cone);
+    head += CONE_HEAD;
+    set += coneSet(!!memory || fragment.includes('uMemTex'), fragment.includes('#include <tonemapping_pars_fragment>'));
   }
   if (addMemory) {
     Object.assign(shader.uniforms, memory);
@@ -451,7 +542,7 @@ function install(): void {
         let ref = refs.get(material);
         if (!ref) { ref = new WeakRef(material); refs.set(material, ref); known.add(ref); }
         const key = mine.call(material);
-        return `${key}${zoneHookOn() && eligible(material) ? `|zone${material.userData.zoneWall ? '-wall' : ''}` : ''}${liftHookOn() && eligible(material) ? '|lift' : ''}${memoryHookOn() && memoryEligible(material) ? '|mem' : ''}${cloudHookOn() && eligible(material) ? '|cloud' : ''}${greyHookOn() && greyEligible(material) ? '|grey' : ''}`;
+        return `${key}${zoneHookOn() && eligible(material) ? `|zone${material.userData.zoneWall ? '-wall' : ''}` : ''}${liftHookOn() && eligible(material) ? '|lift' : ''}${memoryHookOn() && memoryEligible(material) ? '|mem' : ''}${cloudHookOn() && eligible(material) ? '|cloud' : ''}${greyHookOn() && greyEligible(material) ? '|grey' : ''}${coneHookOn() && coneEligible(material) ? '|cone' : ''}`;
       };
     },
     set(this: THREE.Material, fn: Key) {
@@ -539,6 +630,30 @@ export function setGreyLit(renderer: THREE.WebGLRenderer, on: boolean): void {
   } else {
     greyLit.delete(renderer);
     if (greyLit.size === 0) recompile();
+  }
+}
+
+/** A board's renderer can fade vision cones' sides, read from `uniforms`. */
+export function attachConeRenderer(renderer: THREE.WebGLRenderer, uniforms: ConeUniforms): void {
+  install();
+  coneShown.set(renderer, uniforms);
+}
+
+export function detachConeRenderer(renderer: THREE.WebGLRenderer): void {
+  coneShown.delete(renderer);
+  if (coneLit.delete(renderer) && coneLit.size === 0) recompile();
+}
+
+/** The board of this renderer holds a cone's fade (or holds none now): the chunk goes onto every material that takes it (or off), once. */
+export function setConeLit(renderer: THREE.WebGLRenderer, on: boolean): void {
+  if (on === coneLit.has(renderer)) return;
+  if (on) {
+    everOn = true;
+    coneLit.add(renderer);
+    if (coneLit.size === 1) recompile();
+  } else {
+    coneLit.delete(renderer);
+    if (coneLit.size === 0) recompile();
   }
 }
 

@@ -84,7 +84,7 @@ export function coneShare(region: ConeRegion, x: number, y: number): number {
 }
 
 /** Whether `(x, y)` lies inside `polygon` (even-odd; sight polygons are simple). */
-function within(polygon: readonly Point[], x: number, y: number): boolean {
+export function within(polygon: readonly Point[], x: number, y: number): boolean {
   let inside = false;
   for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
     const a = polygon[i]!;

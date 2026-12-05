@@ -67,8 +67,10 @@ import { cellShown, UNLIT, type BelowSights, type BoardSight, type SightCells } 
 /** A texel of the memory counts as explored from this coverage on: more than half, as the players' reader reads it. */
 const EXPLORED_SHOWN = 128;
 type SeenMask = { readonly seenAt: (x: number, y: number) => boolean; readonly cells: SightCells };
-import { SightVeil } from './sightVeil';
+import { SightVeil, VEIL_COLOR } from './sightVeil';
 import { coneShade, type ConeSight } from './coneShade';
+import { coneMask } from './coneMask';
+import { ConeFadeLayer, type ConePicture } from './coneFadeLayer';
 import { BoardWeather, weatherLight, type SeenCells } from './weather';
 import { seenOutside } from './weatherModel';
 import { FogPictures } from './fogPicture';
@@ -152,7 +154,7 @@ import { ambientLiftOf, thresholdsOf } from './zoneMap';
 import { drawLiftMask } from './liftMask';
 import { NO_LIFT, type LiftShapes } from './liftSight';
 import { wallCapsuleRadius } from './zoneMap';
-import { greyHookOn, liftHookOn, memoryHookOn, zoneHookOn } from './zoneHook';
+import { coneHookOn, greyHookOn, liftHookOn, memoryHookOn, zoneHookOn } from './zoneHook';
 import { BoardMarks } from './marks';
 import { AreaVolumes, areaVolumeOf, markShape, type AreaVolume } from './areaVolume';
 import { ringsOf, type WallsLook } from './areaCuts';
@@ -937,6 +939,8 @@ export class Board {
   private adjustPlacement: Placement = NO_PLACEMENT;
   private readonly veilSight = new SightVeil();
   private readonly veilPov = new SightVeil();
+  /** The sides of vision cones, faded per pixel in the materials' shaders (`coneFadeLayer.ts`); the veils' cell blocks only where a sight has too many cones for it. */
+  private readonly coneFade = new ConeFadeLayer();
   /** The scene's weather (Atlas 0.22), in 3D: nothing is made while the scene has none (`weather.ts`). */
   private readonly weather = new BoardWeather();
   /** The picture the fog wears (Atlas 0.22's fog look): made only once a map's fog look names one (`fogPicture.ts`). */
@@ -1485,6 +1489,7 @@ export class Board {
     this.weather.setZones(this.zoneLight.uniforms);
     this.weather.attachRenderer(this.renderer);
     this.explored.attach(this.renderer);
+    this.coneFade.attach(this.renderer);
     this.grey.attach(this.renderer);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     setLook(this.renderer, this.quality.painted);
@@ -1714,6 +1719,11 @@ export class Board {
     this.fog.object3d.visible = !revealed && !this.grey.show(plan);
   }
 
+  /** Whether the cone fade chunk is on the materials now (for the harness). */
+  coneHooked(): boolean {
+    return coneHookOn();
+  }
+
   /** What the GM's grey holds now (for the harness). */
   greyInfo(): { fog: boolean; seen: boolean; hooked: boolean; fogStrength: number; seenStrength: number } {
     return { ...this.grey.holds, hooked: greyHookOn(), fogStrength: this.grey.uniforms.uGreyFog.value, seenStrength: this.grey.uniforms.uGreySeen.value };
@@ -1750,6 +1760,8 @@ export class Board {
       this.sightMasks = null;
       this.veilSight.clear();
       this.veilPov.clear();
+      this.coneFade.set('sight', null);
+      this.coneFade.set('pov', null);
       this.pushWeatherSeen(null, null);
       return had;
     }
@@ -1784,17 +1796,20 @@ export class Board {
     // A point of view: what stands where that token sees the map, and the token itself.
     const from = povMask === null ? null : new Set(pieces.filter((piece) => piece.token === this.pov || povMask.seenAt(piece.at.x, piece.at.y)).map((piece) => piece.key));
     this.sightMasks = { sight: sightMask, pov: povMask };
-    const veil = (target: SightVeil, mask: SeenMask | null, shownOf: (cells: SightCells) => Uint8Array = (cells) => cells.shown, cones: ConeSight | null = null): SeenCells | null => {
-      if (!mask) { target.clear(); return null; }
+    const veil = (target: SightVeil, which: ConePicture, mask: SeenMask | null, shownOf: (cells: SightCells) => Uint8Array = (cells) => cells.shown, cones: ConeSight | null = null): SeenCells | null => {
+      if (!mask) { target.clear(); this.coneFade.set(which, null); return null; }
       const { cellSize, cols, rows } = mask.cells;
       const shown = shownOf(mask.cells);
       // The sides of vision cones fade inside the cone (Atlas's sight picture); nothing is worked out where no sight has a cone.
-      target.update(shown, { cols, rows, size: cellSize, startX: 0, startY: 0 }, this.size, veilHeight, cones ? coneShade(cones, mask.cells, shown) : null);
+      // Per pixel in the materials' shaders (a picture of which cones hold each cell); the cell blocks only past the shader's 16 cones.
+      const planned = cones ? coneMask(cones, mask.cells, shown) : null;
+      this.coneFade.set(which, planned === 'many' || planned === null ? null : planned, which === 'sight' ? map.lighting.unexploredColor ?? VEIL_COLOR : VEIL_COLOR);
+      target.update(shown, { cols, rows, size: cellSize, startX: 0, startY: 0 }, this.size, veilHeight, cones && planned === 'many' ? coneShade(cones, mask.cells, shown) : null);
       return { cols, rows, size: cellSize, shown };
     };
     this.veilSight.setColor(map.lighting.unexploredColor);
-    const seenBySight = veil(this.veilSight, sightMask, (cells) => this.withBelowCells((players.kind === 'ready' ? this.liftedCells(cells, players.live) : null) ?? cells.shown, cells, players), players.kind === 'ready' ? players.cones ?? null : null);
-    const seenByPov = veil(this.veilPov, povMask, undefined, pov.kind === 'ready' ? pov.cones ?? null : null);
+    const seenBySight = veil(this.veilSight, 'sight', sightMask, (cells) => this.withBelowCells((players.kind === 'ready' ? this.liftedCells(cells, players.live) : null) ?? cells.shown, cells, players), players.kind === 'ready' ? players.cones ?? null : null);
+    const seenByPov = veil(this.veilPov, 'pov', povMask, undefined, pov.kind === 'ready' ? pov.cones ?? null : null);
     // The weather is kept off the same unseen ground: it reads the cells the veil is made from.
     this.pushWeatherSeen(seenBySight, seenByPov);
     const differs = (a: Set<string> | null, b: Set<string> | null): boolean => (a === null) !== (b === null) || (a !== null && b !== null && (a.size !== b.size || [...a].some((item) => !b.has(item))));
@@ -8295,6 +8310,7 @@ ${imagePath ?? ''}`;
     this.zoneLight.attach(renderer);
     this.weather.attachRenderer(renderer);
     this.explored.attach(renderer);
+    this.coneFade.attach(renderer);
     doc.addEventListener('visibilitychange', this.playersVisibility);
     this.reissueLoops();
     this.toolbar.refresh();
@@ -8326,6 +8342,7 @@ ${imagePath ?? ''}`;
     this.zoneLight.detach(player.renderer);
     this.weather.detachRenderer(player.renderer);
     this.explored.detach(player.renderer);
+    this.coneFade.detach(player.renderer);
     player.renderer.dispose();
     player.renderer.forceContextLoss();
     player.canvas.remove();
@@ -8596,6 +8613,7 @@ ${imagePath ?? ''}`;
     // A Connect player's board (no sight of its own) keeps it off the ground under its fog and darkness, unless a cutscene shows it all.
     this.weather.show(this.veilPov.object3d.visible ? 'pov' : this.veilSight.object3d.visible || (!gm && !revealed && this.audience === 'player' && this.fogSeen !== null) ? 'sight' : null);
     this.showExplored(viewer, revealed);
+    this.coneFade.show(this.veilPov.object3d.visible ? 'pov' : this.veilSight.object3d.visible ? 'sight' : null);
     // The GM's player window shows one scene at a time: what is stacked on it is the GM's. A Connect player's own board
     // shows the scenes stacked with theirs, which Connect sends (their form, never what stands on them).
     // Under sight (a point of view on the GM's board, or a player's board) the scenes stacked above
@@ -11125,6 +11143,7 @@ ${imagePath ?? ''}`;
     this.weather.dispose();
     this.fogPictures?.dispose();
     this.explored.dispose();
+    this.coneFade.dispose();
     this.grey.dispose();
     this.layerRuler?.dispose();
     this.gizmo?.dispose();
