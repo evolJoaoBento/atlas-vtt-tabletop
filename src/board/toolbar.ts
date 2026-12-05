@@ -18,7 +18,7 @@ import type { PinCellSwitch } from './pinPlacing';
 import type { FogBarActions } from './fogTool';
 import { at } from '../atlasPort/atlasText';
 import {
-  DEFAULT_MEASURE_TOOL, MEASURE_COLOR_SWATCHES, MEASURE_EFFECTS, MEASURE_MODES, colourWithEffect, isMeasureShape,
+  DEFAULT_MEASURE_TOOL, MEASURE_COLOR_SWATCHES, MEASURE_EFFECTS, MEASURE_MODES, colourWithEffect,
   measureColorOfSwatch, swatchOfMeasureColor, type MeasureEffect, type MeasureMode, type MeasureShapeKind, type MeasureToolOptions,
 } from './measureOptions';
 import type { DragDistance } from '../../packages/atlas-shared/src/index';
@@ -175,7 +175,7 @@ export interface ToolbarActions {
   /** The GM's Measure tool (Atlas's): on, its shape/options, choosing a shape (null goes back to Move), clearing kept measures, drag distance and rules. */
   measureOn?(): boolean;
   measureShape?(): MeasureShapeKind;
-  selectMeasure?(shape: MeasureShapeKind | null): void;
+  selectMeasure?(shape: MeasureMode | null): void;
   measureOptions?(): MeasureToolOptions;
   setMeasureOptions?(changes: Partial<MeasureToolOptions>): void;
   clearMeasures?(): void;
@@ -817,8 +817,7 @@ export class BoardToolbar {
         this.closeMeasure();
         this.closeDice();
         this.closeMore();
-        const mode = this.measureOptions().mode;
-        this.actions.selectMeasure?.(isMeasureShape(mode) ? mode : 'ruler');
+        this.actions.selectMeasure?.(this.measureOptions().mode);
       }
       this.refresh();
     }));
@@ -894,7 +893,7 @@ export class BoardToolbar {
     };
     for (const mode of MEASURE_MODES) {
       const made = toolIn(measureModesBar, atlasMeasureIcon(mode), () => {
-        if (made.disabled || !isMeasureShape(mode)) return;
+        if (made.disabled) return;
         this.actions.setMeasureOptions?.({ mode });
         this.actions.selectMeasure?.(mode);
         this.refresh();
@@ -903,7 +902,7 @@ export class BoardToolbar {
       made.setAttribute('aria-label', measureModeLabel[mode]);
       this.viewTooltip.attach(made.parentElement!, () => {
         if (mode !== 'ranges') return { label: measureModeLabel[mode] };
-        const why = this.actions.rangesUnavailable?.() ?? t('toolbar.rangesNoRules');
+        const why = this.rangesWhy();
         return { label: measureModeLabel[mode], subtitle: why ?? t('toolbar.rangesTip') };
       });
       this.measureModeButtons.push({ mode, button: made });
@@ -1860,8 +1859,7 @@ export class BoardToolbar {
         this.closeDice();
         this.closeMore();
         if (!this.actions.measureOn?.()) {
-          const nextMode = this.measureOptions().mode;
-          this.actions.selectMeasure?.(isMeasureShape(nextMode) ? nextMode : 'ruler');
+          this.actions.selectMeasure?.(this.measureOptions().mode);
         }
         break;
       case 'measure-options':
@@ -2570,13 +2568,22 @@ export class BoardToolbar {
     this.dropOutsideIfClosed();
   }
 
+  /** Why Ranges cannot be chosen now (Atlas's `useUnavailableMeasureModes`), null when it can; without a provider the board has none to offer. */
+  private rangesWhy(): string | null {
+    return this.actions.rangesUnavailable ? this.actions.rangesUnavailable() : t('toolbar.rangesNoRules');
+  }
+
   /** Syncs the Measure toolbar face, chevron dropdown, and two horizontal bars with current state. */
   private syncMeasureBar(): void {
     const mode = this.actions.mode?.() ?? null;
     const playing = mode === null || mode === 'play';
     const measureOn = this.actions.measureOn?.() === true;
     const opts = this.measureOptions();
-    const activeMode: MeasureMode = isMeasureShape(opts.mode) ? opts.mode : 'ruler';
+    // Ranges left where it can no longer be chosen, the tool takes its first mode (Atlas's `MeasureBars`).
+    const rangesWhy = measureOn ? this.rangesWhy() : null;
+    const rangesLeft = opts.mode === 'ranges' && rangesWhy !== null;
+    if (measureOn && rangesLeft) this.actions.setMeasureOptions?.({ mode: DEFAULT_MEASURE_TOOL.mode });
+    const activeMode: MeasureMode = rangesLeft ? DEFAULT_MEASURE_TOOL.mode : opts.mode;
 
     // Toolbar face shows the active mode's icon and pressed state.
     setSvg(this.measureButton, atlasMeasureIcon(activeMode));
@@ -2606,7 +2613,6 @@ export class BoardToolbar {
     this.measureButton.setAttribute('aria-expanded', String(showBar));
 
     // Bar 1: modes in Atlas order.
-    const rangesWhy = this.actions.rangesUnavailable?.() ?? t('toolbar.rangesNoRules');
     for (const { mode: one, button } of this.measureModeButtons) {
       const unavailable = one === 'ranges' && rangesWhy !== null;
       const active = !unavailable && one === activeMode;
