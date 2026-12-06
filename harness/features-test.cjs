@@ -18149,3 +18149,105 @@ feature('widget keys help', async ({ page, shot }) => {
   await page.keyboard.press('Escape');
   await wait(200);
 });
+
+// ── The measurement being dragged is cut by walls as a kept one is (Atlas's DrawnMeasure: every area stops at walls) ──────
+feature('measure walls live', async ({ page, shot }) => {
+  const wallAt = (x) => ({ id: 'cut', type: 'solid', p1: { x, y: 0 }, p2: { x, y: 420 }, direction: null, closed: true, locked: false, blocks: null, limited: false, chain: null });
+  const withWalls = (extra) => page.evaluate(async (add) => {
+    const { board } = window.boardTest;
+    const walls = board.map.walls.filter((wall) => wall.id !== 'cut');
+    await board.load({ ...board.map, walls: [...walls, ...add] });
+  }, extra);
+  await page.evaluate(() => {
+    const { modes, board, clearKeptMeasures } = window.boardTest;
+    clearKeptMeasures();
+    modes.on = true; modes.mode = 'play';
+    board.host.setMeasureTool({ keep: false });
+    board.refreshToolbar();
+    board.tools.select('move');
+    Object.assign(board.camera.goal, { target: { x: 900, y: 0, z: 160 }, yaw: 0.35, pitch: 0.75, distance: 620 });
+    board.camera.snap();
+    board.wake(true);
+  });
+  await page.click('button[aria-label="Measure"]');
+  await wait(150);
+  const where = (x, y) => page.evaluate(([px, py]) => window.boardTest.project(px, py, 0), [x, y]);
+  // The right-most map x the wash of the measurement (or the fading one) reaches, and how many washes there are.
+  const wash = () => page.evaluate(() => {
+    let max = -Infinity, rings = 0, drawn = window.boardTest.board.marks.overlay.children.length;
+    window.boardTest.board.marks.overlay.traverse((node) => {
+      if (!node.isMesh || node.geometry.type !== 'ShapeGeometry') return;
+      rings++;
+      const at = node.geometry.getAttribute('position');
+      for (let i = 0; i < at.count; i++) max = Math.max(max, at.getX(i));
+    });
+    return { max, rings, drawn };
+  });
+  const dragCircle = async (hold) => {
+    await page.click('.atlas-tabletop-measure-bars [data-measure-mode="circle"]');
+    await wait(80);
+    const from = await where(900, 160);
+    const to = await where(1040, 160);
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2, { steps: 3 });
+    await page.mouse.move(to.x, to.y, { steps: 3 });
+    await wait(80);
+    const live = await wash();
+    if (hold) await hold();
+    await page.mouse.up();
+    await wait(100);
+    return live;
+  };
+  const open = await dragCircle();
+  check('measure walls live: with no wall the dragged circle is whole (its wash reaches the full radius)', open.rings === 1 && Math.abs(open.max - 1040) < 3, JSON.stringify(open));
+  await withWalls([wallAt(960)]);
+  await wait(500);
+  const cut = await dragCircle();
+  check('measure walls live: a wall cuts the circle being dragged at the wall, as it cuts a kept one', cut.rings >= 1 && cut.max <= 961 && cut.max > 900, JSON.stringify(cut));
+  await shot('measure-walls-live-cut');
+  // The same measure kept is cut at the same place.
+  await page.evaluate(() => window.boardTest.board.host.setMeasureTool({ keep: true }));
+  await dragCircle();
+  const kept = await page.evaluate(() => {
+    let max = -Infinity;
+    window.boardTest.board.marks.templates.traverse((node) => { if (node.isLineLoop) { const at = node.geometry.getAttribute('position'); for (let i = 0; i < at.count; i++) max = Math.max(max, at.getX(i)); } });
+    return max;
+  });
+  check('measure walls live: the kept measurement is cut at the same place', Math.abs(kept - cut.max) < 2, JSON.stringify({ kept, live: cut.max }));
+  await page.evaluate(() => { window.boardTest.clearKeptMeasures(); window.boardTest.board.host.setMeasureTool({ keep: false }); });
+  // A ruler has no area to cut.
+  await page.click('.atlas-tabletop-measure-bars [data-measure-mode="ruler"]');
+  await wait(80);
+  const from = await where(900, 160);
+  const to = await where(1040, 160);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 4 });
+  await wait(80);
+  const ruler = await wash();
+  await page.mouse.up();
+  check('measure walls live: a ruler is not cut (it has no area)', ruler.rings === 0 && ruler.drawn > 0, JSON.stringify(ruler));
+  await withWalls([]);
+  await page.click('button[aria-label="Measure"]');
+});
+
+// What the cut costs while dragging: the sweep runs again only when the shape changed.
+feature('measure walls live cost', async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    const { board, pinStore } = window.boardTest;
+    const walls = [];
+    for (let i = 0; i < 300; i++) { const x = 100 + (i % 20) * 60, y = 120 + Math.floor(i / 20) * 50; walls.push({ id: `w${i}`, type: 'solid', p1: { x, y }, p2: { x: x + 45, y: y + 10 }, direction: null, closed: true, locked: false, blocks: null, limited: false, chain: null }); }
+    await board.load({ ...board.map, walls });
+    const start = { x: 560, y: 360 };
+    const time = (call, n) => { const t = []; for (let i = 0; i < n; i++) { const a = performance.now(); call(i); t.push(performance.now() - a); } t.sort((x, y) => x - y); return { median: t[Math.floor(t.length / 2)], p90: t[Math.floor(t.length * 0.9)] }; };
+    const changing = time((i) => board.liveCut('measure', 'circle', start, { x: 560 + 100 + (i % 40) * 3, y: 360 }), 120);
+    const same = time(() => board.liveCut('measure', 'circle', start, { x: 700, y: 360 }), 400);
+    const again = (() => { board.liveCut('measure', 'circle', start, { x: 700, y: 360 }); const rings = board.liveCut('measure', 'circle', start, { x: 700, y: 360 }); return rings; })();
+    const kept = board.liveCut('measure', 'circle', start, { x: 700, y: 360 });
+    return { changing, same, identical: again === kept, rings: kept ? kept.length : 0 };
+  });
+  console.log('MEASURE WALLS LIVE COST', JSON.stringify(result));
+  check('measure walls live cost: a shape that did not change is not swept again (the same answer, under 0.05 ms)', result.identical && result.same.median < 0.05, JSON.stringify(result));
+  check('measure walls live cost: a shape that changed costs under 16 ms against 300 walls (one frame)', result.changing.p90 < 16, JSON.stringify(result));
+});

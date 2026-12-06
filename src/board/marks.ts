@@ -21,7 +21,8 @@ export const MEASURE_PIN_PX = 20;
 const MEASURE_PIN_GAP_PX = 3;
 const LABEL_PX = 22;
 
-const NO_CUTS: ReadonlyMap<string, ReadonlyArray<ReadonlyArray<Point>>> = new Map();
+type Rings = ReadonlyArray<ReadonlyArray<Point>>;
+const NO_CUTS: ReadonlyMap<string, Rings> = new Map();
 
 interface Ping { group: THREE.Group; born: number }
 interface Laser { line: THREE.Line; points: Array<Point & { at: number }>; lifted: boolean; color: string }
@@ -97,11 +98,12 @@ export class BoardMarks {
     coneAngle: number,
     pixel: number,
     pin = false,
+    cuts: { measure?: Rings | undefined; draft?: Rings | undefined } = {},
   ): void {
     clear(this.overlay);
     this.pin = null;
     if (measure) {
-      this.overlay.add(this.measureShape(measure.shape, measure.start, measure.end, measure.color ?? MEASURE_COLOR, coneAngle, measure.cell ?? 70, measure.waypoints, measure.width));
+      this.overlay.add(this.measureShape(measure.shape, measure.start, measure.end, measure.color ?? MEASURE_COLOR, coneAngle, measure.cell ?? 70, measure.waypoints, measure.width, cuts.measure));
       const plate = plateTexture(measure.label, 24);
       const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: plate.texture, sizeAttenuation: false, transparent: true, depthTest: false }));
       // As the board's ruler labels: 22 screen pixels tall, whatever the distance.
@@ -122,7 +124,7 @@ export class BoardMarks {
         this.pin = { x: measure.end.x, y: measure.end.y, away };
       }
     }
-    if (draft) this.overlay.add(this.shape(draft.shape, draft.start, draft.end, draft.color, coneAngle, 0.18, draft.width));
+    if (draft) this.overlay.add(this.shape(draft.shape, draft.start, draft.end, draft.color, coneAngle, 0.18, draft.width, cuts.draft));
   }
 
   /** Where the pin beside the measure's label stands: the label's anchor on the map and how many screen pixels to its right; null without one. */
@@ -222,14 +224,18 @@ export class BoardMarks {
     cell: number,
     waypoints?: readonly Point[],
     width?: number,
+    cut?: Rings,
   ): THREE.Group {
     const group = new THREE.Group();
     const areaWidth = shape === 'line' ? (width ?? cell) : undefined;
-    const { points, closed } = shapeOutline(shape, start, end, coneAngle, areaWidth);
-    const path = shape === 'ruler' ? [start, ...(waypoints ?? []), end] : points;
+    // What the walls leave of an area (Atlas cuts the measurement being made as it cuts a kept one): each ring an outline and a wash of its own.
+    const outlines = cut && shape !== 'ruler' ? cut.filter((ring) => ring.length > 2).map((ring) => ({ points: ring, closed: true })) : [shapeOutline(shape, start, end, coneAngle, areaWidth)];
     const segments: number[] = [];
-    for (let i = 1; i < path.length; i++) segments.push(path[i - 1].x, path[i - 1].y, path[i].x, path[i].y);
-    if (closed && path.length > 2) segments.push(path[path.length - 1].x, path[path.length - 1].y, path[0].x, path[0].y);
+    for (const { points, closed } of outlines) {
+      const path = shape === 'ruler' ? [start, ...(waypoints ?? []), end] : points;
+      for (let i = 1; i < path.length; i++) segments.push(path[i - 1].x, path[i - 1].y, path[i].x, path[i].y);
+      if (closed && path.length > 2) segments.push(path[path.length - 1].x, path[path.length - 1].y, path[0].x, path[0].y);
+    }
     const flatMaterial = (tint: THREE.ColorRepresentation, opacity: number) => new THREE.MeshBasicMaterial({ color: tint, transparent: true, opacity, depthWrite: false, depthTest: false, side: THREE.DoubleSide });
     const edge = new THREE.Mesh(stripGeometry(segments, cell * 0.15), flatMaterial(0x000000, 0.3));
     const line = new THREE.Mesh(stripGeometry(segments, cell * 0.09), flatMaterial(color, 0.95));
@@ -238,7 +244,8 @@ export class BoardMarks {
     edge.renderOrder = 9;
     line.renderOrder = 10;
     group.add(edge, line);
-    if (closed && points.length >= 3) {
+    for (const { points, closed } of outlines) {
+      if (!closed || points.length < 3) continue;
       const area = new THREE.Shape(points.map((point) => new THREE.Vector2(point.x, point.y)));
       const wash = new THREE.Mesh(new THREE.ShapeGeometry(area).rotateX(Math.PI / 2), flatMaterial(color, 0.16));
       wash.position.y = LIFT;
@@ -270,7 +277,7 @@ export class BoardMarks {
    * ground, and the GM also has the outline crisp above the lighting (`gmMarks`). The measurement being made stands above the
    * lighting (not `lit`), as Atlas draws it.
    */
-  private shape(shape: TemplateShape | MeasureShape, start: Point, end: Point, color: string, coneAngle: number, fill: number, width?: number, cut?: ReadonlyArray<ReadonlyArray<Point>>, lit = false): THREE.Group {
+  private shape(shape: TemplateShape | MeasureShape, start: Point, end: Point, color: string, coneAngle: number, fill: number, width?: number, cut?: Rings, lit = false): THREE.Group {
     const group = new THREE.Group();
     // What the walls leave of an area: its rings, each an outline of its own.
     const outlines = cut ? cut.filter((ring) => ring.length > 2).map((ring) => ({ points: ring, closed: true })) : [shapeOutline(shape, start, end, coneAngle, width)];
