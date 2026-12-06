@@ -243,6 +243,8 @@ export interface BoardServices {
   cameraMoved?(view: BoardView): void;
   /** What Connect's players are told of this board's range marks changed. */
   rangesMoved?(view: BoardView): void;
+  /** What Connect's players are told of where walls cut this board's kept areas changed. */
+  cutsMoved?(view: BoardView): void;
   /** Connect's hosted session, while Connect hands one over. */
   session?(): BoardSession | null;
   /** This board's cutscene run for players changed (null: it ended): what `api.cutscene` hands Connect. */
@@ -629,6 +631,11 @@ export class BoardView extends ItemView {
   /** What Connect's players are told of this board's range marks (the GM's board); null for none. */
   playersRanges(): ReturnType<Board['playersRanges']> {
     return this.board?.playersRanges() ?? null;
+  }
+
+  /** Where walls cut this board's kept areas, as Connect's players are told (the GM's board); null for none. */
+  playersCuts(): ReturnType<Board['playersCuts']> {
+    return this.board?.playersCuts() ?? null;
   }
 
   cameraPose(): ReturnType<Board['cameraPose']> | null {
@@ -2154,6 +2161,7 @@ export class BoardView extends ItemView {
       },
       cameraMoved: () => this.services.cameraMoved?.(this),
       rangesMoved: () => this.services.rangesMoved?.(this),
+      cutsMoved: () => this.services.cutsMoved?.(this),
       hosting: () => this.services.session?.()?.hosting() === true,
       // The GM's spells: kept in Atlas's measures, where every player of the map's scene gets them.
       playerAction: (action) => {

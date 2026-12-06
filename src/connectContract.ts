@@ -302,6 +302,17 @@ export interface RangeMarksSource {
   onChange(listener: () => void): () => void;
 }
 
+/**
+ * Where walls cut the GM's kept areas on a map (`api.measureCuts`, optional): by the area's id in Atlas's measures, the rings
+ * the cut leaves it as flat `x, y` numbers (`measureCuts.ts`). A 2D page has no walls of its own; Connect sends these with the
+ * measures it sends that player, and none for an area it does not send.
+ */
+export interface MeasureCutsSource {
+  cuts(mapPath: string): Record<string, number[][]> | null;
+  /** Called when the cuts told of any map changed. */
+  onChange(listener: () => void): () => void;
+}
+
 // ── A player's physical dice (`api.playerBoard`, optional in version 1) ─────
 
 /** What Connect's stat sheet rolled, handed through the throw and back with its result unchanged. */

@@ -15,6 +15,7 @@ import { boardFromScene, paintedRef, type PlayerSceneLike, type SceneBoard } fro
 import { leaner, QUALITY, withLooks, type LayerLook, type MemoryMode, type Quality, type QualityPreset, type WallEdges } from './board/quality';
 import type { Sky } from './board/look';
 import { NO_FLIP } from './board/walls';
+import { readMeasureEffect } from './atlasPort/app/measure/measureEffects';
 import { framesAnew } from './board/playerView';
 import type { CameraKeep } from './board/camera';
 import { materialFromUrls, type LoadedMaterial } from './materials';
@@ -238,6 +239,17 @@ type Vec3 = { x: number; y: number; z: number };
 
 const clamp01 = (n: number): number => Math.min(1, Math.max(0, n));
 
+/**
+ * The templates Connect sends as the board draws them: a look the board does not know is drawn plain and `uncut` counts only as
+ * `true` (an area that passes walls), so a mark with a malformed field still reads and the rest beside it do too.
+ */
+function readMarks(templates: readonly unknown[]): TemplateMark[] {
+  return (templates as Array<TemplateMark & { effect?: unknown; uncut?: unknown }>).map(({ effect, uncut, ...mark }) => {
+    const look = readMeasureEffect(effect);
+    return { ...mark, ...(look ? { effect: look } : {}), ...(uncut === true ? { uncut: true as const } : {}) };
+  });
+}
+
 class PlayerBoard implements PlayerBoardHandle {
   private readonly board: Board;
   private scene: PlayerSceneLike | null = null;
@@ -438,7 +450,7 @@ class PlayerBoard implements PlayerBoardHandle {
     if (sceneId !== this.scene?.sceneId) return;
     this.marks.templates = templates;
     // The marks belong to the player's own scene: during a run they wait, and are drawn on it when it is back.
-    if (!this.run) this.board.receiveTemplates(templates as TemplateMark[]);
+    if (!this.run) this.board.receiveTemplates(readMarks(templates));
   }
 
   /** The latest templates and spells of the own scene, drawn again once the run is over (a run's scene shows none of them). */
@@ -466,7 +478,7 @@ class PlayerBoard implements PlayerBoardHandle {
   private drawMarks(): void {
     const id = this.scene?.sceneId;
     if (id === undefined) return;
-    if (this.marks.templates) this.board.receiveTemplates(this.marks.templates as TemplateMark[]);
+    if (this.marks.templates) this.board.receiveTemplates(readMarks(this.marks.templates));
     if (this.marks.spells) this.board.receiveSpells(id, this.marks.spells.list, this.marks.spells.asks);
   }
 
