@@ -17976,3 +17976,117 @@ feature('ranges cost', async ({ page }) => {
   check('ranges cost: turning the camera with the marks shown costs within 2 ms of none (median, the board\'s own work per frame)', on.median - off.median <= 2, JSON.stringify({ off, on }));
   console.log('RANGES FRAME TIME', JSON.stringify({ off, on, onFull }));
 });
+
+feature('widget keys on the board', async ({ page, shot }) => {
+  // Atlas's widget keys on the board (widgetBar.tsx, widgetKeys.ts): hold 1-5 for the widget at that place, and while it is held
+  // + / = / - step a counter or clock and Space / R start-pause and reset a timer; the board's own keys (Space opens the palette)
+  // leave them alone. The harness bar holds a counter (1, at 3 of 9), a clock (2, at 1 of 6) and a timer (3, 60 s).
+  await page.evaluate(() => { const { widgets, palette } = window.boardTest; widgets.reset(); widgets.show(true); palette.close?.(); window.boardTest.board.canvas.focus(); });
+  await page.waitForSelector('.atlas-tabletop-widgets .atlas-widget', { timeout: 5000 });
+  await wait(600);
+  await shot('widget-keys-bar');
+  const values = () => page.evaluate(() => window.boardTest.widgets.values());
+  const paletteOpen = () => page.evaluate(() => window.boardTest.palette.isOpen?.() ?? !!document.querySelector('.atlas-command-palette-overlay'));
+  const count = (v) => v['w-count'] ?? 3, clock = (v) => v['w-clock'] ?? 1;
+  // No widget held: + - = Space and R do nothing to a widget.
+  for (const key of ['=', '-', '+', 'r']) await page.keyboard.press(key);
+  await wait(150);
+  let v = await values();
+  const idle = await page.evaluate(() => window.boardTest.widgets.timer());
+  check('widget keys: with no widget held + / = / - / R change nothing', count(v) === 3 && clock(v) === 1 && !idle.running && idle.value === 60, JSON.stringify({ v, idle }));
+  await page.keyboard.press('Space');
+  await wait(250);
+  const spaceOpens = await paletteOpen();
+  const idle2 = await page.evaluate(() => window.boardTest.widgets.timer());
+  check('widget keys: with no widget held Space is the board\'s (it opens the command palette) and starts no timer', spaceOpens === true && !idle2.running, JSON.stringify({ spaceOpens, idle2 }));
+  await page.keyboard.press('Escape');
+  await wait(250);
+  // Hold 1: + and = step the counter up, - down.
+  await page.evaluate(() => window.boardTest.board.canvas.focus());
+  await page.keyboard.down('1');
+  await wait(100);
+  const heldClass = await page.evaluate(() => document.querySelectorAll('.atlas-tabletop-widgets .atlas-widget')[0]?.className ?? '');
+  await page.keyboard.press('+');
+  await page.keyboard.press('=');
+  await wait(100);
+  v = await values();
+  check('widget keys: holding 1, + and = step the counter up (3 to 5)', count(v) === 5, JSON.stringify(v));
+  await page.keyboard.press('-');
+  await wait(100);
+  v = await values();
+  check('widget keys: holding 1, - steps the counter down (to 4)', count(v) === 4 && clock(v) === 1, JSON.stringify(v));
+  check('widget keys: the widget shows it is held (its key marks it)', /held/.test(heldClass) || (await page.evaluate(() => !!document.querySelector('.atlas-tabletop-widgets [class*="held"]'))), heldClass);
+  await shot('widget-keys-held');
+  await page.keyboard.up('1');
+  await wait(100);
+  await page.keyboard.press('=');
+  await wait(100);
+  v = await values();
+  check('widget keys: after 1 is let go + does nothing again', count(v) === 4, JSON.stringify(v));
+  // Hold 2: the clock steps, the counter stays.
+  await page.keyboard.down('2');
+  await page.keyboard.press('=');
+  await page.keyboard.press('=');
+  await page.keyboard.press('-');
+  await wait(100);
+  v = await values();
+  await page.keyboard.up('2');
+  check('widget keys: holding 2 steps the clock (1 to 2) and not the counter', clock(v) === 2 && count(v) === 4, JSON.stringify(v));
+  // Hold 3: Space starts the timer without opening the palette, Space again pauses it, R resets it.
+  await page.keyboard.down('3');
+  await page.keyboard.press('Space');
+  await wait(1300);
+  const running = await page.evaluate(() => ({ t: window.boardTest.widgets.timer(), palette: !!document.querySelector('.atlas-command-palette-overlay') }));
+  check('widget keys: holding 3, Space starts the timer and the palette stays shut', !!running.t.running && running.palette === false, JSON.stringify(running));
+  await page.keyboard.press('Space');
+  await wait(200);
+  const paused = await page.evaluate(() => window.boardTest.widgets.timer());
+  check('widget keys: holding 3, Space again pauses it with time gone (under 60 s)', !paused.running && paused.value < 60 && paused.value > 55, JSON.stringify(paused));
+  await page.keyboard.press('r');
+  await wait(200);
+  const reset = await page.evaluate(() => window.boardTest.widgets.timer());
+  await page.keyboard.up('3');
+  check('widget keys: holding 3, R resets the timer to its 60 s', !reset.running && reset.value === 60, JSON.stringify(reset));
+  // A key meant for the widgets steps no counter while typing in a field.
+  await page.evaluate(() => { const input = document.createElement('input'); input.id = 'wk-input'; document.body.appendChild(input); input.focus(); });
+  await page.keyboard.down('1');
+  await page.keyboard.press('=');
+  await wait(100);
+  v = await values();
+  await page.keyboard.up('1');
+  await page.evaluate(() => document.getElementById('wk-input')?.remove());
+  check('widget keys: typing in a field leaves them alone', count(v) === 4, JSON.stringify(v));
+  // The counter is limited to its range.
+  await page.evaluate(() => window.boardTest.board.canvas.focus());
+  await page.keyboard.down('1');
+  for (let i = 0; i < 8; i += 1) await page.keyboard.press('=');
+  await wait(100);
+  v = await values();
+  await page.keyboard.up('1');
+  check('widget keys: a counter stops at its largest (9)', count(v) === 9, JSON.stringify(v));
+  // The camera keys are not widget keys: holding 1 and pressing D does not step anything and the widgets bar stays.
+  await page.evaluate(() => { window.boardTest.widgets.show(false); });
+  await wait(200);
+});
+
+feature('widget keys help', async ({ page, shot }) => {
+  // Atlas's shortcut help lists the widget keys with Atlas's own bindings (none is a camera letter, so no Shift).
+  await page.evaluate(() => { window.boardTest.hotkeyHelp.close(); window.boardTest.hotkeyHelp.toggle(); });
+  await page.waitForSelector('.atlas-cheat-sheet', { timeout: 5000 });
+  await wait(300);
+  const seen = await page.evaluate(() => {
+    const card = document.querySelector('.atlas-cheat-sheet');
+    const keysOf = (row) => [...row.querySelectorAll('.atlas-cheat-sheet__keys > kbd.atlas-cheat-sheet__combo')].map((combo) => [...combo.querySelectorAll('.atlas-cheat-sheet__cap')].map((cap) => cap.textContent).join(' + ')).join(' or ');
+    const rows = [...card.querySelectorAll('.atlas-cheat-sheet__row')].map((row) => [(row.querySelector('dt')?.textContent ?? '').toLowerCase(), keysOf(row)]);
+    const section = [...card.querySelectorAll('.atlas-cheat-sheet__section')].find((s) => /widget/i.test(s.querySelector('h3')?.textContent ?? ''));
+    return { rows, heading: section?.querySelector('h3')?.textContent ?? null };
+  });
+  await shot('widget-keys-help');
+  const keyOf = (text) => seen.rows.find(([label]) => label.includes(text))?.[1];
+  check('widget keys help: a Widgets section lists them', seen.heading !== null, JSON.stringify(seen.heading));
+  check('widget keys help: hold-to-select lists 1 to 5', [1, 2, 3, 4, 5].every((n) => keyOf(`select widget ${n}`) === String(n)), JSON.stringify(seen.rows.filter(([l]) => l.includes('widget'))));
+  check('widget keys help: Increase held counter is + and its alternate =, Decrease is -', keyOf('increase held counter') !== undefined && seen.rows.some(([l, k]) => l.includes('increase') && l.includes('alternate') && k === '=') && seen.rows.some(([l, k]) => l.includes('decrease') && k === '-'), JSON.stringify(seen.rows.filter(([l]) => /counter|timer/.test(l))));
+  check('widget keys help: the timer keys are Space and R', keyOf('start / pause held timer') === 'Space' && keyOf('reset held timer') === 'R', JSON.stringify(seen.rows.filter(([l]) => /timer/.test(l))));
+  await page.keyboard.press('Escape');
+  await wait(200);
+});

@@ -45,6 +45,9 @@ const ON_BOARD: ReadonlySet<MapHotkeyId> = new Set<MapHotkeyId>([
   'gmView',
   // The lighting peek (Atlas's H): held, the board shows the players' look; a button of the bar's end for a finger.
   'lightingPeek',
+  // Atlas's widget keys: hold 1-5 for the widget at that place, and while it is held + / = / - step it, Space and R run a timer
+  // (the widget bar takes them before the board's keys, widgetKeys.ts). None is a camera letter, so Atlas's bindings stand.
+  'widget1', 'widget2', 'widget3', 'widget4', 'widget5', 'increase', 'increaseAlt', 'decrease', 'timerPlayPause', 'timerReset',
 ]);
 
 /** Whether Atlas's shortcut `id` does something on the board. */
