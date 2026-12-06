@@ -187,6 +187,7 @@ import type { CameraKeep } from './camera';
 import type { DiceObstacle, DiceTable, DiceTableHost } from '../dice/diceTable';
 import { underBox } from './ink';
 import { RangeMarks } from './rangeMarks';
+import { toldCuts, type ToldCuts } from './measureCuts';
 import { readToldRanges, toldRanges, type RangeMarksState, type ToldRanges } from './rangeTold';
 import { NO_MOVEMENT_RULES } from '../atlasPort/app/measure/movementRules';
 import { rangeCheckPair } from '../atlasPort/app/measure/rangeCheck';
@@ -565,6 +566,8 @@ export interface BoardHost {
   cameraMoved?(): void;
   /** What Connect's players are told of the GM's range marks changed (`playersRanges`). */
   rangesMoved?(): void;
+  /** What Connect's players are told of where walls cut the kept areas changed (`playersCuts`). */
+  cutsMoved?(): void;
   /** The sound engine of this board's window, set up from the player's sound settings; absent or null: the board is silent. */
   sounds?(): SoundEngine | null;
   /** A Connect player's board: whether the player may drag this token now (one the GM lets them control). */
@@ -1255,6 +1258,9 @@ export class Board {
   private rangeToldText = 'null';
   /** Which tokens the rings and the check stand on, and whether the players saw them when they were first shown (`originKept`). */
   private rangeOrigins: { rings: MeasureOrigin | null; check: MeasureOrigin | null } = { rings: null, check: null };
+  /** Where walls cut the kept areas, as Connect's players are told (`measureCuts.ts`; the GM's board only), and that as text, to tell only a change. */
+  private cutsTold: ToldCuts | null = null;
+  private cutsToldText = 'null';
   /** Areas of Atlas with an effect, standing in 3D from the floor (`areaVolume.ts`). */
   private readonly areas = new AreaVolumes();
   /** The scene's lasting templates and areas as they came: drawn again when the map's walls change. */
@@ -6082,7 +6088,24 @@ ${imagePath ?? ''}`;
     }
     this.marks.setTemplates(this.templateMarks, this.tools.coneAngle, cuts);
     this.areas.set(volumes, cell);
+    this.noteCuts(cuts);
     this.wake();
+  }
+
+  /** Where walls cut the kept areas, as Connect's players are told (the GM's board only); null for none. */
+  playersCuts(): ToldCuts | null {
+    return this.cutsTold;
+  }
+
+  /** Works out what players are told of the cuts and tells the host when it changed; nothing to do while none was or is cut. */
+  private noteCuts(cuts: ReadonlyMap<string, ReadonlyArray<ReadonlyArray<{ x: number; y: number }>>>): void {
+    if (this.audience !== 'gm' || (cuts.size === 0 && this.cutsTold === null)) return;
+    const next = toldCuts(cuts);
+    const text = JSON.stringify(next);
+    if (text === this.cutsToldText) return;
+    this.cutsToldText = text;
+    this.cutsTold = next;
+    this.host.cutsMoved?.();
   }
 
   /** The areas with an effect drawn now, for a look in tests. */

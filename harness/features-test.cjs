@@ -18251,3 +18251,61 @@ feature('measure walls live cost', async ({ page }) => {
   check('measure walls live cost: a shape that did not change is not swept again (the same answer, under 0.05 ms)', result.identical && result.same.median < 0.05, JSON.stringify(result));
   check('measure walls live cost: a shape that changed costs under 16 ms against 300 walls (one frame)', result.changing.p90 < 16, JSON.stringify(result));
 });
+
+// What Connect's 2D pages are told of where walls cut the kept areas (`api.measureCuts`): their pages have no walls to cut with.
+feature('measure walls online told', async ({ page }) => {
+  const kept = (id, shape, points, extra = {}) => ({ id, record: { id, kind: 'measure', shape, points, ...extra } });
+  const wall = { id: 'cut', type: 'solid', p1: { x: 960, y: 0 }, p2: { x: 960, y: 420 }, direction: null, closed: true, locked: false, blocks: null, limited: false, chain: null };
+  const withWalls = (add) => page.evaluate(async (list) => {
+    const { board } = window.boardTest;
+    await board.load({ ...board.map, walls: board.map.walls.filter((one) => one.id !== 'cut').concat(list) });
+  }, add);
+  const told = () => page.evaluate(() => JSON.parse(JSON.stringify(window.boardTest.board.playersCuts())));
+  await page.evaluate(() => { window.__cuts = 0; window.boardTest.host.cutsMoved = () => { window.__cuts += 1; }; window.boardTest.clearKeptMeasures(); });
+  await page.evaluate((list) => window.boardTest.setKeptMeasures(list), [
+    kept('a', 'circle', [{ x: 900, y: 160 }, { x: 1040, y: 160 }]),
+    kept('free', 'circle', [{ x: 900, y: 300 }, { x: 1040, y: 300 }], { walls: false }),
+    kept('rule', 'ruler', [{ x: 900, y: 100 }, { x: 1040, y: 100 }]),
+  ]);
+  await wait(500);
+  check('measure walls online told: nothing is told while no wall cuts an area', (await told()) === null);
+  await withWalls([wall]);
+  await wait(600);
+  const cuts = await told();
+  const xs = (ring) => ring.filter((_, i) => i % 2 === 0);
+  check('measure walls online told: the area a wall cuts is told by its id, as rings of flat numbers stopping at the wall', !!cuts && Object.keys(cuts).join() === 'a' && cuts.a.length >= 1 && Math.max(...cuts.a.flatMap(xs)) <= 961 && Math.max(...cuts.a.flatMap(xs)) > 900, JSON.stringify(cuts));
+  check('measure walls online told: an area that passes walls and a ruler are not told', !!cuts && !('free' in cuts) && !('rule' in cuts));
+  check('measure walls online told: the host is told of the change', (await page.evaluate(() => window.__cuts)) >= 1);
+  await withWalls([]);
+  await wait(500);
+  check('measure walls online told: the wall taken away, nothing is told again', (await told()) === null);
+  await page.evaluate(() => window.boardTest.clearKeptMeasures());
+});
+
+// A Connect player's board draws the GM's areas with their effect and as the walls it has leave them, unless the area passes walls.
+feature('measure online player', async ({ page, shot }) => {
+  const mark = (extra = {}) => ({ id: 'a', owner: 'gm', shape: 'circle', start: { x: 455, y: 350 }, end: { x: 595, y: 350 }, color: '#ff7700', kind: 'area', ...extra });
+  const draw = (list) => page.evaluate((marks) => {
+    const t = window.playerTest;
+    t.handle.receiveTemplates('s1', marks);
+    return new Promise((resolve) => setTimeout(() => {
+      const volumes = t.board.areaState();
+      let minY = Infinity;
+      const group = t.board.marks.templates.children[0];
+      if (group) group.traverse((node) => { if (node.isLineLoop) { const at = node.geometry.getAttribute('position'); for (let i = 0; i < at.count; i++) minY = Math.min(minY, at.getZ(i)); } });
+      resolve({ volumes: volumes.map((v) => [v.id, v.effect, Math.round(v.y[0])]), outlineMinY: Number.isFinite(minY) ? Math.round(minY) : null });
+    }, 700));
+  }, list);
+  await page.evaluate(() => { const t = window.playerTest; Object.assign(t.board.camera.goal, { target: { x: 455, y: 0, z: 350 }, yaw: 0.2, pitch: 0.9, distance: 520 }); t.board.camera.snap(); t.board.wake(true); });
+  const cut = await draw([mark({ effect: 'fire' })]);
+  check('measure online player: an area with an effect stands in 3D, cut by the wall the board has (north of it is left out)', cut.volumes.length === 1 && cut.volumes[0][1] === 'fire' && cut.volumes[0][2] >= 278 && cut.outlineMinY >= 278, JSON.stringify(cut));
+  await shot('measure-online-player-cut');
+  const whole = await draw([mark({ effect: 'fire', uncut: true })]);
+  check('measure online player: an area told uncut passes the wall, effect and outline whole', whole.volumes.length === 1 && whole.volumes[0][2] <= 215 && whole.outlineMinY <= 215, JSON.stringify(whole));
+  await shot('measure-online-player-whole');
+  const plain = await draw([mark()]);
+  check('measure online player: an area with no effect has the flat outline alone, cut too', plain.volumes.length === 0 && plain.outlineMinY >= 278, JSON.stringify(plain));
+  const odd = await draw([mark({ effect: 'bogus' })]);
+  check('measure online player: an effect the board does not know is drawn plain, the rest still read', odd.volumes.length === 0 && odd.outlineMinY >= 278, JSON.stringify(odd));
+  await draw([]);
+}, PLAYER_URL);
