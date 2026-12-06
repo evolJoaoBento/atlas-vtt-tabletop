@@ -17940,6 +17940,65 @@ feature('ranges players', async ({ page, shot }) => {
   await page.evaluate(() => window.boardTest.board.detachPlayer());
 });
 
+// What Connect's players are told of the marks (`api.rangeMarks`, Atlas Online's `RangeMarksState` by `GmRanges.shown`).
+feature('ranges online told', async ({ page }) => {
+  await rangesStart(page);
+  await page.click('.atlas-tabletop-measure-bars [data-measure-mode="ranges"]');
+  await wait(120);
+  const told = () => page.evaluate(() => JSON.parse(JSON.stringify(window.boardTest.board.playersRanges())));
+  check('ranges online told: nothing while no mark is shown', (await told()) === null);
+  await page.evaluate(() => { window.boardTest.host.rangesMoved = () => { window.__moves = (window.__moves ?? 0) + 1; }; });
+  await rangesPress(page, await rangesAt(page, 'gob'));
+  const rings = await told();
+  const state = rings?.state;
+  check('ranges online told: the rings round a token the players see are told with its place, its size and the steps\' reach and name', !!state?.rings && state.rings.at.size > 0 && state.rings.rings.length === 2 && Math.round(state.rings.rings[0].reach) === 6 && /^Move/.test(state.rings.rings[0].label) && state.rings.rings[0].color === '#22c55e' && rings.rings.join() === 'gob', JSON.stringify(rings));
+  check('ranges online told: the host is told of the change', (await page.evaluate(() => window.__moves)) >= 1);
+  const sent = JSON.stringify(rings);
+  await page.click('.atlas-tabletop-measure-bars [data-measure-choice="players"]');
+  await wait(100);
+  check('ranges online told: with Players see it off nothing is told', (await told()) === null);
+  await page.click('.atlas-tabletop-measure-bars [data-measure-choice="players"]');
+  await wait(100);
+  check('ranges online told: with it on again the same is told', JSON.stringify(await told()) === sent);
+  await rangesPress(page, await rangesAt(page, 'gob'));
+  await rangesPress(page, await rangesAt(page, 'orc'));
+  check('ranges online told: the rings of a hidden token are not told', (await told()) === null, JSON.stringify(await told()));
+  await page.evaluate((bands) => window.boardTest.setMeasurement({ mode: 'abstract', rangeBands: bands }), RANGE_BANDS);
+  await page.evaluate(() => window.boardTest.board.refresh());
+  await rangesPress(page, await rangesWorld(page, 735, 105));
+  const place = await told();
+  check('ranges online told: the rings round a place are told with no size and the bands\' names, and no token', !!place?.state.rings && place.state.rings.at.size === undefined && place.state.rings.rings.map((r) => r.label).join() === 'Close,Far' && place.rings.length === 0, JSON.stringify(place));
+  await page.evaluate(() => window.boardTest.board.select('hero'));
+  await page.mouse.move(...Object.values(await rangesAt(page, 'gob')));
+  await wait(200);
+  const both = await told();
+  check('ranges online told: the range check between two tokens they see is told with both places and its text', !!both?.state.check && both.state.check.from.size > 0 && both.state.check.text.length > 0 && both.check.length === 2, JSON.stringify(both));
+  await page.evaluate(() => window.boardTest.board.select('gob'));
+  await page.mouse.move(60, 330);
+  await wait(100);
+  await page.mouse.move(...Object.values(await rangesAt(page, 'orc')));
+  await wait(200);
+  const none = await told();
+  check('ranges online told: a check that reaches a hidden token is not told (the rings round the place still are)', !!none && !none.state.check && !!none.state.rings, JSON.stringify(none));
+});
+
+feature('ranges online player', async ({ page, shot }) => {
+  const draw = (ranges) => page.evaluate((ranges) => { const t = window.playerTest; t.handle.setScene({ ...t.scene, ranges }); const r = t.board.ranges; return { rings: r.rings.map((one) => one.ring.label), kinds: r.rings.map((one) => one.outline.kind), colors: r.rings.map((one) => one.ring.color), check: r.check ? r.check.text : null, visible: r.ringGroup.visible && r.checkGroup.visible }; }, ranges);
+  const cell = await page.evaluate(() => window.playerTest.scene.map.cellSize);
+  const ok = { rings: { at: { x: 4 * cell, y: 4 * cell, size: 1 }, rings: [{ reach: 2, label: 'Close' }, { reach: 4, label: 'Far', color: '#ff0000' }] }, check: { from: { x: 4 * cell, y: 4 * cell, size: 1 }, to: { x: 8 * cell, y: 4 * cell, size: 1 }, text: '20 ft' }, color: '#00aa00' };
+  const shown = await draw(ok);
+  check('ranges online player: told rings and check are drawn by the reader, in the told colours', shown.rings.join() === 'Close,Far' && shown.colors.join() === ',#ff0000' && shown.check === '20 ft' && shown.visible, JSON.stringify(shown));
+  await shot('ranges-online-player');
+  const loose = await draw({ ...ok, loose: true });
+  check('ranges online player: where tokens stand anywhere the rings are round', loose.kinds.every((kind) => kind === 'circle'), JSON.stringify(loose));
+  const bad = await draw({ rings: { at: { x: 'a', y: 1 }, rings: [{ reach: 2, label: 'x' }] }, check: ok.check });
+  check('ranges online player: malformed rings are left out and the check beside them still reads', bad.rings.length === 0 && bad.check === '20 ft', JSON.stringify(bad));
+  const cut = await draw({ rings: { at: ok.rings.at, rings: [{ reach: 2, label: 'x'.repeat(81) }] } });
+  check('ranges online player: a label past 80 characters leaves the rings out', cut.rings.length === 0 && cut.check === null, JSON.stringify(cut));
+  const gone = await draw(null);
+  check('ranges online player: told none, nothing stays', gone.rings.length === 0 && gone.check === null, JSON.stringify(gone));
+}, PLAYER_URL);
+
 feature('ranges cost', async ({ page }) => {
   await rangesStart(page);
   const unused = await page.evaluate(() => { const { board } = window.boardTest; return { shown: board.ranges.shown, children: board.ranges.object3d.children.reduce((n, c) => n + c.children.length, 0), pose: typeof board.ranges.pose }; });

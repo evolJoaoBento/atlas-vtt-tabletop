@@ -45,7 +45,7 @@ import { boardLookFor, lookMaps, MaterialIndex, waterOf } from './src/boardLook'
 import { LayerIndex, layersFor } from './src/boardLayers';
 import { playerBoardFactory, type PlayerBoardFactory } from './src/playerBoard';
 import { documentHasWebgl } from './src/webgl';
-import { FUSION_PROTOCOL, type BoardLook, type BoardSession, type BoardSurvey, type CutsceneSource, type GmCameraSource } from './src/connectContract';
+import { FUSION_PROTOCOL, type BoardLook, type BoardSession, type BoardSurvey, type CutsceneSource, type GmCameraSource, type RangeMarksSource } from './src/connectContract';
 import { AtlasHost, atlasFloor, pairingNotice, watchAtlasFloor, type AtlasFloor } from './packages/atlas-host/src/index';
 import { floorState, sessionPairs } from './src/atlasFloorGate';
 import { CutsceneChannel } from './src/cutscene/cutsceneRun';
@@ -168,6 +168,8 @@ export interface TabletopApi {
   readAsset(path: string): Promise<ArrayBuffer>;
   /** The GM's 3D view of a map, for Connect's players' "GM view". */
   readonly gmCamera: GmCameraSource;
+  /** What players are told of the GM's range marks (Ranges rings, the range check) on a map; Connect reads it into the scene. */
+  readonly rangeMarks: RangeMarksSource;
   /** The cutscene the GM runs for players (prepared, or the live follow of the GM's camera); at most one at a time. */
   readonly cutscene: CutsceneSource;
   /** The 3D board in a Connect player's tab, drawn from what Connect receives; absent while this window has no WebGL (Connect then draws its 2D map). */
@@ -202,6 +204,7 @@ export default class TabletopPlugin extends Plugin {
   readonly history = new UndoHistory();
   private readonly boardListeners = new Set<(mapPath: string | null) => void>();
   private readonly cameraListeners = new Set<() => void>();
+  private readonly rangeListeners = new Set<() => void>();
   /** The cutscene run Connect reads through `api.cutscene`. */
   private readonly cutscenes = new CutsceneChannel();
   private materialIndex: MaterialIndex | null = null;
@@ -442,6 +445,11 @@ export default class TabletopPlugin extends Plugin {
       focused: (view) => { this.lastBoard = view; },
       togglePlayerView: (view) => { void this.togglePlayerView(view); },
       playerViewOpen: (path) => this.playerLeaves().some((leaf) => fileOf(leaf) === path),
+      rangesMoved: () => {
+        for (const listener of [...this.rangeListeners]) {
+          try { listener(); } catch (error) { console.error('[Tabletop] A range marks listener failed:', error); }
+        }
+      },
       cameraMoved: (view) => {
         for (const listener of [...this.cameraListeners]) listener();
         this.cutscenes.cameraMoved(view.cutsceneOwner);
@@ -619,6 +627,19 @@ export default class TabletopPlugin extends Plugin {
         onChange: (listener: () => void) => {
           this.cameraListeners.add(listener);
           return () => { this.cameraListeners.delete(listener); };
+        },
+      }),
+      rangeMarks: Object.freeze({
+        marks: (mapPath: string) => {
+          for (const board of this.boards()) {
+            const told = board.mapPath === mapPath ? board.playersRanges() : null;
+            if (told) return told;
+          }
+          return null;
+        },
+        onChange: (listener: () => void) => {
+          this.rangeListeners.add(listener);
+          return () => { this.rangeListeners.delete(listener); };
         },
       }),
       cutscene: Object.freeze({

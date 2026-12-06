@@ -139,6 +139,9 @@ export class RangeMarks {
   /** The rings and the check as drawn, for tests and for what tells whether anything changed. */
   private ringsDrawn: DrawnRing[] = [];
   private checkDrawn: { line: { from: Point; to: Point } | null; text: string } | null = null;
+  /** Where the rings stand and between which places the check runs, for what players are told (`rangeTold.ts`). */
+  private ringsAt: RangeOrigin | null = null;
+  private checkBetween: { from: PlacedToken; to: PlacedToken } | null = null;
 
   constructor() {
     this.object3d.name = 'range-marks';
@@ -165,6 +168,16 @@ export class RangeMarks {
     return this.ringsDrawn;
   }
 
+  /** The place the rings stand around, as drawn; null while none show. */
+  get ringsOrigin(): RangeOrigin | null {
+    return this.ringsAt;
+  }
+
+  /** The two places the check runs between, as drawn; null while none shows. */
+  get checkPlaces(): { from: PlacedToken; to: PlacedToken } | null {
+    return this.checkBetween;
+  }
+
   /** What the check reads and where its line runs (null for tokens whose spaces touch); null while it shows none; for tests. */
   get check(): { line: { from: Point; to: Point } | null; text: string } | null {
     return this.checkDrawn;
@@ -176,6 +189,7 @@ export class RangeMarks {
     this.clearRings();
     if (drawn.length === 0) return false;
     this.ringsDrawn = drawn;
+    this.ringsAt = { ...origin };
     drawn.forEach(({ ring, outline }, index) => {
       const segments: number[] = [];
       for (const loop of outlineLoops(outline)) {
@@ -196,6 +210,7 @@ export class RangeMarks {
   clearRings(): void {
     if (this.ringsDrawn.length === 0) return;
     this.ringsDrawn = [];
+    this.ringsAt = null;
     this.ringLabels = [];
     for (const child of [...this.ringGroup.children]) {
       this.ringGroup.remove(child);
@@ -213,6 +228,7 @@ export class RangeMarks {
     const checkLine = rangeCheckLine(from, to, grid);
     const read = text ?? rangeCheckText(from, to, grid, settings);
     this.checkDrawn = { line: checkLine, text: read };
+    this.checkBetween = { from, to };
     if (checkLine) this.checkGroup.add(line(checkDashes(checkLine.from, checkLine.to, cell), accent, cell));
     const beside = checkLine ? { x: (checkLine.from.x + checkLine.to.x) / 2, y: (checkLine.from.y + checkLine.to.y) / 2 } : { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
     this.checkLabel = label(read, beside, 1, -0.35);
@@ -223,6 +239,7 @@ export class RangeMarks {
   clearCheck(): void {
     if (this.checkDrawn === null) return;
     this.checkDrawn = null;
+    this.checkBetween = null;
     this.checkLabel = null;
     for (const child of [...this.checkGroup.children]) {
       this.checkGroup.remove(child);

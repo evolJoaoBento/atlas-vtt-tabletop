@@ -187,6 +187,7 @@ import type { CameraKeep } from './camera';
 import type { DiceObstacle, DiceTable, DiceTableHost } from '../dice/diceTable';
 import { underBox } from './ink';
 import { RangeMarks } from './rangeMarks';
+import { readToldRanges, toldRanges, type RangeMarksState, type ToldRanges } from './rangeTold';
 import { NO_MOVEMENT_RULES } from '../atlasPort/app/measure/movementRules';
 import { rangeCheckPair } from '../atlasPort/app/measure/rangeCheck';
 import { rangeRings, rangesOffered, type RangeRing, type RangeSettings } from '../atlasPort/app/measure/rangeRings';
@@ -562,6 +563,8 @@ export interface BoardHost {
   setMiniTurn?(tokenId: string, turn: number): void;
   /** The GM's camera or the players' moved (Connect follows it for its players' "GM view"). */
   cameraMoved?(): void;
+  /** What Connect's players are told of the GM's range marks changed (`playersRanges`). */
+  rangesMoved?(): void;
   /** The sound engine of this board's window, set up from the player's sound settings; absent or null: the board is silent. */
   sounds?(): SoundEngine | null;
   /** A Connect player's board: whether the player may drag this token now (one the GM lets them control). */
@@ -1247,6 +1250,9 @@ export class Board {
   /** What the rings and the check were last drawn from: drawn again only when it changes. */
   private rangeKeys: { rings: string; check: string } = { rings: '', check: '' };
   private rangeScene = '';
+  /** What Connect's players are told of the range marks (`rangeTold.ts`), and that as text, to tell only a change. */
+  private rangeTold: ToldRanges | null = null;
+  private rangeToldText = 'null';
   /** Which tokens the rings and the check stand on, and whether the players saw them when they were first shown (`originKept`). */
   private rangeOrigins: { rings: MeasureOrigin | null; check: MeasureOrigin | null } = { rings: null, check: null };
   /** Areas of Atlas with an effect, standing in 3D from the floor (`areaVolume.ts`). */
@@ -5455,6 +5461,77 @@ ${imagePath ?? ''}`;
    * colour, the selection). Asked for after every change of the board's data; with no mark shown and none wanted it does nothing.
    */
   private syncRanges(): void {
+    this.syncRangesNow();
+    this.noteRanges();
+  }
+
+  /** What Connect's players are told of the range marks now (the GM's board only); null for none. */
+  playersRanges(): ToldRanges | null {
+    return this.rangeTold;
+  }
+
+  /** Works out what players are told, and tells the host when it changed; nothing to do while no mark is shown or was told. */
+  private noteRanges(): void {
+    if (this.audience !== 'gm' || (!this.ranges.shown && this.rangeTold === null)) return;
+    const grid = this.rangeGrid();
+    const ringsAt = this.ranges.ringsOrigin;
+    const places = this.ranges.checkPlaces;
+    const options = this.measureOptions();
+    const next = !grid || !this.ranges.shown ? null : toldRanges({
+      hidden: !options.players,
+      rings: ringsAt && this.ranges.ringsShown ? { at: ringsAt, rings: this.ranges.rings.map(({ ring }) => ring), origin: this.rangeOrigins.rings } : null,
+      check: places && this.ranges.check ? { from: places.from, to: places.to, text: this.ranges.check.text, origin: this.rangeOrigins.check } : null,
+      loose: !grid.snapToGrid,
+      seen: (id) => this.playersSeeToken(id),
+      color: options.color ?? null,
+    });
+    const text = JSON.stringify(next);
+    if (text === this.rangeToldText) return;
+    this.rangeToldText = text;
+    this.rangeTold = next;
+    this.host.rangesMoved?.();
+  }
+
+  /** A player's board: the GM's range marks as the scene told them (`readToldRanges`); null for none. */
+  private toldMarks: (RangeMarksState & { color?: string }) | null = null;
+  private toldKey = 'null';
+
+  /** Takes the range marks the scene tells (a player's board; the GM's own come from its tool). Malformed ones are left out. */
+  setToldRanges(value: unknown): void {
+    if (this.audience !== 'player') return;
+    const told = readToldRanges(value);
+    const key = JSON.stringify(told);
+    if (key === this.toldKey) return;
+    this.toldKey = key;
+    this.toldMarks = told;
+    this.drawToldRanges();
+  }
+
+  /** Draws the told marks shaped by this reader's grid and rules, in the sender's colour; taken off where there are none. */
+  private drawToldRanges(): void {
+    const told = this.toldMarks;
+    const grid = this.rangeGrid();
+    if (!told || !grid || !this.map) {
+      if (this.ranges.shown) { this.ranges.clearRings(); this.ranges.clearCheck(); this.rangeKeys = { rings: '', check: '' }; this.wake(); }
+      return;
+    }
+    const key = JSON.stringify([told, grid, this.rangeSettings()]);
+    if (key === this.rangeKeys.rings && this.ranges.shown) return;
+    this.rangeKeys = { rings: key, check: key };
+    const settings = this.rangeSettings();
+    const shaped = told.loose ? { ...grid, snapToGrid: false } : grid;
+    const color = told.color ?? accent(this.container);
+    if (told.rings) this.ranges.showRings(told.rings.at, told.rings.rings.map((ring) => ({ name: ring.label, label: ring.label, reach: ring.reach, color: ring.color ?? null })), shaped, settings.diagonalRule, color, grid.size);
+    else this.ranges.clearRings();
+    if (told.check) {
+      const place = (at: { x: number; y: number; size?: number }): PlacedToken => ({ x: at.x, y: at.y, size: at.size ?? 1, elevation: 0 });
+      this.ranges.showCheck(place(told.check.from), place(told.check.to), shaped, settings as never, color, grid.size, told.check.text);
+    } else this.ranges.clearCheck();
+    this.wake();
+  }
+
+  private syncRangesNow(): void {
+    if (this.audience === 'player') { this.drawToldRanges(); return; }
     if (!this.rangesActive() || !this.map) {
       this.rangeTarget = null;
       this.rangeHovered = null;
@@ -5518,6 +5595,11 @@ ${imagePath ?? ''}`;
   }
 
   private drawRangeCheck(): void {
+    this.drawRangeCheckNow();
+    this.noteRanges();
+  }
+
+  private drawRangeCheckNow(): void {
     const ids = this.selectedTokenIds();
     const grid = this.rangeGrid();
     const placed: Record<string, PlacedToken> = {};
@@ -5576,6 +5658,8 @@ ${imagePath ?? ''}`;
 
   /** What the picture of `viewer` shows of the range marks: the GM's board all; the players' window by the rule a measurement is shown by (`playersSeeMeasure`). */
   private showRanges(viewer: 'gm' | 'player'): void {
+    if (this.audience === 'player') { this.ranges.show({ rings: true, check: true }); return; }
+    this.noteRanges();
     if (!this.ranges.shown) return;
     if (viewer === 'gm') { this.ranges.show({ rings: true, check: true }); return; }
     const hidden = !this.measureOptions().players;
