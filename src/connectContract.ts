@@ -291,6 +291,17 @@ export interface GmCameraSource {
   onChange(listener: () => void): () => void;
 }
 
+/**
+ * What players are told of the GM's range marks on a map (`api.rangeMarks`, optional): Atlas Online's `RangeMarksState`
+ * by the rule of its `GmRanges.shown`, with the tokens each mark stands on (never sent: Connect drops a mark standing on
+ * a token it does not send that player) and the GM's colour for the rings and check that have none of their own.
+ */
+export interface RangeMarksSource {
+  marks(mapPath: string): { state: unknown; rings: string[]; check: string[]; color?: string } | null;
+  /** Called when the marks told of any map changed. */
+  onChange(listener: () => void): () => void;
+}
+
 // ── A player's physical dice (`api.playerBoard`, optional in version 1) ─────
 
 /** What Connect's stat sheet rolled, handed through the throw and back with its result unchanged. */

@@ -316,6 +316,8 @@ class PlayerBoard implements PlayerBoardHandle {
     if (typeof cone === 'number' && cone > 0 && cone < 180) this.board.tools.coneAngle = (cone * Math.PI) / 180;
     if (this.scene && this.scene.sceneId !== before) this.useCamera();
     this.reload();
+    // The GM's range marks the scene tells (Ranges rings, the range check), drawn by this reader's grid and rules.
+    this.board.setToldRanges((this.scene as { ranges?: unknown } | null)?.ranges);
   }
 
   setExtras(extras: BoardExtras | null): void {
