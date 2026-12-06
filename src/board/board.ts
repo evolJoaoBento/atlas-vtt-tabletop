@@ -5990,6 +5990,11 @@ ${imagePath ?? ''}`;
     const rise = measure && map && measure.shape === 'ruler' ? riseBetweenEnds(points, (point) => this.heightAt(point), this.host.measurement()) : 0;
     const label = measure && map ? this.distanceLabel(points, rise) : '';
     const measureColor = opts.color ?? accent(this.container);
+    const lineWidth = measure?.shape === 'line' ? opts.lineWidth * cell : undefined;
+    const cuts = {
+      measure: measure ? this.liveCut('measure', measure.shape, measure.start, measure.end, lineWidth) : undefined,
+      draft: draft ? this.liveCut('draft', draft.shape, draft.start, draft.end, draft.shape === 'line' ? cell : undefined) : undefined,
+    };
     this.marks.setOverlay(
       measure
         ? { ...measure, label, color: measureColor, cell, ...(measure.shape === 'line' ? { width: opts.lineWidth * cell } : {}) }
@@ -5999,9 +6004,32 @@ ${imagePath ?? ''}`;
       this.tools.coneAngle,
       this.lastPose?.pixel ?? 0.002,
       !live && this.released?.pin === true,
+      cuts,
     );
     if (!live && this.released) this.marks.setOverlayAlpha(releasedAlpha(this.now() - this.released.at));
     this.wake();
+  }
+
+  /** What the walls left of the measurement or template being made when it was last asked, by what it was asked for: the sweep runs again only when its shape changed (Atlas's `AreaOnMapMemo`). */
+  private readonly liveCuts = new Map<'measure' | 'draft', { key: string; walls: unknown; rings: Array<Array<{ x: number; y: number }>> | undefined }>();
+
+  /**
+   * The outline the map's walls leave of an area being made (Atlas cuts the measurement under the pointer as it cuts a kept
+   * one); undefined where no wall stands in its way, and for a ruler. Worked out once per shape: a pointer that moved within
+   * the same snapped cell, or a redraw that changed nothing of it, costs no sweep.
+   */
+  private liveCut(slot: 'measure' | 'draft', shape: string, start: { x: number; y: number }, end: { x: number; y: number }, width?: number): Array<Array<{ x: number; y: number }>> | undefined {
+    const walls = this.map?.walls ?? [];
+    if (shape === 'ruler' || walls.length === 0) { this.liveCuts.delete(slot); return undefined; }
+    const coneAngle = this.tools.coneAngle;
+    const look = this.wallsLook();
+    const key = `${shape}|${start.x}|${start.y}|${end.x}|${end.y}|${width ?? ''}|${coneAngle}|${look.size?.width ?? ''}x${look.size?.height ?? ''}|${look.cell ?? ''}`;
+    const held = this.liveCuts.get(slot);
+    if (held && held.key === key && held.walls === walls) return held.rings;
+    const cut = markShape({ shape: shape as TemplateMark['shape'], start, end, ...(width !== undefined ? { width } : {}) }, coneAngle, walls, look)?.cut ?? null;
+    const rings = cut ? ringsOf(cut) : undefined;
+    this.liveCuts.set(slot, { key, walls, rings });
+    return rings;
   }
 
   /** Lets the tools change from outside (Connect's toolbar): the drawing and the toolbar follow. */
