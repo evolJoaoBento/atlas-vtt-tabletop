@@ -11427,6 +11427,8 @@ ${imagePath ?? ''}`;
 
   dispose(): void {
     this.ranges.dispose();
+    // Players are told none once this board is gone.
+    if (this.rangeTold !== null) { this.rangeTold = null; this.rangeToldText = 'null'; this.host.rangesMoved?.(); }
     this.closeMeasurePopover();
     this.measurePopoverView?.destroy();
     this.measureHandles.dispose();
