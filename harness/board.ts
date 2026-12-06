@@ -82,6 +82,9 @@ import { AssetWindow } from '../src/assets/AssetWindow';
 import { HOST_BAR_LABELS, hostBar, mapName } from '../src/board/hostBar';
 import { PaletteWindow } from '../src/palette/PaletteWindow';
 import { HotkeyHelpWindow } from '../src/board/HotkeyHelpWindow';
+import { BoardWidgets } from '../src/board/widgetBar';
+import { widgetTakes } from '../src/board/widgetKeys';
+import { createStore } from 'zustand/vanilla';
 import type { PaletteHost } from '../src/palette/paletteHost';
 import { tabletopCommands } from '../src/palette/tabletopCommands';
 import { boardKey } from '../src/board/atlasTools';
@@ -1473,6 +1476,35 @@ async function main(): Promise<void> {
   };
   const palette = new PaletteWindow(container, paletteApp as never, paletteHost, () => board.refreshToolbar());
   const hotkeyHelp = new HotkeyHelpWindow(container, lootApp as never, () => board.refreshToolbar());
+  // Atlas's widget bar on the board over a store of its own (a counter, a clock and a timer, in this order: keys 1, 2, 3), as the
+  // 'widget keys' features press them. Off until a feature turns it on (`widgets.show`), so no other feature sees a bar.
+  const widgetCounter = { id: 'w-count', type: 'counter', label: 'Rage', icon: 'flame', visible: true, visibleToPlayers: true, value: 3, order: 1, min: 0, max: 9 };
+  const widgetClock = { id: 'w-clock', type: 'clock', label: 'Doom', icon: 'skull', visible: true, visibleToPlayers: true, value: 1, order: 2, segments: 6 };
+  const widgetTimer = { id: 'w-timer', type: 'timer', label: 'Fuse', icon: 'timer', visible: true, visibleToPlayers: true, value: 60, order: 3, duration: 60, direction: 'down' };
+  const widgetStore = createStore<Record<string, unknown>>((set, get) => ({
+    widgetSettings: { widgets: { 'w-count': widgetCounter, 'w-clock': widgetClock, 'w-timer': widgetTimer }, offWidgets: ['w-count', 'w-clock', 'w-timer'], globalVisible: true, position: 'top', scale: 1 },
+    widgetValues: {},
+    isDiceTrayOpen: false,
+    setWidgetValue: (id: string, value: number) => set({ widgetValues: { ...(get().widgetValues as object), [id]: value } }),
+    // Atlas's setTimerState replaces the timer's state: a patch with no `running` pauses it.
+    setTimerState: (id: string, patch: object) => { const ws = get().widgetSettings as { widgets: Record<string, object> }; const { running: _running, ...rest } = ws.widgets[id] as Record<string, unknown>; set({ widgetSettings: { ...ws, widgets: { ...ws.widgets, [id]: { ...rest, ...patch } } } }); },
+    updateWidget: (id: string, patch: object) => { const ws = get().widgetSettings as { widgets: Record<string, object> }; set({ widgetSettings: { ...ws, widgets: { ...ws.widgets, [id]: { ...ws.widgets[id], ...patch } } } }); },
+  }));
+  const boardWidgets = new BoardWidgets(container, lootApp as never);
+  const widgets = {
+    store: widgetStore,
+    show: (on: boolean): void => {
+      const ws = widgetStore.getState().widgetSettings as { offWidgets: string[] };
+      widgetStore.setState({ widgetSettings: { ...ws, offWidgets: on ? [] : ['w-count', 'w-clock', 'w-timer'] } });
+      // Atlas's key guard wants the view inside the active workspace leaf, as Obsidian has it.
+      container.classList.toggle('workspace-leaf', on);
+      container.classList.toggle('mod-active', on);
+      boardWidgets.setView(on ? { atlasStore: widgetStore } : null);
+    },
+    values: () => ({ ...(widgetStore.getState().widgetValues as Record<string, number>) }),
+    timer: () => (widgetStore.getState().widgetSettings as { widgets: Record<string, { value: number; running?: unknown }> }).widgets['w-timer'],
+    reset: () => widgetStore.setState({ widgetValues: {} }),
+  };
   board.setHelp({ label: 'Keyboard shortcuts', shortcut: '?', active: () => hotkeyHelp.isOpen(), open: () => hotkeyHelp.toggle() });
   // Attach Atlas's toolbar tools (Random tables & Asset manager in Play mode; Command Palette rightmost in every mode).
   const runAtlasTool = (id: 'loot' | 'assets' | 'palette'): void => {
@@ -1487,7 +1519,7 @@ async function main(): Promise<void> {
     { id: 'palette', label: 'Command Palette', shortcut: 'Space', enabled: () => true, active: () => palette.isOpen(), run: () => runAtlasTool('palette'), openPage: (page: string) => { palette.open(page); board.refreshToolbar(); } },
   ]);
   window.addEventListener('keydown', (event) => {
-    if (event.defaultPrevented) return;
+    if (event.defaultPrevented || widgetTakes(event)) return;
     const target = event.target as HTMLElement | null;
     if (target?.closest?.('input, textarea, select, [contenteditable=""], [contenteditable="true"], .atlas-tabletop-atlas-ui, .modal-container')) return;
     const id = boardKey(event, { carrying: board.carryingToken, typing: false, hotkeys: { lootRoller: 'l', assets: 'a', palette: 'Space' } });
@@ -1613,7 +1645,7 @@ async function main(): Promise<void> {
     await editor.open(folder);
     return editor;
   };
-  Object.assign(window, { boardTest: { initiativeRules: rules.initiative, trackerSettings, partyState, bannerSwitch, followState, announce, gmViewSwitch, pointer, hotkeyHelp, backgrounds, backgroundFiles, backgroundsReady, backgroundKit: { DEFAULT_BACKGROUND, emptyLayers, TERRAINS, backgroundFrame }, openBackgroundEditor, closeBackgroundEditor, backgroundEditor: null, studio: cutsceneHarness, api: { cutscene: channel },Board, FreeCamera, fog: { offers: fogOffers, state: fogState, record: () => fogRecord, reset: () => setFog({}) }, host, sounds, SoundEngine, CustomSounds, CATALOG, loadSound, DEFAULT_SOUND_SETTINGS, controlled, mountSoundControl, webSound, materialDrag, setHeroBase: (base: 'none' | 'round' | 'square') => { heroBase = base; board.refresh(); }, readMap, renderBoardCard, images, boardDice, savedState, savedTour, savedSettings, savedListeners, atlasBus, atlasListeners, otherAtlas, useAtlasView, atlasRolls, diceWarnings, setHosting: (on: boolean) => { hosting = on; board.refreshToolbar(); }, setSpellNotes, setLiquids, liquids: () => liquids, spellReaches: (spell: Spell, x: number, h: number, y: number) => { const shown = (board as unknown as { map: BoardMap; mapSize: { width: number; height: number } | null }); return spellReaches(spell, new THREE.Vector3(x, h, y), shown.map.walls, { size: shown.mapSize, cell: shown.map.grid.size }); }, keptMeasures: () => keptMeasures, measureEdit, setKeptMeasures: (list: BoardMeasure[]) => { keptMeasures = list; syncKeptMeasures(); }, clearKeptMeasures: () => { keptMeasures = []; syncKeptMeasures(); }, measureTool: () => measureTool, pinTool, pinStore, weatherRecord, fogLookRecord, bucketSwitch, atlasPour: async (points: { x: number; y: number }[]) => { const picture = (board as unknown as { bucketPicture(): never }).bucketPicture(); const state = pinStore.getState() as never; return picture ? pouredFloor(bucketMapOf(picture), points, { radius: roomSizesOf(state).bucketRadius, cell: 70, sensitivity: (pinStore.getState() as { roomTool: { bucketSensitivity: number } }).roomTool.bucketSensitivity }) : null; }, deviceProfile, explored, engine, pinRecord, pinNotes, pinLevel, drawTool, wallTool, wallRecord, drawSelection, drawRecord, handoutUrl: images['green.png'], board, history, map, record, snapping, gmGrey, gmHiddenLook: { GM_HIDDEN_LOOK, GM_UNSEEN_STRENGTH }, panel, rules, doorProps, doorFlips, wallHeights, windowSpans, wallWidthsKept, modes, props, shapes, groundState, stored, project, hero, QUALITY, Raycaster: THREE.Raycaster, Vector3: THREE.Vector3, Box3: THREE.Box3, Matrix4: THREE.Matrix4, Quaternion: THREE.Quaternion, insideFog, dice, loot, lootSaves, lootFiles, assets, noAtlasAssets, assetErrors, hostBar, mapName, HOST_BAR_LABELS, spawned, openedMaps, palette, paletteCalls, paletteAtlas: { calls: paletteAtlasCalls, state: () => paletteAtlasState, settings: paletteSettingsState }, chooseAction, ready: true } });
+  Object.assign(window, { boardTest: { widgets, initiativeRules: rules.initiative, trackerSettings, partyState, bannerSwitch, followState, announce, gmViewSwitch, pointer, hotkeyHelp, backgrounds, backgroundFiles, backgroundsReady, backgroundKit: { DEFAULT_BACKGROUND, emptyLayers, TERRAINS, backgroundFrame }, openBackgroundEditor, closeBackgroundEditor, backgroundEditor: null, studio: cutsceneHarness, api: { cutscene: channel },Board, FreeCamera, fog: { offers: fogOffers, state: fogState, record: () => fogRecord, reset: () => setFog({}) }, host, sounds, SoundEngine, CustomSounds, CATALOG, loadSound, DEFAULT_SOUND_SETTINGS, controlled, mountSoundControl, webSound, materialDrag, setHeroBase: (base: 'none' | 'round' | 'square') => { heroBase = base; board.refresh(); }, readMap, renderBoardCard, images, boardDice, savedState, savedTour, savedSettings, savedListeners, atlasBus, atlasListeners, otherAtlas, useAtlasView, atlasRolls, diceWarnings, setHosting: (on: boolean) => { hosting = on; board.refreshToolbar(); }, setSpellNotes, setLiquids, liquids: () => liquids, spellReaches: (spell: Spell, x: number, h: number, y: number) => { const shown = (board as unknown as { map: BoardMap; mapSize: { width: number; height: number } | null }); return spellReaches(spell, new THREE.Vector3(x, h, y), shown.map.walls, { size: shown.mapSize, cell: shown.map.grid.size }); }, keptMeasures: () => keptMeasures, measureEdit, setKeptMeasures: (list: BoardMeasure[]) => { keptMeasures = list; syncKeptMeasures(); }, clearKeptMeasures: () => { keptMeasures = []; syncKeptMeasures(); }, measureTool: () => measureTool, pinTool, pinStore, weatherRecord, fogLookRecord, bucketSwitch, atlasPour: async (points: { x: number; y: number }[]) => { const picture = (board as unknown as { bucketPicture(): never }).bucketPicture(); const state = pinStore.getState() as never; return picture ? pouredFloor(bucketMapOf(picture), points, { radius: roomSizesOf(state).bucketRadius, cell: 70, sensitivity: (pinStore.getState() as { roomTool: { bucketSensitivity: number } }).roomTool.bucketSensitivity }) : null; }, deviceProfile, explored, engine, pinRecord, pinNotes, pinLevel, drawTool, wallTool, wallRecord, drawSelection, drawRecord, handoutUrl: images['green.png'], board, history, map, record, snapping, gmGrey, gmHiddenLook: { GM_HIDDEN_LOOK, GM_UNSEEN_STRENGTH }, panel, rules, doorProps, doorFlips, wallHeights, windowSpans, wallWidthsKept, modes, props, shapes, groundState, stored, project, hero, QUALITY, Raycaster: THREE.Raycaster, Vector3: THREE.Vector3, Box3: THREE.Box3, Matrix4: THREE.Matrix4, Quaternion: THREE.Quaternion, insideFog, dice, loot, lootSaves, lootFiles, assets, noAtlasAssets, assetErrors, hostBar, mapName, HOST_BAR_LABELS, spawned, openedMaps, palette, paletteCalls, paletteAtlas: { calls: paletteAtlasCalls, state: () => paletteAtlasState, settings: paletteSettingsState }, chooseAction, ready: true } });
   Object.assign((window as unknown as { boardTest: object }).boardTest, { setMeasurement: (over: Record<string, unknown>) => { measurementOver = over; board.refreshToolbar(); }, setToolbarAutoHide: (on: boolean) => { toolbarAutoHide = on; board.syncToolbarAutoHide(); } });
 }
 
