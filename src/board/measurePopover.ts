@@ -15,6 +15,7 @@ import { readMeasure } from '../atlasPort/app/measure/keptMeasures';
 import { canBeDarkness, effectChoice, startingLight } from '../atlasPort/app/measure/measureLights';
 import type { LightEmission } from '../atlasPort/app/types/lightingTypes';
 import { at } from '../atlasPort/atlasText';
+import { placeLightPopover, type PopoverChoice } from '../atlasPort/app/pixi/lighting/lightPopoverPlacement';
 import { LightFieldsRoot } from './measureLightFields';
 import type { FollowState } from './measureEdit';
 import type { MeasureRecord } from '../../packages/atlas-host/src/spellMeasure';
@@ -75,6 +76,10 @@ function make<K extends keyof HTMLElementTagNameMap>(parent: Element | null, tag
 
 let nextId = 0;
 
+/** Between the badge's edge and the popover (Atlas's `GAP`), and the badge's radius on screen (`HANDLE_RADIUS`). */
+const GAP = 12;
+const MARKER_RADIUS = 10;
+
 export class MeasurePopover {
   /** The element that stands over the board: Tabletop's root, inside which Atlas's restated styles hold. */
   readonly element: HTMLElement;
@@ -84,6 +89,9 @@ export class MeasurePopover {
   /** The measurement as it was last shown, and the light's fields (Atlas's own, in React) while an area is giving light. */
   private record: (MeasureRecord & Record<string, unknown>) | null = null;
   private fields: LightFieldsRoot | null = null;
+  /** Where the popover stands beside its badge, and the height it had when it took its place; none until it is placed. */
+  private choice: PopoverChoice | null = null;
+  private level = 0;
 
   constructor(private readonly parent: HTMLElement, private readonly deps: MeasurePopoverDeps) {
     this.element = make(parent, 'div', 'atlas-tabletop-atlas atlas-vtt-plugin atlas-tabletop-atlas-ui atlas-tabletop-measure-popover');
@@ -117,6 +125,8 @@ export class MeasurePopover {
     const key = JSON.stringify([id, record.shape, record.color, record.effect, record.hidden, record.walls, record.width, this.deps.canUpdate(), this.deps.tokensIn(id), lit, this.deps.canUpdate() ? this.deps.follow(id) : null, light === null ? 'none' : light.darkness ? 'dark' : 'light']);
     this.record = record;
     const moved = this.shownId !== id;
+    // Another measurement's popover is placed anew, on the best side for that badge.
+    if (moved) this.choice = null;
     this.shownId = id;
     this.element.hidden = false;
     if (key === this.shownKey) { this.showFields(); return; }
@@ -135,23 +145,31 @@ export class MeasurePopover {
     this.shownId = null;
     this.shownKey = '';
     this.record = null;
+    this.choice = null;
     this.element.hidden = true;
     this.dropFields();
     this.panel.replaceChildren();
   }
 
-  /** Puts the popover beside its handle at screen point (`x`, `y`) of the board (pixels from the board's top left), kept inside `area` and clear of `inset`. */
-  place(x: number, y: number, area: { width: number; height: number }, inset: { top: number; bottom: number }): void {
-    const width = this.panel.offsetWidth || 272;
-    const height = this.panel.offsetHeight || 200;
-    const gap = 12 + 10;
-    const margin = 8;
-    // Right of the badge where there is room, else left; level with it, kept in the free part of the board.
-    let left = x + gap;
-    if (left + width > area.width - margin) left = x - gap - width;
-    left = Math.max(margin, Math.min(area.width - width - margin, left));
-    const top = Math.max(inset.top + margin, Math.min(area.height - inset.bottom - height - margin, y - 20));
-    this.panel.style.translate = `${Math.round(left)}px ${Math.round(top)}px`;
+  /**
+   * Puts the popover beside its badge at screen point (`x`, `y`) of the board (pixels from the board's top left), as Atlas's
+   * `placeLightPopover` does: on the roomier side of the badge, or the other, below or above where that does not fit, clear of the
+   * measurement's other handles (`handles`, the same pixels), kept inside `area` and clear of `inset`. It keeps its side while that
+   * holds, so it does not jump as the camera moves, and, a measurement's own height changing where it stands, its top edge.
+   */
+  place(x: number, y: number, area: { width: number; height: number }, inset: { top: number; bottom: number }, handles: readonly { x: number; y: number }[] = []): void {
+    const size = { width: this.panel.offsetWidth || 272, height: this.panel.offsetHeight || 200 };
+    if (!this.choice) this.level = size.height;
+    const input = { anchor: { x, y }, markerClearance: MARKER_RADIUS + GAP, ringClearance: GAP, bright: 0, handles, size, area, inset };
+    let placement = placeLightPopover({ ...input, level: this.level, current: this.choice });
+    if (this.choice && !placement.kept) {
+      // Its place no longer holds: it goes to the best one for the badge and the handles as they are now.
+      this.level = size.height;
+      placement = placeLightPopover({ ...input, level: this.level, current: null });
+    }
+    this.choice = placement.choice;
+    this.panel.style.translate = `${placement.x}px ${placement.y}px`;
+    this.panel.style.transformOrigin = `${placement.origin.x}px ${placement.origin.y}px`;
   }
 
   private key(event: KeyboardEvent): void {

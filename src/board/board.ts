@@ -5933,8 +5933,13 @@ ${imagePath ?? ''}`;
     const rect = this.canvas.getBoundingClientRect();
     const box = this.container.getBoundingClientRect();
     const bar = this.container.querySelector<HTMLElement>('.atlas-tabletop-toolbar')?.getBoundingClientRect();
+    // The measurement's other handles (its far end, its turn handle) are kept clear of, as the rings' handles are of a light's popover.
+    const handles = this.measureHandles.places().filter((place) => place.id === id && place.part !== 'origin').map((place) => {
+      const at = new THREE.Vector3(place.x, 1.4, place.y).project(this.view);
+      return { x: rect.left + ((at.x + 1) / 2) * rect.width - box.left, y: rect.top + ((1 - at.y) / 2) * rect.height - box.top };
+    });
     popover.place(rect.left + ((on.x + 1) / 2) * rect.width - box.left, rect.top + ((1 - on.y) / 2) * rect.height - box.top,
-      { width: box.width, height: box.height }, { top: 0, bottom: bar && bar.height > 0 ? Math.max(0, box.bottom - bar.top) : 0 });
+      { width: box.width, height: box.height }, { top: 0, bottom: bar && bar.height > 0 ? Math.max(0, box.bottom - bar.top) : 0 }, handles);
   }
 
   /** Takes a kept measurement off the map (one undo step); its popover closes with it. */

@@ -9231,9 +9231,10 @@ feature('measure edit: handles, popover, drag, Delete on kept measurements (Atla
   await page.keyboard.press('Escape');
   await wait(100);
   // A click on another handle moves the popover there; a press elsewhere closes it.
+  // (The line's popover stands left of its badge, clear of its far handles, and may lie over the cone's badge: the circle's is clear.)
   await click('l');
-  await click('a');
-  check('measure edit: a click on another measurement moves the popover there', (await state()).open === 'a');
+  await click('c');
+  check('measure edit: a click on another measurement moves the popover there', (await state()).open === 'c');
   await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.9);
   await wait(200);
   check('measure edit: a press elsewhere closes the popover', (await state()).open === null);
@@ -18766,6 +18767,64 @@ feature('area aura follow row', async ({ page }) => {
   await wait(450);
   const freed = await record('on');
   check('area aura follow row: off lets it go where it lies', freed.follows === undefined && freed.anchor === undefined && freed.points[0].x === info.x, JSON.stringify(freed));
+  await page.keyboard.press('Escape');
+  await keep([]);
+});
+
+// The popover stands beside its badge as Atlas's `placeLightPopover` puts a light's: on the roomier side, clear of the measurement's other handles, on its side while that holds.
+feature('area popover place', async ({ page, shot }) => {
+  const { tool, keep, area } = areaLightHelpers(page);
+  await tool(() => { const { modes, board, measureEdit } = window.boardTest; modes.on = true; modes.mode = 'play'; measureEdit.update = true; board.tools.select('move'); board.toolsChanged(); board.closeMeasurePopover(); board.camera.goal.yaw = 0; board.camera.goal.pitch = 0.9; board.camera.goal.target.x = 560; board.camera.goal.target.z = 560; board.camera.goal.distance = 1100; board.camera.snap(); board.wake(true); });
+  await keep([
+    area('left', 'cone', [{ x: 150, y: 560 }, { x: 290, y: 560 }]),
+    area('right', 'cone', [{ x: 960, y: 560 }, { x: 820, y: 560 }]),
+    area('near', 'cone', [{ x: 500, y: 700 }, { x: 640, y: 700 }]),
+  ]);
+  await wait(600);
+  const screen = (id, part) => tool(([id, part]) => {
+    const { board, Vector3 } = window.boardTest;
+    board.applyView();
+    const rect = board.canvas.getBoundingClientRect();
+    const place = board.measureHandles.places().find((entry) => entry.id === id && entry.part === part);
+    if (!place) return null;
+    const on = new Vector3(place.x, 1.4, place.y).project(board.view);
+    return { x: rect.left + ((on.x + 1) / 2) * rect.width, y: rect.top + ((1 - on.y) / 2) * rect.height };
+  }, [id, part]);
+  const panel = () => tool(() => { const el = document.querySelector('.atlas-measure-popover'); return el ? el.getBoundingClientRect().toJSON() : null; });
+  const open = async (id) => {
+    await page.waitForFunction((id) => window.boardTest.board.measureHandles.places().some((place) => place.id === id), id, { timeout: 5000 });
+    const at = await screen(id, 'origin');
+    await page.mouse.click(at.x, at.y);
+    await page.waitForSelector('.atlas-measure-popover', { timeout: 3000 });
+    await wait(400);
+  };
+  await open('left');
+  let box = await panel(); let badge = await screen('left', 'origin');
+  check('area popover place: a badge on the left of the board has its popover on the right of it', box.left > badge.x, JSON.stringify({ box, badge }));
+  await page.keyboard.press('Escape');
+  await wait(200);
+  await open('right');
+  box = await panel(); badge = await screen('right', 'origin');
+  check('area popover place: a badge on the right has it on the left', box.right < badge.x, JSON.stringify({ box, badge }));
+  await page.keyboard.press('Escape');
+  await wait(200);
+  // The far end lies to the right of this badge: the popover keeps clear of it.
+  await open('near');
+  box = await panel(); badge = await screen('near', 'origin');
+  const end = await screen('near', 'end');
+  const covers = end.x > box.left - 12 && end.x < box.right + 12 && end.y > box.top - 12 && end.y < box.bottom + 12;
+  check('area popover place: the popover covers neither the far-end handle nor the turn handle of its measurement', !covers, JSON.stringify({ box, end, badge }));
+  const turn = await screen('near', 'turn');
+  check('area popover place: nor the turn handle', !(turn.x > box.left - 12 && turn.x < box.right + 12 && turn.y > box.top - 12 && turn.y < box.bottom + 12), JSON.stringify({ box, turn }));
+  await shot('area-popover-place');
+  // A small move of the camera leaves it where it is (its side holds).
+  await tool(() => { const { board } = window.boardTest; board.camera.goal.target.x += 12; board.camera.snap(); board.wake(true); });
+  await wait(400);
+  const after = await panel();
+  const badgeAfter = await screen('near', 'origin');
+  check('area popover place: a small pan keeps it on the same side of its badge', Math.sign(after.left - badgeAfter.x) === Math.sign(box.left - badge.x) && Math.abs(after.top - box.top) < 20, JSON.stringify({ box, after }));
+  const inside = await tool(() => { const b = window.boardTest.board.canvas.getBoundingClientRect(); return { w: b.width, h: b.height }; });
+  check('area popover place: it stays inside the board', after.left >= 0 && after.right <= inside.w && after.top >= 0 && after.bottom <= inside.h + 1, JSON.stringify({ after, inside }));
   await page.keyboard.press('Escape');
   await keep([]);
 });
