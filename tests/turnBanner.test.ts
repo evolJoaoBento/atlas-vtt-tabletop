@@ -151,7 +151,7 @@ test('a combatant on another floor is followed there: its floor first, once, and
   assert.deepEqual([shown.length, followed], [2, ['b', 'a']], 'no switch where the floor is shown');
 });
 
-test('the camera comes in to Atlas's readable token width and never out', () => {
+test('the camera comes in to the readable token width and never out', () => {
   // 62 world px across, a 640 px tall view, a 35 degree lens: 40 px wide at about 1574 away
   const at = (current: number, min = 180): number => readableDistance(62, 640, 35, current, min);
   assert.ok(Math.abs(at(4000) - 1573.1) < 1, 'from far it comes to the readable distance');
