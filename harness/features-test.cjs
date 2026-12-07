@@ -9198,7 +9198,7 @@ feature('measure edit: handles, popover, drag, Delete on kept measurements (Atla
       width: !!panel.querySelector('.atlas-dungeon-stepper'), pos: panel.getBoundingClientRect().toJSON(), open: window.boardTest.board.measureOpen,
     } : null;
   });
-  check("measure edit: a click on a handle opens the measurement's popover (colour, effects, the light switch, two more switches, Delete)", !!opened && opened.label === 'Measurement' && opened.swatches >= 8 && opened.effects === 7 && opened.switches === 3 && opened.del.includes('Delete') && opened.select && !opened.width && opened.open === 'a', JSON.stringify(opened));
+  check("measure edit: a click on a handle opens the measurement's popover (colour, effects, the light switch, three more switches, Delete)", !!opened && opened.label === 'Measurement' && opened.swatches >= 8 && opened.effects === 7 && opened.switches === 4 && opened.del.includes('Delete') && opened.select && !opened.width && opened.open === 'a', JSON.stringify(opened));
   const box = await page.locator('canvas').first().boundingBox();
   check('measure edit: the popover stands inside the board, beside its handle', !!opened && opened.pos.left >= box.x - 1 && opened.pos.right <= box.x + box.width + 1 && opened.pos.top >= box.y - 1 && opened.pos.bottom <= box.y + box.height + 1 && (opened.pos.left > badge.x || opened.pos.right < badge.x), JSON.stringify({ pos: opened?.pos, badge, box }));
   await shot('measure-popover');
@@ -18659,6 +18659,113 @@ feature('area light popover', async ({ page, shot }) => {
   r = await rows();
   const unlit = r.sw.find((s) => s.name === 'switch-light');
   check('area light popover: on an unlit scene the switch is shown disabled and says dynamic lighting is off', unlit.disabled && unlit.title === 'Dynamic lighting is off', JSON.stringify(unlit));
+  await page.keyboard.press('Escape');
+  await keep([]);
+});
+
+// An aura (Atlas 0.19: a circle that follows a token): its Follows token row, its light moving with the token, its far handle.
+feature('area aura', async ({ page, shot }) => {
+  const { tool, dark, keep, area, lamps } = areaLightHelpers(page);
+  await dark(0.1);
+  const info = await tool(() => { const { board } = window.boardTest; const token = board.map.tokens.find((one) => !one.hidden && !one.offMap) ?? board.map.tokens[0]; return { id: token.id, x: token.x, y: token.y, size: token.size, cell: board.map.grid.size }; });
+  await tool(() => { const { modes, board, measureEdit } = window.boardTest; modes.on = true; modes.mode = 'play'; measureEdit.update = true; board.tools.select('move'); board.toolsChanged(); board.closeMeasurePopover(); });
+  const rim = (info.size * 2 - 1) * info.cell / 2;
+  const aura = (extra = {}) => area('halo', 'circle', [{ x: info.x, y: info.y }, { x: info.x + rim + 2 * info.cell, y: info.y }], { follows: info.id, aura: 10, color: '#ffaa33', ...extra });
+  const light = { bright: 5, dim: 15, color: '#ffaa33', intensity: 1, animation: 'none' };
+  const spotOf = (id, part) => tool(([id, part]) => {
+    const { board, Vector3 } = window.boardTest;
+    board.applyView();
+    const rect = board.canvas.getBoundingClientRect();
+    const place = board.measureHandles.places().find((entry) => entry.id === id && entry.part === part);
+    if (!place) return null;
+    const on = new Vector3(place.x, 1.4, place.y).project(board.view);
+    return { x: rect.left + ((on.x + 1) / 2) * rect.width, y: rect.top + ((1 - on.y) / 2) * rect.height, mapX: place.x, mapY: place.y };
+  }, [id, part]);
+  const record = (id) => tool((id) => window.boardTest.keptMeasures().find((entry) => entry.id === id)?.record ?? null, id);
+  const switches = () => tool(() => [...document.querySelectorAll('.atlas-measure-popover [role="switch"]')].map((el) => ({ name: el.dataset.control, label: document.getElementById(el.getAttribute('aria-labelledby'))?.textContent, on: el.getAttribute('aria-checked') === 'true', disabled: el.getAttribute('aria-disabled') === 'true', title: el.title })));
+  await keep([aura({ light })]);
+  await wait(900);
+  const lamp = (await lamps()).find((l) => l.id === 'measure:halo');
+  check('area aura: an aura that gives light shines from its token', !!lamp && Math.abs(lamp.x - info.x) < 1 && Math.abs(lamp.y - info.y) < 1, JSON.stringify({ lamp, info }));
+  await shot('area-aura-light');
+  // The token moves, the aura and its light with it.
+  await tool((info) => { const { board } = window.boardTest; const token = board.map.tokens.find((one) => one.id === info.id); board.changeToken(info.id, { ...token, x: info.x + 210, y: info.y + 140 }); window.boardTest.setKeptMeasures(window.boardTest.keptMeasures()); }, info);
+  await wait(900);
+  const moved = (await lamps()).find((l) => l.id === 'measure:halo');
+  const marks = await tool(() => window.boardTest.board.areaState().length);
+  check('area aura: the light follows its token when the token is moved', !!moved && Math.abs(moved.x - (info.x + 210)) < 1 && Math.abs(moved.y - (info.y + 140)) < 1, JSON.stringify({ moved }));
+  await tool((info) => { const { board } = window.boardTest; const token = board.map.tokens.find((one) => one.id === info.id); board.changeToken(info.id, { ...token, x: info.x, y: info.y }); window.boardTest.setKeptMeasures(window.boardTest.keptMeasures()); }, info);
+  await wait(500);
+  // Its far handle changes how far it reaches.
+  const end = await spotOf('halo', 'end');
+  check('area aura: an aura has a far handle on its outline, and a badge', !!end && Math.abs(end.mapX - (info.x + rim + 2 * info.cell)) < 1 && (await spotOf('halo', 'origin')) !== null && (await spotOf('halo', 'turn')) === null, JSON.stringify(end));
+  await page.mouse.move(end.x, end.y);
+  await page.mouse.down();
+  await page.mouse.move(end.x + 40, end.y, { steps: 4 });
+  await page.mouse.move(end.x + 80, end.y, { steps: 4 });
+  const before = await record('halo');
+  check('area aura: while the far handle is dragged nothing is written', before.aura === 10, JSON.stringify(before));
+  await page.mouse.up();
+  await wait(500);
+  const wider = await record('halo');
+  check('area aura: let go, the reach and the two points are written once, in whole cells (more than before)', wider.aura > 10 && wider.aura % 5 === 0 && wider.points[0].x === info.x && wider.points[1].x > info.x + rim + 2 * info.cell, JSON.stringify(wider));
+  const lampWide = (await lamps()).find((l) => l.id === 'measure:halo');
+  check('area aura: its light is unchanged by the reach (the light has its own ranges)', lampWide.bright === 5 && lampWide.dim === 15);
+  // The popover's Follows token row.
+  await tool(() => window.boardTest.board.closeMeasurePopover());
+  const badge = await spotOf('halo', 'origin');
+  await page.mouse.click(badge.x, badge.y);
+  await wait(400);
+  let rows = await switches();
+  const row = rows.find((s) => s.name === 'switch-follows');
+  check('area aura: an aura\'s popover shows Follows token on', !!row && row.label === 'Follows token' && row.on && !row.disabled, JSON.stringify(rows));
+  await shot('area-aura-popover');
+  await page.click('.atlas-measure-popover [data-control="switch-follows"]');
+  await wait(500);
+  const let_go = await record('halo');
+  check('area aura: switching it off lets it go as the circle round its token (no follows, no aura, its points where it lies)', let_go.follows === undefined && let_go.aura === undefined && let_go.points[0].x === info.x && let_go.points[1].x > info.x + rim, JSON.stringify(let_go));
+  await page.keyboard.press('Escape');
+  await keep([]);
+});
+
+feature('area aura follow row', async ({ page }) => {
+  const { tool, keep, area } = areaLightHelpers(page);
+  const info = await tool(() => { const { board } = window.boardTest; const token = board.map.tokens.find((one) => !one.hidden && !one.offMap) ?? board.map.tokens[0]; return { id: token.id, x: token.x, y: token.y, size: token.size, cell: board.map.grid.size }; });
+  await tool(() => { const { modes, board, measureEdit } = window.boardTest; modes.on = true; modes.mode = 'play'; measureEdit.update = true; board.tools.select('move'); board.toolsChanged(); board.closeMeasurePopover(); });
+  await keep([area('on', 'cone', [{ x: info.x, y: info.y }, { x: info.x + 140, y: info.y }]), area('off', 'square', [{ x: 455, y: 595 }, { x: 595, y: 735 }])]);
+  await wait(600);
+  const open = async (id) => {
+    const at = await tool((id) => {
+      const { board, Vector3 } = window.boardTest;
+      board.applyView();
+      const rect = board.canvas.getBoundingClientRect();
+      const place = board.measureHandles.places().find((entry) => entry.id === id && entry.part === 'origin');
+      const on = new Vector3(place.x, 1.4, place.y).project(board.view);
+      return { x: rect.left + ((on.x + 1) / 2) * rect.width, y: rect.top + ((1 - on.y) / 2) * rect.height };
+    }, id);
+    await page.mouse.click(at.x, at.y);
+    await page.waitForSelector('.atlas-measure-popover [data-control="switch-follows"]', { timeout: 3000 });
+    await wait(250);
+  };
+  const row = () => tool(() => { const el = document.querySelector('.atlas-measure-popover [data-control="switch-follows"]'); return el ? { label: document.getElementById(el.getAttribute('aria-labelledby'))?.textContent, on: el.getAttribute('aria-checked') === 'true', disabled: el.getAttribute('aria-disabled') === 'true', title: el.title } : null; });
+  const record = (id) => tool((id) => window.boardTest.keptMeasures().find((entry) => entry.id === id)?.record ?? null, id);
+  await open('off');
+  const none = await row();
+  check('area aura follow row: a measurement that starts on no token shows the switch off and says why it cannot be switched', !!none && !none.on && none.disabled && none.title === 'It starts on no token', JSON.stringify(none));
+  await page.keyboard.press('Escape');
+  await wait(200);
+  await open('on');
+  const start = await row();
+  check('area aura follow row: one that starts on a token has it ready', !!start && !start.on && !start.disabled, JSON.stringify(start));
+  await page.click('.atlas-measure-popover [data-control="switch-follows"]');
+  await wait(450);
+  const grouped = await record('on');
+  check('area aura follow row: switching it on groups it with that token (follows, and the anchor where the token stood)', grouped.follows === info.id && grouped.anchor && grouped.anchor.x === info.x && grouped.anchor.y === info.y, JSON.stringify(grouped));
+  check('area aura follow row: the switch then shows on', (await row())?.on === true);
+  await page.click('.atlas-measure-popover [data-control="switch-follows"]');
+  await wait(450);
+  const freed = await record('on');
+  check('area aura follow row: off lets it go where it lies', freed.follows === undefined && freed.anchor === undefined && freed.points[0].x === info.x, JSON.stringify(freed));
   await page.keyboard.press('Escape');
   await keep([]);
 });

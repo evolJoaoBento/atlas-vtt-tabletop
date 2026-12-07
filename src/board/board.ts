@@ -165,11 +165,12 @@ import { measureWhileHeld } from '../atlasPort/measureWhileHeld';
 import { nextBoardMeasureMode } from './boardHotkeys';
 import type { MeasureChange } from './boardMeasures';
 import { LIVE_DISSOLVE_MS, MEASURE_FADE_MS, releaseKeeps, releasedAlpha } from './measureRelease';
-import { deleteTargetOf, dragPoints, editableMeasures, handleSpots, hitHandle, mayEditMeasures, samePoints, type Handle, type HandleRef } from './measureEdit';
+import { auraReach, deleteTargetOf, dragPoints, editableMeasures, followChange, followOf, handleSpots, hitHandle, mayEditMeasures, samePoints, tokenUnder, type Handle, type HandleRef } from './measureEdit';
 import { MeasureHandleMarks, type HandleItem } from './measureHandleMarks';
 import { MeasurePopover } from './measurePopover';
 import { followedToken, placedMeasure } from './boardMeasures';
 import type { FogOperation } from './fog';
+import type { MeasureRecord } from '../../packages/atlas-host/src/spellMeasure';
 import { unitLabelFor } from '../atlasPort/app/grid/measurementFormat';
 import { unitScaleOf } from '../atlasPort/app/lighting/lightingUnits';
 import { sameAreaLights } from './areaLights';
@@ -5691,7 +5692,7 @@ ${imagePath ?? ''}`;
   /** The measurement whose popover is open. */
   private measureOpen: string | null = null;
   /** Where a measurement being dragged lies now; kept after the let-go until Atlas's store answers with the new points. */
-  private measurePreview: { id: string; points: Array<{ x: number; y: number }>; settled: { measures: unknown; until: number } | null } | null = null;
+  private measurePreview: { id: string; points: Array<{ x: number; y: number }>; /** An aura's reach (game units) as its far handle takes it. */ aura?: number; settled: { measures: unknown; until: number } | null } | null = null;
   private measurePopoverView: MeasurePopover | null = null;
   /** The press that closed the popover, which the Measure tool then starts no measurement with. */
   private measureClosedBy: Event | null = null;
@@ -5794,6 +5795,18 @@ ${imagePath ?? ''}`;
     const at = this.boardPoint(event.clientX, event.clientY);
     if (!map || !entry || !at || !press.grabbed) return;
     const grid = map.grid;
+    // An aura lies where its token stands: its far handle changes how far it reaches (Atlas's `AuraDragSetting`), nothing else drags.
+    const bearer = followedToken(entry.record);
+    if (bearer !== null) {
+      const token = map.tokens.find(({ id }) => id === bearer);
+      if (press.ref.part !== 'end' || !token) return;
+      const reach = auraReach(entry.record, token, { x: at.x - press.grabbed.x, y: at.y - press.grabbed.y }, { size: grid.size, snap: grid.enabled && grid.snap, unitDistance: this.measurementUnit() }, event.altKey);
+      const shown = this.measurePreview?.id === entry.id ? this.measurePreview : null;
+      if (!reach || (samePoints(reach.points, shown?.points ?? entry.record.points) && reach.aura === (shown?.aura ?? (entry.record as { aura?: unknown }).aura))) return;
+      this.measurePreview = { id: entry.id, points: reach.points, aura: reach.aura, settled: null };
+      this.wake();
+      return;
+    }
     const points = dragPoints(entry.record, press.ref.part, { x: at.x - press.grabbed.x, y: at.y - press.grabbed.y },
       { type: grid.type, size: grid.size, offsetX: grid.offsetX, offsetY: grid.offsetY, snap: grid.enabled && grid.snap }, event.altKey, press.from);
     // Snapped, most moves of the pointer leave it where it is; an aura has no drag.
@@ -5810,7 +5823,7 @@ ${imagePath ?? ''}`;
       if (commit && preview && preview.id === press.ref.id) {
         // Shown where it was let go until Atlas's store answers.
         preview.settled = { measures: this.map?.measures, until: performance.now() + 1500 };
-        this.host.updateMeasure?.(preview.id, { points: preview.points.map(({ x, y }) => ({ x, y })) });
+        this.host.updateMeasure?.(preview.id, { points: preview.points.map(({ x, y }) => ({ x, y })), ...(preview.aura !== undefined ? { aura: preview.aura } : {}) });
       } else {
         this.measurePreview = null;
       }
@@ -5863,6 +5876,20 @@ ${imagePath ?? ''}`;
       selectTokens: (measure) => this.selectTokensIn(measure),
       lineWidthChosen: (cells) => { this.host.setMeasureTool?.({ lineWidth: cells }); },
       distanceText: (cells) => { const size = this.map?.grid.size ?? 70; return this.distanceLabel([{ x: 0, y: 0 }, { x: cells * size, y: 0 }]); },
+      follow: (measure) => {
+        const entry = this.map?.measures.find(({ id }) => id === measure);
+        return entry ? followOf(entry.record, this.tokenUnderMeasure(entry.record)?.id ?? null) : { on: false, under: false };
+      },
+      setFollow: (measure, on) => {
+        const entry = this.map?.measures.find(({ id }) => id === measure);
+        const map = this.map;
+        if (!entry || !map) return;
+        const bearer = followedToken(entry.record);
+        const token = bearer === null ? null : map.tokens.find(({ id }) => id === bearer) ?? null;
+        const grid = { type: map.grid.type, size: map.grid.size, offsetX: map.grid.offsetX, offsetY: map.grid.offsetY, snapToGrid: map.grid.enabled && map.grid.snap };
+        const change = followChange(entry.record, on, this.tokenUnderMeasure(entry.record), { token, grid, unitDistance: this.measurementUnit() });
+        if (change) this.host.updateMeasure?.(measure, change);
+      },
       light: () => {
         const measurement = this.host.measurement();
         const unitDistance = measurement.unitDistance > 0 ? measurement.unitDistance : 5;
@@ -5878,6 +5905,21 @@ ${imagePath ?? ''}`;
       close: () => { this.closeMeasurePopover(); this.canvas.focus(); },
     });
     this.measurePopoverView.show(id, entry.record as never);
+  }
+
+  /** Game units one cell spans, as the map measures. */
+  private measurementUnit(): number {
+    const { unitDistance } = this.host.measurement();
+    return unitDistance > 0 ? unitDistance : 5;
+  }
+
+  /** The token a measurement starts on (the one it would follow), as Atlas finds it. */
+  private tokenUnderMeasure(record: MeasureRecord): BoardToken | null {
+    const map = this.map;
+    if (!map) return null;
+    const grid = { type: map.grid.type, size: map.grid.size, offsetX: map.grid.offsetX, offsetY: map.grid.offsetY, snapToGrid: map.grid.enabled && map.grid.snap };
+    const id = tokenUnder(record, map.tokens.filter((token) => !token.offMap && !token.offLevel), grid);
+    return id === null ? null : map.tokens.find((token) => token.id === id) ?? null;
   }
 
   /** Keeps the open popover beside its measurement's badge, clear of the toolbar. */
@@ -6083,8 +6125,8 @@ ${imagePath ?? ''}`;
   }
 
   /** The lamps the kept areas give now: for a look in tests. */
-  areaLightState(): Array<{ id: string; bright: number; dim: number; darkness: boolean; color: string; animation: string; angle: number | null; area: boolean }> {
-    return this.areaLights.map((light) => ({ id: light.id, bright: light.bright, dim: light.dim, darkness: light.darkness, color: light.color, animation: light.animation, angle: light.angle, area: light.area !== undefined }));
+  areaLightState(): Array<{ id: string; x: number; y: number; bright: number; dim: number; darkness: boolean; color: string; animation: string; angle: number | null; area: boolean }> {
+    return this.areaLights.map((light) => ({ id: light.id, x: light.x, y: light.y, bright: light.bright, dim: light.dim, darkness: light.darkness, color: light.color, animation: light.animation, angle: light.angle, area: light.area !== undefined }));
   }
 
   /** The scene's lasting templates, from Connect. */

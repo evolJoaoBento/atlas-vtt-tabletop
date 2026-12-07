@@ -16,6 +16,7 @@ import { canBeDarkness, effectChoice, startingLight } from '../atlasPort/app/mea
 import type { LightEmission } from '../atlasPort/app/types/lightingTypes';
 import { at } from '../atlasPort/atlasText';
 import { LightFieldsRoot } from './measureLightFields';
+import type { FollowState } from './measureEdit';
 import type { MeasureRecord } from '../../packages/atlas-host/src/spellMeasure';
 import { t } from '../i18n';
 import { setSvg } from '../svg';
@@ -43,6 +44,9 @@ export interface MeasurePopoverDeps {
   distanceText(cells: number): string;
   /** What an area's light is sized and offered by (Atlas's `MeasureLook`): the scene is lit, the map's units, the accent as '#rrggbb', and Atlas's store (for the undo steps of a slider). */
   light(): MeasureLightSetting;
+  /** Whether a measurement follows a token (an aura, or one grouped with it) and whether it starts on one (Atlas's `FollowsToken`), and the switch's writes. */
+  follow(id: string): FollowState;
+  setFollow(id: string, on: boolean): void;
   close(): void;
 }
 
@@ -110,7 +114,7 @@ export class MeasurePopover {
     // The light's own values are not in it: a slider being dragged is rebuilt by no write of its own.
     const light = readEmission(record.light);
     const lit = this.deps.canUpdate() ? this.deps.light().lit : false;
-    const key = JSON.stringify([id, record.shape, record.color, record.effect, record.hidden, record.walls, record.width, this.deps.canUpdate(), this.deps.tokensIn(id), lit, light === null ? 'none' : light.darkness ? 'dark' : 'light']);
+    const key = JSON.stringify([id, record.shape, record.color, record.effect, record.hidden, record.walls, record.width, this.deps.canUpdate(), this.deps.tokensIn(id), lit, this.deps.canUpdate() ? this.deps.follow(id) : null, light === null ? 'none' : light.darkness ? 'dark' : 'light']);
     this.record = record;
     const moved = this.shownId !== id;
     this.shownId = id;
@@ -178,6 +182,9 @@ export class MeasurePopover {
       const section = make(this.panel, 'div', 'atlas-light-popover__section');
       this.switchRow(section, t('toolbar.measurePlayers'), 'players', record.hidden !== true, (players) => deps.update(id, { hidden: players ? undefined : true }));
       if (area) this.switchRow(section, t('measure.stopsAtWalls'), 'walls', record.walls !== false, (stops) => deps.update(id, { walls: stops ? undefined : false }));
+      // Atlas's `FollowsToken`: shown as it is, and says why it cannot be switched where the measurement starts on no token.
+      const follow = deps.follow(id);
+      this.switchRow(section, at('measure.followsToken'), 'follows', follow.on, (on) => deps.setFollow(id, on), follow.on || follow.under ? null : at('measure.noTokenUnder'));
       if (record.shape === 'line') this.lineWidth(section, id, record);
     } else {
       make(this.panel, 'p', 'atlas-light-popover__hint', t('measure.needsNewerAtlas'));

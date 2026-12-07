@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { spellToMeasure, type SpellLike } from '../packages/atlas-host/src/index';
 import type { AtlasView } from '../src/atlas';
-import { deleteTargetOf, dragPoints, editableMeasures, handleSpots, hitHandle, mayEditMeasures, turnSpot, type Handle } from '../src/board/measureEdit';
+import { auraReach, deleteTargetOf, dragPoints, editableMeasures, followChange, followOf, handleSpots, hitHandle, mayEditMeasures, tokenUnder, turnSpot, type Handle } from '../src/board/measureEdit';
 import type { BoardMeasure } from '../src/board/boardMeasures';
 import { TokenWriter } from '../src/board/tokenWriter';
 import { UndoHistory } from '../src/board/undoHistory';
@@ -23,7 +23,7 @@ test('every kept area, ruler and template has a handle; a cast spell, which has 
   assert.deepEqual(editableMeasures(list).map(({ id }) => id), ['a', 'b', 't']);
 });
 
-test('handles stand at the origin and, on an area, at its far end; a ruler has one; an aura only its badge', () => {
+test('handles stand at the origin and, on an area, at its far end; a ruler has one; an aura a badge on its token and a far end on its outline', () => {
   const cone = area('a', 'cone', [{ x: 100, y: 100 }, { x: 240, y: 100 }]);
   const ruler = area('b', 'ruler', [{ x: 10, y: 10 }, { x: 80, y: 80 }]);
   const aura = area('c', 'circle', [{ x: 300, y: 300 }, { x: 440, y: 300 }], { follows: 't1', aura: 2 });
@@ -34,7 +34,7 @@ test('handles stand at the origin and, on an area, at its far end; a ruler has o
   // Beside its token, on its rim, not in its middle; it cannot be moved.
   assert.ok(badge && Math.hypot(badge.origin.x - 300, badge.origin.y - 300) > 30);
   assert.equal(badge?.drags, false);
-  assert.equal(badge?.end, null);
+  assert.deepEqual(badge?.end, { x: 440, y: 300 });
 });
 
 test('a measurement that starts on a token has its badge on the rim of the token, so the token keeps its middle', () => {
@@ -144,4 +144,44 @@ test('an update of a measurement Atlas no longer has is passed over, and an Atla
   const old = atlas('o.atlasmap', false);
   const oldWriter = new TokenWriter({ views: () => [old.view], held: async () => null });
   await assert.rejects(oldWriter.updateMeasure('o.atlasmap', 'm1', { hidden: true }), /measures/);
+});
+
+const aura = { shape: 'circle', follows: 't1', aura: 10, points: [{ x: 300, y: 300 }, { x: 475, y: 300 }] } as never;
+const token = { x: 300, y: 300, size: 1 };
+
+test('an aura\'s far handle changes how far it reaches, by whole cells where tokens stand on cells, along the way it lies', () => {
+  const setting = { size: 70, snap: true, unitDistance: 5 };
+  // Two cells (10 units) past the rim: the handle on the outline at 35 + 140. One cell further out is three cells.
+  const further = auraReach(aura, token, { x: 70, y: 40 }, setting, false)!;
+  assert.equal(further.aura, 15);
+  assert.deepEqual(further.points, [{ x: 300, y: 300 }, { x: 545, y: 300 }]);
+  // The same reach where it is not changed: nothing moves, and it is never under one cell.
+  assert.equal(auraReach(aura, token, { x: 3, y: 0 }, setting, false)!.aura, 10);
+  assert.equal(auraReach(aura, token, { x: -999, y: 0 }, setting, false)!.aura, 5);
+  // Free (Alt) or tokens off cells: to the tenth of a cell.
+  assert.equal(auraReach(aura, token, { x: 35, y: 0 }, { ...setting, snap: false }, false)!.aura, 12.5);
+  assert.equal(auraReach(aura, token, { x: 35, y: 0 }, setting, true)!.aura, 12.5);
+  // A measurement that is no aura has no reach to drag.
+  assert.equal(auraReach({ shape: 'circle', points: aura.points } as never, token, { x: 70, y: 0 }, setting, false), null);
+});
+
+test('Follows token: on groups a measurement with the token it starts on, off lets it go as it lies; an aura is let go as the circle it shows', () => {
+  const cone = { shape: 'cone', points: [{ x: 300, y: 300 }, { x: 440, y: 300 }] } as never;
+  const under = { id: 't1', x: 300, y: 300, rotation: 90 };
+  assert.deepEqual(followChange(cone, true, under, { token: null, grid: { type: 'square', size: 70, offsetX: 0, offsetY: 0 }, unitDistance: 5 }), { follows: 't1', anchor: { x: 300, y: 300, rotation: 90 } });
+  assert.equal(followChange(cone, true, null, { token: null, grid: { type: 'square', size: 70, offsetX: 0, offsetY: 0 }, unitDistance: 5 }), null, 'it starts on no token');
+  const grouped = { ...(cone as object), follows: 't1', anchor: { x: 300, y: 300, rotation: 90 } } as never;
+  assert.deepEqual(followChange(grouped, false, under, { token: null, grid: { type: 'square', size: 70, offsetX: 0, offsetY: 0 }, unitDistance: 5 }), { follows: undefined, anchor: undefined });
+  assert.equal(followChange(grouped, true, under, { token: null, grid: { type: 'square', size: 70, offsetX: 0, offsetY: 0 }, unitDistance: 5 }), null, 'already grouped');
+  const let_go = followChange(aura, false, null, { token, grid: { type: 'square', size: 70, offsetX: 0, offsetY: 0 }, unitDistance: 5 })!;
+  assert.deepEqual(Object.keys(let_go).sort(), ['aura', 'follows', 'points']);
+  assert.deepEqual(let_go.points, [{ x: 300, y: 300 }, { x: 475, y: 300 }]);
+  assert.deepEqual(followChange(aura, false, null, { token: null, grid: { type: 'square', size: 70, offsetX: 0, offsetY: 0 }, unitDistance: 5 }), { follows: undefined, aura: undefined });
+});
+
+test('the row says whether a measurement follows a token and whether it starts on one', () => {
+  assert.deepEqual(followOf(aura, null), { on: true, under: false });
+  assert.deepEqual(followOf({ shape: 'cone', points: [{ x: 0, y: 0 }, { x: 70, y: 0 }] } as never, 't1'), { on: false, under: true });
+  assert.equal(tokenUnder({ shape: 'cone', points: [{ x: 300, y: 300 }, { x: 440, y: 300 }] } as never, [{ id: 't1', x: 300, y: 300, size: 1 }], { type: 'square', size: 70, offsetX: 0, offsetY: 0 }), 't1');
+  assert.equal(tokenUnder({ shape: 'cone', points: [{ x: 900, y: 900 }, { x: 940, y: 900 }] } as never, [{ id: 't1', x: 300, y: 300, size: 1 }], { type: 'square', size: 70, offsetX: 0, offsetY: 0 }), null);
 });

@@ -7,7 +7,11 @@
  * Which measurements, where the handles stand, which handle a press lands on and what a drag changes are here; the board
  * draws and follows them (`measureHandleMarks.ts`, `board.ts`) and the popover is `measurePopover.ts`.
  */
+import { auraCells, auraCellsDragged, auraDirection, auraOfCells, auraPoints, type AuraToken } from '../atlasPort/app/measure/auraArea';
+import { isAura, isFollower, readMeasure } from '../atlasPort/app/measure/keptMeasures';
 import { areaResizedBy, measureMovedBy, measureTurnedBy } from '../atlasPort/app/measure/measureMove';
+import { anchorOf, tokenAtStart } from '../atlasPort/app/measure/measureFollowers';
+import type { TokenGrid } from '../atlasPort/app/measure/tokenDistance';
 import { measureKind, type MeasureRecord } from '../../packages/atlas-host/src/spellMeasure';
 import { followedToken, placedMeasure, type BoardMeasure } from './boardMeasures';
 
@@ -86,7 +90,8 @@ export function handleSpots(measures: readonly BoardMeasure[], tokens: readonly 
       const sin = Math.sin(place * BADGE_STEP);
       origin = { x: bearer.x + (BADGE_DIRECTION.x * cos - BADGE_DIRECTION.y * sin) * rim, y: bearer.y + (BADGE_DIRECTION.x * sin + BADGE_DIRECTION.y * cos) * rim };
     }
-    spots.set(id, { origin, end: placed.shape === 'ruler' || aura !== null || !second ? null : { x: second.x, y: second.y }, drags: aura === null });
+    // An aura's far handle stands on its outline, the way its points lie: it changes how far the aura reaches (`auraReach`).
+    spots.set(id, { origin, end: placed.shape === 'ruler' || !second ? null : { x: second.x, y: second.y }, drags: aura === null });
   }
   return spots;
 }
@@ -141,6 +146,54 @@ export function dragPoints(record: Pick<MeasureRecord, 'shape' | 'points'> & { f
   if (part === 'turn') return turnFrom ? measureTurnedBy(points, turnFrom, by) : null;
   if (part === 'end') return areaResizedBy(points, by, geometry, free);
   return measureMovedBy(record.shape, points, by, geometry, free);
+}
+
+/** What an aura's reach is counted in: the map's cell and whether tokens stand on cells, and the game units one cell spans. */
+export interface AuraSetting { size: number; snap: boolean; unitDistance: number }
+
+/**
+ * An aura's reach once its far handle has been dragged `by` (map pixels) since it was grabbed, as Atlas's `handleDrag` has it: the
+ * aura (game units) and its two points written round `token`, the handle following the pointer along the way it lies. Whole cells
+ * (a cell at least) where tokens stand on cells, the tenth of a cell where they do not or `free` (Alt) says so. Null for a
+ * measurement that is no aura.
+ */
+export function auraReach(record: MeasureRecord, token: AuraToken, by: Place, setting: AuraSetting, free: boolean): { aura: number; points: Place[] } | null {
+  const kept = readMeasure('', record);
+  if (!kept || !isAura(kept) || !(setting.size > 0)) return null;
+  const grid = { type: 'square', size: setting.size, offsetX: 0, offsetY: 0, snapToGrid: setting.snap } as TokenGrid;
+  const direction = auraDirection(kept);
+  const cells = auraCellsDragged(auraCells(kept.aura, setting.unitDistance), by, direction, grid, free);
+  return { aura: auraOfCells(cells, setting.unitDistance), points: auraPoints(token, cells, grid, direction) };
+}
+
+/** What a kept measurement's *Follows token* row says: whether it follows a token (an aura, or one grouped with it), and whether it starts on a token it could. */
+export interface FollowState { on: boolean; under: boolean }
+
+/** Whether `record` follows a token, and whether it starts on one (`under`: its id). */
+export function followOf(record: MeasureRecord, under: string | null): FollowState {
+  const kept = readMeasure('', record);
+  return { on: !!kept && (isAura(kept) || isFollower(kept)), under: under !== null };
+}
+
+/** The token a measurement that follows none would be grouped with: the one it starts on (Atlas's `tokenAtStart`). */
+export function tokenUnder(record: MeasureRecord, tokens: ReadonlyArray<AuraToken & { id: string }>, grid: TokenGrid): string | null {
+  const start = record.points[0];
+  return start && grid.size > 0 ? tokenAtStart(start, tokens, grid)?.id ?? null : null;
+}
+
+/**
+ * What switching *Follows token* writes (Atlas's `FollowsToken`): on, a measurement starting on a token is grouped with it (it keeps its shape and moves and turns with the token);
+ * off, a grouped one is let go where it lies and an aura is let go as the circle it shows round its token (where the token is gone, as it lay). Null when there is nothing to write.
+ */
+export function followChange(record: MeasureRecord, on: boolean, under: { id: string; x: number; y: number; rotation?: number } | null, aura: { token: AuraToken | null; grid: TokenGrid; unitDistance: number }): Record<string, unknown> | null {
+  const kept = readMeasure('', record);
+  if (!kept) return null;
+  const follows = isAura(kept) || isFollower(kept);
+  if (on) return under && !follows ? { follows: under.id, anchor: anchorOf(under) } : null;
+  if (!follows) return null;
+  if (!isAura(kept)) return { follows: undefined, anchor: undefined };
+  const points = aura.token ? auraPoints(aura.token, auraCells(kept.aura, aura.unitDistance), aura.grid, auraDirection(kept)) : undefined;
+  return { follows: undefined, aura: undefined, ...(points && { points }) };
 }
 
 /** Whether two sets of points say the same: a drag that snaps leaves most moves of the pointer where it was, and nothing is then written. */
