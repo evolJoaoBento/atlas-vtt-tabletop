@@ -18491,56 +18491,72 @@ const areaLightHelpers = (page) => {
   const { tool, luma, lit } = zoneHelpers(page);
   const dark = async (ambient = 0.1) => {
     await lit();
-    await tool((ambient) => { const { board } = window.boardTest; board.map.lighting = { ...board.map.lighting, enabled: true, ambient }; board.toolbar.actions.setAmbient(ambient, true); board.wake(true); }, ambient);
+    // No light but the area's: the harness map's torches and candles would light the ground the areas are measured on.
+    await tool((ambient) => { const { board } = window.boardTest; board.map.lighting = { ...board.map.lighting, enabled: true, ambient }; board.toolbar.actions.setAmbient(ambient, true); board.map.lights = []; board.lightsChanged(); board.wake(true); }, ambient);
   };
+  /** Whether ground at `lit` is clearly brighter than ground at each of `others` (pixels of the screenshot, 4 x 4 around the point). */
+  const brighter = async (lit, others) => { const a = await luma(lit); const rest = []; for (const other of others) rest.push(await luma(other)); return { ok: rest.every((v) => a > v * 1.3 + 4), lit: a, others: rest }; };
   const keep = (list) => tool((list) => { window.boardTest.setKeptMeasures(list); window.boardTest.board.wake(true); }, list);
   const area = (id, shape, points, extra = {}) => ({ id, record: { id, kind: 'measure', shape, points, ...extra } });
   const lamps = () => tool(() => JSON.parse(JSON.stringify(window.boardTest.board.areaLightState())));
-  return { tool, luma, dark, keep, area, lamps };
+  return { tool, luma, dark, keep, area, lamps, brighter };
 };
 
 feature('area light lamp', async ({ page, shot }) => {
-  const { tool, luma, dark, keep, area, lamps } = areaLightHelpers(page);
+  const { tool, luma, dark, keep, area, lamps, brighter } = areaLightHelpers(page);
   await dark(0.1);
   await keep([]);
   await wait(1500);
-  const at = [1020, 330, 0];
-  const before = await luma(at);
+  // A circle of two cells at (1000, 250); its ground 50 px from the middle (clear of its badge), and ground three cells past the edge of the circle.
+  const inside = [1000, 300, 0], outside = [600, 250, 0];
+  const before = await luma(inside);
   check('area light lamp: no area gives light, no lamp is made', (await lamps()).length === 0);
   await keep([area('a', 'circle', [{ x: 1000, y: 250 }, { x: 1140, y: 250 }])]);
   await wait(1200);
   check('area light lamp: an area with no light makes no lamp either', (await lamps()).length === 0);
-  await keep([area('a', 'circle', [{ x: 1000, y: 250 }, { x: 1140, y: 250 }], { color: '#ffaa33', light: { bright: 10, dim: 25, color: '#ffaa33', intensity: 1, animation: 'none' } })]);
+  await keep([area('a', 'circle', [{ x: 1000, y: 250 }, { x: 1140, y: 250 }], { color: '#ffaa33', light: { bright: 5, dim: 10, color: '#ffaa33', intensity: 1, animation: 'none' } })]);
   await wait(1500);
   const one = await lamps();
-  check('area light lamp: a lit circle is one lamp with the ranges it was given, in its colour', one.length === 1 && one[0].id === 'measure:a' && one[0].bright === 10 && one[0].dim === 25 && one[0].color === '#ffaa33' && !one[0].darkness, JSON.stringify(one));
-  const after = await luma(at);
+  check('area light lamp: a lit circle is one lamp with the ranges it was given, in its colour, where the circle is', one.length === 1 && one[0].id === 'measure:a' && one[0].bright === 5 && one[0].dim === 10 && one[0].color === '#ffaa33' && !one[0].darkness && one[0].x === 1000 && one[0].y === 250, JSON.stringify(one));
+  const lampAt = await tool(() => { const e = window.boardTest.board.rig.entries.get('measure:a'); return e ? e.lamp.position.toArray() : null; });
+  check('area light lamp: the lamp stands over the circle in the world (map x, a cell high, map y)', !!lampAt && lampAt[0] === 1000 && lampAt[2] === 250 && lampAt[1] > 0, JSON.stringify(lampAt));
+  const pixels = await brighter(inside, [outside]);
   await shot('area-light-circle');
-  check('area light lamp: the ground in its middle is lit (brighter than the dark ground it was)', after > before * 1.5 + 4, JSON.stringify({ before, after }));
-  const far = await luma([200, 760, 0]);
-  check('area light lamp: ground away from it stays dark', far < after * 0.7, JSON.stringify({ far, after }));
-  const bulbs = await tool(() => window.boardTest.board.rig.lightAt ? window.boardTest.board.rig.entries.get('measure:a')?.bulb === null : null);
+  check('area light lamp: the ground in the circle is lit, clearly brighter than the same ground before and than ground three cells outside it (pixels)', pixels.ok && pixels.lit > before * 1.5 + 4, JSON.stringify({ before, pixels }));
+  const bulbs = await tool(() => window.boardTest.board.rig.entries.get('measure:a')?.bulb === null);
   check('area light lamp: it has no bulb to pick or move (it is no placed light)', bulbs === true, JSON.stringify(bulbs));
   await keep([]);
-  await wait(900);
-  check('area light lamp: taking the area away takes its lamp away', (await lamps()).length === 0);
+  await wait(1200);
+  const gone = await tool(() => ({ entries: [...window.boardTest.board.rig.entries.keys()], lamps: window.boardTest.board.rig.object3d.children.filter((child) => child.isLight).length }));
+  const after = await luma(inside);
+  check('area light lamp: taking the area away takes its lamp and its glow away (no lamp left, the ground dark again)', (await lamps()).length === 0 && gone.entries.length === 0 && gone.lamps === 0 && after < before * 1.3 + 4, JSON.stringify({ gone, before, after }));
 });
 
 feature('area light shapes', async ({ page, shot }) => {
-  const { tool, luma, dark, keep, area, lamps } = areaLightHelpers(page);
+  const { tool, luma, dark, keep, area, lamps, brighter } = areaLightHelpers(page);
   await dark(0.1);
-  const light = { bright: 5, dim: 15, color: '#88aaff', intensity: 1, animation: 'none' };
-  await keep([
-    area('cone', 'cone', [{ x: 200, y: 300 }, { x: 460, y: 300 }], { light }),
-    area('sq', 'square', [{ x: 700, y: 200 }, { x: 840, y: 340 }], { light }),
-    area('line', 'line', [{ x: 700, y: 560 }, { x: 1000, y: 560 }], { width: 70, light }),
-    area('ruler', 'ruler', [{ x: 100, y: 100 }, { x: 200, y: 100 }], { light }),
-  ]);
+  const small = { bright: 2.5, dim: 5, color: '#88aaff', intensity: 1, animation: 'none' };
+  // A cone: its beam reaches 20 units (280 px) from its apex, east. Lit in the beam, dark beside it (90 degrees off) and dark past its reach.
+  const beam = { bright: 10, dim: 20, color: '#88aaff', intensity: 3, animation: 'none' };
+  await keep([area('cone', 'cone', [{ x: 200, y: 300 }, { x: 460, y: 300 }], { light: beam })]);
   await wait(1500);
-  const list = await lamps();
-  const by = Object.fromEntries(list.map((l) => [l.id, l]));
-  check('area light shapes: a cone is a beam, a square and a line glow from their area, a ruler gives none', !!by['measure:cone'] && by['measure:cone'].angle !== null && !!by['measure:sq']?.area && !!by['measure:line']?.area && !by['measure:ruler'] && list.length === 3, JSON.stringify(list));
+  const cone = await lamps();
+  check('area light shapes: a cone is a beam from its apex', cone.length === 1 && cone[0].angle !== null && cone[0].x === 200 && cone[0].y === 300, JSON.stringify(cone));
+  const inBeam = await brighter([350, 300, 0], [[200, 550, 0], [700, 300, 0]]);
+  await shot('area-light-cone');
+  check('area light shapes: the ground in the beam of the cone is lit; beside it and past its reach it is dark (pixels)', inBeam.ok, JSON.stringify(inBeam));
+  await keep([area('sq', 'square', [{ x: 700, y: 200 }, { x: 840, y: 340 }], { light: small })]);
+  await wait(1500);
+  const square = await brighter([770, 300, 0], [[450, 270, 0], [1100, 270, 0]]);
+  check('area light shapes: a square glows from its whole area: lit in it, dark three cells outside (pixels)', square.ok && (await lamps()).length === 1 && !!(await lamps())[0].area, JSON.stringify(square));
+  await keep([area('line', 'line', [{ x: 700, y: 560 }, { x: 1000, y: 560 }], { width: 70, light: small })]);
+  await wait(1500);
+  const line = await brighter([850, 560, 0], [[850, 300, 0], [300, 560, 0]]);
   await shot('area-light-shapes');
+  check('area light shapes: a line glows from its whole length: lit on it, dark three cells off it (pixels)', line.ok && !!(await lamps())[0]?.area, JSON.stringify(line));
+  await keep([area('ruler', 'ruler', [{ x: 100, y: 100 }, { x: 200, y: 100 }], { light: small })]);
+  await wait(900);
+  check('area light shapes: a ruler gives none', (await lamps()).length === 0);
   await keep([]);
 });
 
@@ -18669,13 +18685,13 @@ feature('area light popover', async ({ page, shot }) => {
 
 // An aura (Atlas 0.19: a circle that follows a token): its Follows token row, its light moving with the token, its far handle.
 feature('area aura', async ({ page, shot }) => {
-  const { tool, dark, keep, area, lamps } = areaLightHelpers(page);
+  const { tool, dark, keep, area, lamps, luma, brighter } = areaLightHelpers(page);
   await dark(0.1);
   const info = await tool(() => { const { board } = window.boardTest; const token = board.map.tokens.find((one) => !one.hidden && !one.offMap) ?? board.map.tokens[0]; return { id: token.id, x: token.x, y: token.y, size: token.size, cell: board.map.grid.size }; });
   await tool(() => { const { modes, board, measureEdit } = window.boardTest; modes.on = true; modes.mode = 'play'; measureEdit.update = true; board.tools.select('move'); board.toolsChanged(); board.closeMeasurePopover(); });
   const rim = (info.size * 2 - 1) * info.cell / 2;
   const aura = (extra = {}) => area('halo', 'circle', [{ x: info.x, y: info.y }, { x: info.x + rim + 2 * info.cell, y: info.y }], { follows: info.id, aura: 10, color: '#ffaa33', ...extra });
-  const light = { bright: 5, dim: 15, color: '#ffaa33', intensity: 1, animation: 'none' };
+  const light = { bright: 5, dim: 10, color: '#ffaa33', intensity: 1, animation: 'none' };
   const spotOf = (id, part) => tool(([id, part]) => {
     const { board, Vector3 } = window.boardTest;
     board.applyView();
@@ -18687,19 +18703,27 @@ feature('area aura', async ({ page, shot }) => {
   }, [id, part]);
   const record = (id) => tool((id) => window.boardTest.keptMeasures().find((entry) => entry.id === id)?.record ?? null, id);
   const switches = () => tool(() => [...document.querySelectorAll('.atlas-measure-popover [role="switch"]')].map((el) => ({ name: el.dataset.control, label: document.getElementById(el.getAttribute('aria-labelledby'))?.textContent, on: el.getAttribute('aria-checked') === 'true', disabled: el.getAttribute('aria-disabled') === 'true', title: el.title })));
+  const here = [info.x, info.y + 55, 0], there = [info.x + 350, info.y + 265, 0];
+  const bareHere = await luma(here), bareThere = await luma(there);
   await keep([aura({ light })]);
-  await wait(900);
+  await wait(1500);
   const lamp = (await lamps()).find((l) => l.id === 'measure:halo');
   check('area aura: an aura that gives light shines from its token', !!lamp && Math.abs(lamp.x - info.x) < 1 && Math.abs(lamp.y - info.y) < 1, JSON.stringify({ lamp, info }));
+  // Ground just below the token (its own body is not the ground), and the same below the place the token will be moved to, 410 px away: three cells past the light's reach.
+  const first = await brighter(here, [there]);
   await shot('area-aura-light');
-  // The token moves, the aura and its light with it.
-  await tool((info) => { const { board } = window.boardTest; const token = board.map.tokens.find((one) => one.id === info.id); board.changeToken(info.id, { ...token, x: info.x + 210, y: info.y + 140 }); window.boardTest.setKeptMeasures(window.boardTest.keptMeasures()); }, info);
-  await wait(900);
+  check('area aura: the ground at the aura\'s token is lit, clearly brighter than ground three cells away (pixels)', first.ok && first.lit > bareHere * 1.3 + 4, JSON.stringify({ first, bareHere }));
+  // The token moves, the aura and its light with it: lit at the new spot, dark at the old.
+  await tool((info) => { const { board } = window.boardTest; const token = board.map.tokens.find((one) => one.id === info.id); board.changeToken(info.id, { ...token, x: info.x + 350, y: info.y + 210 }); window.boardTest.setKeptMeasures(window.boardTest.keptMeasures()); }, info);
+  await wait(1500);
   const moved = (await lamps()).find((l) => l.id === 'measure:halo');
-  const marks = await tool(() => window.boardTest.board.areaState().length);
-  check('area aura: the light follows its token when the token is moved', !!moved && Math.abs(moved.x - (info.x + 210)) < 1 && Math.abs(moved.y - (info.y + 140)) < 1, JSON.stringify({ moved }));
+  check('area aura: the light follows its token when the token is moved', !!moved && Math.abs(moved.x - (info.x + 350)) < 1 && Math.abs(moved.y - (info.y + 210)) < 1, JSON.stringify({ moved }));
+  const second = await brighter(there, [here]);
+  const backAtOld = await luma(here);
+  await shot('area-aura-moved');
+  check('area aura: after the token moves its ground is lit at the new place and dark at the old one, as it was before the aura (pixels)', second.ok && second.lit > bareThere * 1.3 + 4 && backAtOld < bareHere * 1.2 + 4, JSON.stringify({ second, bareThere, backAtOld, bareHere }));
   await tool((info) => { const { board } = window.boardTest; const token = board.map.tokens.find((one) => one.id === info.id); board.changeToken(info.id, { ...token, x: info.x, y: info.y }); window.boardTest.setKeptMeasures(window.boardTest.keptMeasures()); }, info);
-  await wait(500);
+  await wait(800);
   // Its far handle changes how far it reaches.
   const end = await spotOf('halo', 'end');
   check('area aura: an aura has a far handle on its outline, and a badge', !!end && Math.abs(end.mapX - (info.x + rim + 2 * info.cell)) < 1 && (await spotOf('halo', 'origin')) !== null && (await spotOf('halo', 'turn')) === null, JSON.stringify(end));
@@ -18714,7 +18738,7 @@ feature('area aura', async ({ page, shot }) => {
   const wider = await record('halo');
   check('area aura: let go, the reach and the two points are written once, in whole cells (more than before)', wider.aura > 10 && wider.aura % 5 === 0 && wider.points[0].x === info.x && wider.points[1].x > info.x + rim + 2 * info.cell, JSON.stringify(wider));
   const lampWide = (await lamps()).find((l) => l.id === 'measure:halo');
-  check('area aura: its light is unchanged by the reach (the light has its own ranges)', lampWide.bright === 5 && lampWide.dim === 15);
+  check('area aura: its light is unchanged by the reach (the light has its own ranges)', lampWide.bright === 5 && lampWide.dim === 10);
   // The popover's Follows token row.
   await tool(() => window.boardTest.board.closeMeasurePopover());
   const badge = await spotOf('halo', 'origin');
