@@ -170,6 +170,8 @@ import { MeasureHandleMarks, type HandleItem } from './measureHandleMarks';
 import { MeasurePopover } from './measurePopover';
 import { followedToken, placedMeasure } from './boardMeasures';
 import type { FogOperation } from './fog';
+import { unitLabelFor } from '../atlasPort/app/grid/measurementFormat';
+import { unitScaleOf } from '../atlasPort/app/lighting/lightingUnits';
 import { sameAreaLights } from './areaLights';
 import { isDoor, isWindow, NO_FLIP, segmentFrame, wholeWall, windowSpan, type BoardLight, type BoardWall, type DoorFlip, type WindowSpan } from './walls';
 import { MINI_DRAG_TYPE, MINI_TEXT_PREFIX } from '../assignments';
@@ -405,6 +407,8 @@ export interface BoardHost {
   measureWrites?(): { update: boolean; remove: boolean };
   /** Changes a kept measurement in one step of Atlas's history (a field given as undefined goes). */
   updateMeasure?(id: string, changes: Record<string, unknown>): void;
+  /** Atlas's view store holding the map: its history takes a slider's drag as one step (the popover's light rows). */
+  measureStore?(): { getState(): unknown } | null;
   /** Takes a kept measurement off the map, in one step of Atlas's history. */
   deleteMeasure?(id: string): void;
   /** Opens the collection's Measurement rules (Grid settings) in Atlas when reachable. */
@@ -5859,6 +5863,18 @@ ${imagePath ?? ''}`;
       selectTokens: (measure) => this.selectTokensIn(measure),
       lineWidthChosen: (cells) => { this.host.setMeasureTool?.({ lineWidth: cells }); },
       distanceText: (cells) => { const size = this.map?.grid.size ?? 70; return this.distanceLabel([{ x: 0, y: 0 }, { x: cells * size, y: 0 }]); },
+      light: () => {
+        const measurement = this.host.measurement();
+        const unitDistance = measurement.unitDistance > 0 ? measurement.unitDistance : 5;
+        return {
+          lit: this.map?.lighting.enabled === true,
+          scale: unitScaleOf({ unitDistance }, { size: this.map?.grid.size ?? 70 }),
+          unit: unitLabelFor(measurement.unitType, measurement.unitName),
+          unitDistance,
+          accent: `#${new THREE.Color(accent(this.container)).getHexString()}`,
+          store: this.host.measureStore?.() ?? null,
+        };
+      },
       close: () => { this.closeMeasurePopover(); this.canvas.focus(); },
     });
     this.measurePopoverView.show(id, entry.record as never);

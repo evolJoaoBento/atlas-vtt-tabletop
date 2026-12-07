@@ -1972,6 +1972,7 @@ export class BoardView extends ItemView {
         const state = this.path ? this.services.writer.holder(this.path)?.atlasStore.getState() : null;
         return { update: state ? canPatch(state, 'measures') : false, remove: state ? canRemove(state, 'measures') : false };
       },
+      measureStore: () => (this.path ? this.services.writer.holder(this.path)?.atlasStore ?? null : null),
       updateMeasure: (id, changes) => {
         const path = this.path;
         if (path) this.services.writer.updateMeasure(path, id, changes).catch((error: unknown) => this.measureRefused('measure', error));

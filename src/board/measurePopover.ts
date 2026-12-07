@@ -4,10 +4,18 @@
  * chips), its switches (players see it; an area's also whether walls stop it; a line's width) and, last, what is done with it:
  * an area's tokens selected, and the measurement deleted. Every control writes at once, one undo step each.
  *
- * It is one popover: opening another measurement moves it there. Left out of Atlas's: the light an area gives and its
- * flicker, and a circle that follows the token it lies on (`docs/BACKLOG.md`).
+ * It is one popover: opening another measurement moves it there. The light an area gives is Atlas's `MeasureLook` (its effect chips
+ * start the light the effect starts, the *Gives light* / *Magical darkness* switch, the two ranges and the flicker: Atlas's own
+ * fields, `measureLightFields.tsx`); a circle that follows the token it lies on is left out (`docs/BACKLOG.md`).
  */
-import { MAX_LINE_WIDTH, MEASURE_COLOR_SWATCHES, MEASURE_EFFECTS, colourWithEffect, measureColorOfSwatch, swatchOfMeasureColor, type MeasureEffect } from './measureOptions';
+import { MAX_LINE_WIDTH, MEASURE_COLOR_SWATCHES, MEASURE_EFFECTS, measureColorOfSwatch, swatchOfMeasureColor, type MeasureEffect } from './measureOptions';
+import { readEmission } from '../atlasPort/app/lighting/lightingObjects';
+import type { UnitScale } from '../atlasPort/app/lighting/lightingUnits';
+import { readMeasure } from '../atlasPort/app/measure/keptMeasures';
+import { canBeDarkness, effectChoice, startingLight } from '../atlasPort/app/measure/measureLights';
+import type { LightEmission } from '../atlasPort/app/types/lightingTypes';
+import { at } from '../atlasPort/atlasText';
+import { LightFieldsRoot } from './measureLightFields';
 import type { MeasureRecord } from '../../packages/atlas-host/src/spellMeasure';
 import { t } from '../i18n';
 import { setSvg } from '../svg';
@@ -33,7 +41,22 @@ export interface MeasurePopoverDeps {
   lineWidthChosen(cells: number): void;
   /** A width in cells, written as the board writes a distance. */
   distanceText(cells: number): string;
+  /** What an area's light is sized and offered by (Atlas's `MeasureLook`): the scene is lit, the map's units, the accent as '#rrggbb', and Atlas's store (for the undo steps of a slider). */
+  light(): MeasureLightSetting;
   close(): void;
+}
+
+/** What of the map and of Atlas the light rows read. */
+export interface MeasureLightSetting {
+  /** Dynamic lighting is on: an area is given no light on an unlit scene. */
+  lit: boolean;
+  scale: UnitScale;
+  /** "ft", "m" or nothing. */
+  unit: string;
+  unitDistance: number;
+  /** '#rrggbb': what an area that names no colour is drawn in. */
+  accent: string;
+  store: { getState(): unknown } | null;
 }
 
 
@@ -54,6 +77,9 @@ export class MeasurePopover {
   private readonly panel: HTMLElement;
   private shownId: string | null = null;
   private shownKey = '';
+  /** The measurement as it was last shown, and the light's fields (Atlas's own, in React) while an area is giving light. */
+  private record: (MeasureRecord & Record<string, unknown>) | null = null;
+  private fields: LightFieldsRoot | null = null;
 
   constructor(private readonly parent: HTMLElement, private readonly deps: MeasurePopoverDeps) {
     this.element = make(parent, 'div', 'atlas-tabletop-atlas atlas-vtt-plugin atlas-tabletop-atlas-ui atlas-tabletop-measure-popover');
@@ -81,15 +107,20 @@ export class MeasurePopover {
 
   /** Shows the popover of measurement `id` as it is now (`record`); built again only when the measurement is another or has changed. */
   show(id: string, record: MeasureRecord & Record<string, unknown>): void {
-    const key = JSON.stringify([id, record.shape, record.color, record.effect, record.hidden, record.walls, record.width, this.deps.canUpdate(), this.deps.tokensIn(id)]);
+    // The light's own values are not in it: a slider being dragged is rebuilt by no write of its own.
+    const light = readEmission(record.light);
+    const lit = this.deps.canUpdate() ? this.deps.light().lit : false;
+    const key = JSON.stringify([id, record.shape, record.color, record.effect, record.hidden, record.walls, record.width, this.deps.canUpdate(), this.deps.tokensIn(id), lit, light === null ? 'none' : light.darkness ? 'dark' : 'light']);
+    this.record = record;
     const moved = this.shownId !== id;
     this.shownId = id;
     this.element.hidden = false;
-    if (key === this.shownKey) return;
+    if (key === this.shownKey) { this.showFields(); return; }
     this.shownKey = key;
     // A control being used keeps its focus through the rebuild its own write causes.
     const focus = this.panel.ownerDocument.activeElement;
     const restore = focus instanceof HTMLElement && this.panel.contains(focus) ? focus.dataset.control ?? null : null;
+    this.dropFields();
     this.panel.replaceChildren();
     this.build(id, record);
     if (restore) this.panel.querySelector<HTMLElement>(`[data-control="${restore}"]`)?.focus();
@@ -99,7 +130,9 @@ export class MeasurePopover {
   hide(): void {
     this.shownId = null;
     this.shownKey = '';
+    this.record = null;
     this.element.hidden = true;
+    this.dropFields();
     this.panel.replaceChildren();
   }
 
@@ -141,7 +174,7 @@ export class MeasurePopover {
     const color = typeof record.color === 'string' ? record.color : null;
     if (deps.canUpdate()) {
       this.swatches(id, color);
-      if (area) this.effects(id, record, color);
+      if (area) { this.effects(id, record, color); this.lightRows(id, record); }
       const section = make(this.panel, 'div', 'atlas-light-popover__section');
       this.switchRow(section, t('toolbar.measurePlayers'), 'players', record.hidden !== true, (players) => deps.update(id, { hidden: players ? undefined : true }));
       if (area) this.switchRow(section, t('measure.stopsAtWalls'), 'walls', record.walls !== false, (stops) => deps.update(id, { walls: stops ? undefined : false }));
@@ -203,12 +236,55 @@ export class MeasurePopover {
       button.setAttribute('aria-label', name);
       button.setAttribute('aria-pressed', String(choice === effect));
       setSvg(button, atlasMeasureEffectIcon(choice ?? 'none'));
-      // Atlas's `effectChoice` (without the light the board has no way to give): the look with the colour it starts with; none takes the look away.
-      button.addEventListener('click', () => this.deps.update(id, choice === null ? { effect: undefined } : { effect: choice, color: colourWithEffect(color, effect, choice) ?? undefined }));
+      // Atlas's `effectChoice`: the look with the colour and the light it starts with; none takes the look away.
+      button.addEventListener('click', () => {
+        const kept = readMeasure(id, this.record ?? record);
+        const { lit, scale, accent } = this.deps.light();
+        if (kept) this.deps.update(id, effectChoice(kept, choice, { scale, lit, accent }) as Record<string, unknown>);
+      });
     }
   }
 
-  private switchRow(parent: HTMLElement, label: string, name: string, value: boolean, onChange: (value: boolean) => void): void {
+  /** The light an area gives: the switch (Atlas's `MeasureLook`), and, while it gives one on a lit scene, its ranges and flicker. */
+  private lightRows(id: string, record: MeasureRecord & Record<string, unknown>): void {
+    const { lit, scale, accent } = this.deps.light();
+    const emission = readEmission(record.light);
+    const round = canBeDarkness(record.shape as never);
+    const shadow = record.effect === 'shadow';
+    const dark = emission ? emission.darkness === true : shadow && round;
+    const unavailable = !lit ? at('measure.sceneUnlit') : shadow && !round && !emission ? at('measure.shadowNeedsCircle') : null;
+    const section = make(this.panel, 'div', 'atlas-light-popover__section');
+    this.switchRow(section, dark ? at('measure.magicalDarkness') : at('measure.givesLight'), 'light', emission !== null, (on) => {
+      const kept = readMeasure(id, this.record ?? record);
+      this.deps.update(id, { light: on && kept ? { ...startingLight(kept, kept.effect, scale, kept.color ?? accent) } : undefined });
+    }, unavailable);
+    if (emission && !emission.darkness && lit) {
+      const host = make(section, 'div', 'atlas-tabletop-measure-light-fields');
+      host.style.display = 'contents';
+      this.fields = new LightFieldsRoot(host);
+      this.showFields();
+    }
+  }
+
+  /** The fields of the light, with the light as it is now. */
+  private showFields(): void {
+    const { fields, record, shownId } = this;
+    const emission = record ? readEmission(record.light) : null;
+    if (!fields || !emission || shownId === null) return;
+    const id = shownId;
+    const setting = this.deps.light();
+    fields.render({
+      emission, unit: setting.unit, unitDistance: setting.unitDistance, scale: setting.scale, store: setting.store,
+      onChange: (light: LightEmission) => this.deps.update(id, { light: { ...light } }),
+    });
+  }
+
+  private dropFields(): void {
+    this.fields?.unmount();
+    this.fields = null;
+  }
+
+  private switchRow(parent: HTMLElement, label: string, name: string, value: boolean, onChange: (value: boolean) => void, unavailable: string | null = null): void {
     const row = make(parent, 'div', 'atlas-light-popover__flicker');
     const labelId = `atlas-tabletop-measure-switch-${nextId++}`;
     const text = make(row, 'span', '', label);
@@ -220,9 +296,15 @@ export class MeasurePopover {
     toggle.setAttribute('aria-labelledby', labelId);
     toggle.dataset.control = `switch-${name}`;
     toggle.tabIndex = 0;
+    // Shown as it is, and says why it cannot be pressed (Atlas's `SwitchRow`).
+    if (unavailable !== null) {
+      toggle.classList.add('atlas-toggle--disabled');
+      toggle.setAttribute('aria-disabled', 'true');
+      toggle.title = unavailable;
+    }
     const track = make(toggle, 'div', `atlas-toggle__switch atlas-toggle__switch--${state}`);
     make(track, 'div', `atlas-toggle__thumb atlas-toggle__thumb--${state}`);
-    const flip = (): void => onChange(!value);
+    const flip = (): void => { if (unavailable === null) onChange(!value); };
     toggle.addEventListener('click', flip);
     toggle.addEventListener('keydown', (event) => {
       if (event.key !== 'Enter' && event.key !== ' ') return;
@@ -274,6 +356,7 @@ export class MeasurePopover {
   }
 
   destroy(): void {
+    this.dropFields();
     this.element.remove();
   }
 }

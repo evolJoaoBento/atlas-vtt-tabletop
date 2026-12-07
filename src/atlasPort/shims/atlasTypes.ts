@@ -6,7 +6,6 @@ export type AdvantageRule<_A = any, _B = any, _C = any> = any;
 export type AdvantageSide<_A = any, _B = any, _C = any> = any;
 export type AnyShareSession<_A = any, _B = any, _C = any> = any;
 export type AnyWidget<_A = any, _B = any, _C = any> = any;
-export type AreaCell<_A = any, _B = any, _C = any> = any;
 export type ArmariumProvenance<_A = any, _B = any, _C = any> = any;
 export type AtlasSettingSection<_A = any, _B = any, _C = any> = any;
 export type AtlasView<_A = any, _B = any, _C = any> = any;

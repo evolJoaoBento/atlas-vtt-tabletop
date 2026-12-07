@@ -89,6 +89,13 @@ export const ATLAS_TEXT_KEYS = [
   'preview.show',
   'initiative.clearTitle',
   'initiative.clearBody',
+  // A kept area's popover: the light it gives, and the aura it follows a token as (Atlas 0.19's `MeasureLook`, `FollowsToken`).
+  'measure.givesLight',
+  'measure.magicalDarkness',
+  'measure.sceneUnlit',
+  'measure.shadowNeedsCircle',
+  'measure.followsToken',
+  'measure.noTokenUnder',
 ] as const;
 
 /** The fog tool's texts are Atlas 0.18's, the synced snapshot lacks them: `atlasTextFog.ts` has them (generated from 0.18). */

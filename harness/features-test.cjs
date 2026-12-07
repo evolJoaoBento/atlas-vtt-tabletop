@@ -9198,7 +9198,7 @@ feature('measure edit: handles, popover, drag, Delete on kept measurements (Atla
       width: !!panel.querySelector('.atlas-dungeon-stepper'), pos: panel.getBoundingClientRect().toJSON(), open: window.boardTest.board.measureOpen,
     } : null;
   });
-  check("measure edit: a click on a handle opens the measurement's popover (colour, effects, switches, Delete)", !!opened && opened.label === 'Measurement' && opened.swatches >= 8 && opened.effects === 7 && opened.switches === 2 && opened.del.includes('Delete') && opened.select && !opened.width && opened.open === 'a', JSON.stringify(opened));
+  check("measure edit: a click on a handle opens the measurement's popover (colour, effects, the light switch, two more switches, Delete)", !!opened && opened.label === 'Measurement' && opened.swatches >= 8 && opened.effects === 7 && opened.switches === 3 && opened.del.includes('Delete') && opened.select && !opened.width && opened.open === 'a', JSON.stringify(opened));
   const box = await page.locator('canvas').first().boundingBox();
   check('measure edit: the popover stands inside the board, beside its handle', !!opened && opened.pos.left >= box.x - 1 && opened.pos.right <= box.x + box.width + 1 && opened.pos.top >= box.y - 1 && opened.pos.bottom <= box.y + box.height + 1 && (opened.pos.left > badge.x || opened.pos.right < badge.x), JSON.stringify({ pos: opened?.pos, badge, box }));
   await shot('measure-popover');
@@ -18568,5 +18568,97 @@ feature('area light flicker and unlit', async ({ page }) => {
   await keep([area('f', 'circle', [{ x: 1000, y: 250 }, { x: 1140, y: 250 }], { light: torch })]);
   await wait(500);
   check('area light unlit: on a scene without dynamic lighting no area gives light', (await lamps()).length === 0);
+  await keep([]);
+});
+
+// The popover's light rows (Atlas's `MeasureLook`): the switch, the two ranges, the flicker, and the light an effect chip starts.
+feature('area light popover', async ({ page, shot }) => {
+  const { tool, dark, keep, area, lamps } = areaLightHelpers(page);
+  await dark(0.1);
+  await tool(() => { const { modes, board, measureEdit } = window.boardTest; modes.on = true; modes.mode = 'play'; measureEdit.update = true; board.tools.select('move'); board.toolsChanged(); board.closeMeasurePopover(); });
+  await keep([area('c', 'circle', [{ x: 1015, y: 315 }, { x: 1085, y: 315 }]), area('s', 'square', [{ x: 455, y: 595 }, { x: 595, y: 735 }])]);
+  await wait(500);
+  const open = async (id) => {
+    const at = await tool((id) => {
+      const { board, Vector3 } = window.boardTest;
+      board.applyView();
+      const rect = board.canvas.getBoundingClientRect();
+      const place = board.measureHandles.places().find((entry) => entry.id === id && entry.part === 'origin');
+      const on = new Vector3(place.x, 1.4, place.y).project(board.view);
+      return { x: rect.left + ((on.x + 1) / 2) * rect.width, y: rect.top + ((1 - on.y) / 2) * rect.height };
+    }, id);
+    await page.mouse.click(at.x, at.y);
+    await wait(350);
+  };
+  const record = (id) => tool((id) => window.boardTest.keptMeasures().find((entry) => entry.id === id)?.record ?? null, id);
+  const rows = () => tool(() => {
+    const panel = document.querySelector('.atlas-measure-popover');
+    const sw = [...panel.querySelectorAll('[role="switch"]')].map((el) => ({ name: el.dataset.control, label: document.getElementById(el.getAttribute('aria-labelledby'))?.textContent, on: el.getAttribute('aria-checked') === 'true', disabled: el.getAttribute('aria-disabled') === 'true', title: el.title }));
+    return { sw, ranges: panel.querySelectorAll('.atlas-light-popover__range input').length, slider: panel.querySelectorAll('[role="slider"]').length, flicker: !!panel.querySelector('.atlas-light-popover__flicker .atlas-select, .atlas-light-popover__flicker [role="combobox"], .atlas-light-popover__flicker button') };
+  });
+  await open('c');
+  let r = await rows();
+  const light = r.sw.find((s) => s.name === 'switch-light');
+  check('area light popover: an area has the Gives light switch, off, between its look and its other switches', !!light && light.label === 'Gives light' && !light.on && !light.disabled && r.ranges === 0, JSON.stringify(r));
+  await page.click('.atlas-measure-popover [data-control="switch-light"]');
+  await wait(500);
+  const on = await record('c');
+  check('area light popover: switching it on writes the light the area starts with (a circle of one cell: 5 bright, 10 dim, steady, in the accent)', !!on.light && on.light.bright === 5 && on.light.dim === 10 && on.light.animation === 'none' && /^#[0-9a-f]{6}$/i.test(on.light.color), JSON.stringify(on.light));
+  r = await rows();
+  check('area light popover: with it on the two ranges (typed and one slider with two thumbs) and the flicker show under it', r.ranges === 2 && r.slider === 2 && r.flicker, JSON.stringify(r));
+  check('area light popover: the board puts up its lamp', (await lamps()).some((l) => l.id === 'measure:c' && l.bright === 5 && l.dim === 10));
+  await shot('area-light-popover');
+  // A typed range, as Atlas's field commits it (Enter).
+  const dim = page.locator('.atlas-measure-popover .atlas-light-popover__range input').nth(1);
+  await dim.fill('30');
+  await dim.press('Enter');
+  await wait(400);
+  const typed = await record('c');
+  check('area light popover: a typed dim range is written (30)', typed.light.dim === 30 && typed.light.bright === 5, JSON.stringify(typed.light));
+  check('area light popover: the lamp follows the write', (await lamps()).some((l) => l.id === 'measure:c' && l.dim === 30));
+  // The flicker, chosen from its list.
+  await page.locator('.atlas-measure-popover .atlas-light-popover__flicker button').last().click();
+  await wait(250);
+  await page.getByRole('option', { name: 'Torch' }).click();
+  await wait(400);
+  const torch = await record('c');
+  check('area light popover: the flicker chosen is written (torch), and the lamp flickers', torch.light.animation === 'torch' && (await lamps()).some((l) => l.id === 'measure:c' && l.animation === 'torch'), JSON.stringify(torch.light));
+  // An effect chip starts the light that effect starts with.
+  await page.click('.atlas-measure-popover [data-control="effect-shadow"]');
+  await wait(500);
+  const shadow = await record('c');
+  check('area light popover: Shadow on a circle gives a magical darkness (its radius the circle\'s, no ranges under the switch)', shadow.effect === 'shadow' && shadow.light?.darkness === true, JSON.stringify(shadow));
+  r = await rows();
+  check('area light popover: the switch then says Magical darkness and has no fields under it', r.sw.find((s) => s.name === 'switch-light').label === 'Magical darkness' && r.ranges === 0, JSON.stringify(r));
+  await page.click('.atlas-measure-popover [data-control="effect-fire"]');
+  await wait(500);
+  const fire = await record('c');
+  check('area light popover: Fire starts a flickering light in its own colour', fire.effect === 'fire' && fire.light?.animation === 'torch' && fire.light.darkness !== true && fire.color === '#ec7500', JSON.stringify(fire));
+  await page.click('.atlas-measure-popover [data-control="effect-frost"]');
+  await wait(500);
+  check('area light popover: Frost takes the light away', (await record('c')).light === undefined);
+  await page.click('.atlas-measure-popover [data-control="switch-light"]');
+  await wait(300);
+  await page.click('.atlas-measure-popover [data-control="switch-light"]');
+  await wait(300);
+  check('area light popover: switching it off takes the light away', (await record('c')).light === undefined && (await lamps()).length === 0);
+  await page.keyboard.press('Escape');
+  await wait(200);
+  // Shadow does not darken a square: its switch is shown as it is and says why.
+  await open('s');
+  await page.click('.atlas-measure-popover [data-control="effect-shadow"]');
+  await wait(400);
+  r = await rows();
+  const square = r.sw.find((s) => s.name === 'switch-light');
+  check('area light popover: Shadow on a square gives no light, and the switch says why', (await record('s')).light === undefined && square.disabled && square.title === 'Shadow darkens only as a circle', JSON.stringify(square));
+  await page.keyboard.press('Escape');
+  await wait(200);
+  // On a scene without dynamic lighting the switch cannot be pressed.
+  await tool(() => { const { board } = window.boardTest; board.map.lighting = { ...board.map.lighting, enabled: false }; });
+  await open('c');
+  r = await rows();
+  const unlit = r.sw.find((s) => s.name === 'switch-light');
+  check('area light popover: on an unlit scene the switch is shown disabled and says dynamic lighting is off', unlit.disabled && unlit.title === 'Dynamic lighting is off', JSON.stringify(unlit));
+  await page.keyboard.press('Escape');
   await keep([]);
 });
