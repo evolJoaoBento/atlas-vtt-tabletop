@@ -475,13 +475,42 @@ export class SpellEffect {
     });
   }
 
-  /** A glowing material (added on), or a plain see-through one. */
+  /** A glowing material (added on), or a plain see-through one; cut by the walls with the rest of the look. */
   glow(color: string, opacity: number, additive = true, side: THREE.Side = THREE.DoubleSide): THREE.MeshBasicMaterial {
-    const material = new THREE.MeshBasicMaterial({
+    const material = this.cutByWalls(new THREE.MeshBasicMaterial({
       color, transparent: true, opacity, depthWrite: false, side,
       blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
-    });
+    }));
     this.materials.push(material);
+    return material;
+  }
+
+  /**
+   * Cuts what `material` draws where the walls leave nothing of the spell (the same mask the body and the particles are drawn
+   * through): a fragment whose ground is outside it is not drawn. The mask's uniforms are the spell's own, shared, and off
+   * (`useMask` 0) while no wall cuts it, so an uncut look costs one comparison a fragment. Meshes of every size (the rays of
+   * a radiance, a bolt, a crystal) stop at the wall rather than at the bounding slab of the footprint.
+   */
+  cutByWalls<M extends THREE.Material>(material: M): M {
+    const uniforms = this.maskUniforms;
+    material.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, uniforms);
+      shader.vertexShader = shader.vertexShader
+        .replace('void main() {', 'varying vec3 vMaskWorld;\nvoid main() {')
+        .replace('#include <project_vertex>', `#include <project_vertex>
+  vec4 maskAt = vec4(transformed, 1.0);
+#ifdef USE_INSTANCING
+  maskAt = instanceMatrix * maskAt;
+#endif
+  vMaskWorld = (modelMatrix * maskAt).xyz;`);
+      shader.fragmentShader = shader.fragmentShader
+        .replace('void main() {', 'uniform sampler2D mask;\nuniform vec4 maskBox;\nuniform float useMask;\nvarying vec3 vMaskWorld;\nvoid main() {')
+        .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+  if (useMask > 0.5) {
+    vec2 maskUv = (vMaskWorld.xz - maskBox.xy) / (maskBox.zw - maskBox.xy);
+    if (maskUv.x < 0.0 || maskUv.y < 0.0 || maskUv.x > 1.0 || maskUv.y > 1.0 || texture2D(mask, maskUv).r < 0.5) discard;
+  }`);
+    };
     return material;
   }
 
@@ -529,7 +558,7 @@ function streams(e: SpellEffect): boolean {
 function lines(e: SpellEffect, points: number[], color: string, opacity: number): THREE.LineSegments {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
-  const material = new THREE.LineBasicMaterial({ color, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending });
+  const material = e.cutByWalls(new THREE.LineBasicMaterial({ color, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending }));
   const segments = new THREE.LineSegments(geometry, material);
   segments.renderOrder = 6;
   segments.raycast = () => {};
