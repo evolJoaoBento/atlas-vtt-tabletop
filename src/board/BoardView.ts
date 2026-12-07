@@ -76,7 +76,7 @@ import { withArtViewBox } from '../atlasPort/app/initiative/art/artInset';
 import { clearAsking, newEnemy, partyRow, trackerCompact, trackerOptionEntries } from './trackerOptions';
 import { collectionParty } from '../atlasPort/app/initiative/party';
 import { collectionEnemyImage } from '../atlasPort/app/initiative/tokenlessEnemies';
-import { bannerStateOf, TurnAnnouncer, turnBannerEnabled, turnFollowed, type TurnBannerState } from './turnBanner';
+import { bannerStateOf, TurnAnnouncer, turnBannerEnabled, turnFollowPlan, followTurnTo, type TurnBannerState } from './turnBanner';
 import { wholeWall, isWindow, mirroredDoor, rotatedDoor, windowSpan, WINDOW_STEP, type DoorFlip } from './walls';
 import { extrasOf, readLightHeight, readWallExtra, type RecordExtras, type WallExtraChange } from './recordExtras';
 import { planExtrasMove } from './extrasMigration';
@@ -2903,15 +2903,26 @@ export class BoardView extends ItemView {
   }
 
   /**
-   * Atlas's `followTurn`: the camera goes to the first holder of the new turn the board shows (`turnFollowed`).
+   * Atlas's `followTurn`: the camera goes to the first holder of the new turn the board shows (`turnFollowPlan`), the floor it
+   * stands on shown first through the board's own level switch (Atlas's `showLevelOfToken`) where that is another one.
    */
   private followTurn(): void {
     const board = this.board;
     const map = this.map;
+    const path = this.path;
     if (!board || !map) return;
-    const id = turnFollowed(this.turnBannerState(), map.tokens, this.playerWindow !== null, (tokenId) => board.holdsToken(tokenId), this.rules.definitions);
-    if (id !== null) board.followTurn(id);
+    const plan = turnFollowPlan(this.turnBannerState(), map.tokens, this.playerWindow !== null, (tokenId) => board.holdsToken(tokenId), this.rules.definitions);
+    if (plan === null) return;
+    const ticket = ++this.followTicket;
+    void followTurnTo(plan, {
+      showLevel: (level) => this.switchLevel(level),
+      follow: (id) => (this.board === board ? board.followTurn(id) : false),
+      stale: () => this.closed || this.path !== path || ticket !== this.followTicket,
+    });
   }
+
+  /** Counts the turns followed: a floor shown for one turn is not followed on after a later turn began. */
+  private followTicket = 0;
 
   /** What says when the turn banner shows (Atlas's `TurnWatch` and `FightWatch`). */
   private readonly turnAnnouncer = new TurnAnnouncer();

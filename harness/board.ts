@@ -64,7 +64,7 @@ import { HP_RESOURCE, type ResourceDefinition, type ResourceValue } from '../src
 import { readInitiative, type InitiativeAction } from '../src/board/initiative';
 import { applyInitiative } from './fakeTracker';
 import { InitiativePanel } from '../src/board/initiativePanel';
-import { bannerStateOf, TurnAnnouncer, turnFollowed } from '../src/board/turnBanner';
+import { bannerStateOf, TurnAnnouncer, turnFollowPlan, followTurnTo } from '../src/board/turnBanner';
 import { clearAsking, newEnemy, partyRow, trackerCompact, trackerOptionEntries, type TrackerSettings } from '../src/board/trackerOptions';
 import { NO_FLIP, type BoardWall, type DoorFlip } from '../src/board/walls';
 import { materialDrag, type LoadedMaterial } from '../src/materials';
@@ -1148,15 +1148,15 @@ async function main(): Promise<void> {
   const announcer = new TurnAnnouncer();
   const bannerSwitch = { on: true };
   /** Whether a players' window is open (the board's tab passes `playerWindow !== null`): a combatant hidden from players is not followed. */
-  const followState = { playersWatch: false };
+  const followState = { playersWatch: false, showLevel: async (_level: string): Promise<void> => undefined };
   const announce = (): void => {
     const now = shownMap();
     const state = bannerStateOf(now.path, now.initiative, now.tokens);
     board.showTurnBanner(announcer.look(state, bannerSwitch.on), (path) => images[path] ?? null);
     // Atlas's GM view follows the turn (`BoardView.followTurn`), whatever the banner's switch says.
     if (announcer.turnMoved) {
-      const id = turnFollowed(state, now.tokens, followState.playersWatch, (tokenId) => board.holdsToken(tokenId), rules.definitions);
-      if (id !== null) board.followTurn(id);
+      const plan = turnFollowPlan(state, now.tokens, followState.playersWatch, (tokenId) => board.holdsToken(tokenId), rules.definitions);
+      if (plan !== null) void followTurnTo(plan, { showLevel: followState.showLevel, follow: (id) => board.followTurn(id), stale: () => false });
     }
   };
   const changeShown = (id: string, fields: Partial<BoardToken>): void => {

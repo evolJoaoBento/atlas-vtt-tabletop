@@ -2882,6 +2882,116 @@ feature('turn follow: the camera eases to the combatant whose turn begins', asyn
   await page.evaluate(() => { const { board } = window.boardTest; board.map.initiative.entries = board.map.initiative.entries.filter((e) => e.id !== 'e-enemy'); });
 });
 
+// ── Atlas's showLevelOfToken: a combatant on another floor is found there, then the camera goes to it ───────────────
+feature('turn follow level: the floor of the combatant whose turn begins is shown first', async ({ page, shot }) => {
+  const text = JSON.stringify({ version: 1, state: {
+    background: 'low.png', grid: { size: 70, enabled: true, visible: true, unitDistance: 5 },
+    levels: [{ id: 'ground', elevation: { bottom: 0, top: 10 } }, { id: 'upper', elevation: { bottom: 10, top: 20 }, background: 'up.png' }],
+    initiative: { isActive: false, round: 0, currentIndex: -1, entries: [
+      { id: 'e-low', tokenId: 'low', name: 'Below', initiative: 15, order: 0, imagePath: 'red.png' },
+      { id: 'e-low2', tokenId: 'low2', name: 'Below too', initiative: 12, order: 1, imagePath: 'red.png' },
+      { id: 'e-high', tokenId: 'high', name: 'Above', initiative: 10, order: 2, imagePath: 'green.png' },
+      { id: 'e-shy', tokenId: 'shy', name: 'Hidden above', initiative: 5, order: 3, imagePath: 'green.png' },
+    ] },
+    objects: { tokens: {
+      low: { id: 'low', x: 350, y: 350, imagePath: 'red.png', name: 'Below', level: 'ground' },
+      low2: { id: 'low2', x: 800, y: 300, imagePath: 'red.png', name: 'Below too', level: 'ground' },
+      high: { id: 'high', x: 700, y: 600, imagePath: 'green.png', name: 'Above', level: 'upper' },
+      shy: { id: 'shy', x: 300, y: 650, imagePath: 'green.png', name: 'Hidden above', level: 'upper', isHidden: true },
+    }, pins: {} },
+  } });
+  await page.evaluate((text) => {
+    const solid = (colour) => { const c = document.createElement('canvas'); c.width = 1200; c.height = 900; const g = c.getContext('2d'); g.fillStyle = colour; g.fillRect(0, 0, 1200, 900); return c.toDataURL('image/png'); };
+    window.boardTest.images['low.png'] = solid('#d02020');
+    window.boardTest.images['up.png'] = solid('#2030d0');
+    window.boardTest.levelText = text;
+    const { followState, readMap, board } = window.boardTest;
+    window.boardTest.switches = [];
+    // The board's own level switch, as the harness can have it: the board shows the other level's map
+    followState.showLevel = async (level) => { window.boardTest.switches.push(level); await board.load(readMap('m.atlasmap', text, level)); board.wake(true); };
+  }, text);
+  const show = (level) => page.evaluate(async ([level]) => {
+    const { board, readMap, levelText } = window.boardTest;
+    await board.load(readMap('m.atlasmap', levelText, level));
+    board.camera.goal.yaw = 0; board.camera.goal.pitch = 1.2; board.camera.goal.target.x = 600; board.camera.goal.target.y = 0; board.camera.goal.target.z = 450; board.camera.goal.distance = 1300; board.camera.snap(); board.wake(true);
+  }, [level]);
+  const fightAt = (id, round = 1) => page.evaluate(([id, round]) => {
+    const { board, announce } = window.boardTest;
+    const init = board.map.initiative;
+    init.entries.forEach((entry) => { entry.isActive = entry.id === id; });
+    init.isActive = true; init.round = round; init.currentIndex = init.entries.findIndex((entry) => entry.id === id);
+    announce();
+  }, [id, round]);
+  const look = () => page.evaluate(() => {
+    const { board, switches, project } = window.boardTest;
+    const entry = (id) => board.tokens.get(id);
+    const rect = board.renderer.domElement.getBoundingClientRect();
+    const goal = board.camera.goal; const pose = board.camera.pose;
+    return { level: board.map.level, switches: [...switches], held: [...board.tokens.keys()], goal: { x: goal.target.x, z: goal.target.z, yaw: goal.yaw, pitch: goal.pitch, distance: goal.distance }, drawn: { x: pose.target.x, z: pose.target.z },
+      centre: { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }, at: (id) => null, high: entry('high') ? project(entry('high').goal.x, entry('high').goal.y, 0) : null, low: entry('low') ? project(entry('low').goal.x, entry('low').goal.y, 0) : null };
+  });
+  const colourAt = (x, y) => page.evaluate(([x, y]) => {
+    const { board } = window.boardTest;
+    board.renderer.render(board.scene, board.view);
+    const canvas = board.renderer.domElement; const rect = canvas.getBoundingClientRect(); const gl = board.renderer.getContext();
+    const px = new Uint8Array(4);
+    gl.readPixels(Math.round((x - rect.left) * canvas.width / rect.width), Math.round(canvas.height - (y - rect.top) * canvas.height / rect.height), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    return [...px];
+  }, [x, y]);
+  await page.evaluate(() => { window.boardTest.bannerSwitch.on = true; window.boardTest.followState.playersWatch = false; });
+  await show('ground');
+  await wait(400);
+  const base = await look();
+  check('turn follow level: the board starts on the ground floor, holding the ground combatants', base.level === 'ground' && base.held.includes('low') && !base.held.includes('high'), JSON.stringify(base));
+  await shot('turn-level-ground');
+
+  // The first turn is on the same floor: no switch (a look before the fight, so the fight's start is seen)
+  await page.evaluate(() => { const { board, announce } = window.boardTest; board.map.initiative.isActive = false; announce(); });
+  await fightAt('e-low');
+  await wait(1700);
+  const same = await look();
+  check('turn follow level: a turn on the floor shown switches nothing and the camera goes to its token', same.switches.length === 0 && same.level === 'ground' && Math.hypot(same.goal.x - 350, same.goal.z - 350) < 1, JSON.stringify(same));
+
+  // A combatant above: the upper floor is shown, then the camera goes to it
+  await fightAt('e-high');
+  await wait(2200);
+  const up = await look();
+  check('turn follow level: a combatant on the upper floor has that floor shown (once)', up.level === 'upper' && up.switches.length === 1 && up.switches[0] === 'upper', JSON.stringify(up));
+  check('turn follow level: the floor shown holds its token and the camera targets it, at the same distance and angle', up.held.includes('high') && !up.held.includes('low') && Math.hypot(up.goal.x - 700, up.goal.z - 600) < 1 && up.goal.distance === base.goal.distance && up.goal.pitch === base.goal.pitch && up.goal.yaw === base.goal.yaw, JSON.stringify(up));
+  const centred = up.high ? Math.hypot(up.high.x - up.centre.x, up.high.y - up.centre.y) : 1e9;
+  check('turn follow level: on screen the token stands in the middle of the board', centred < 12, JSON.stringify({ high: up.high, centre: up.centre }));
+  const floor = await colourAt(up.centre.x + 150, up.centre.y + 60);
+  check('turn follow level: the floor drawn is the upper floor\'s (blue), not the ground\'s (red)', floor[2] > 120 && floor[0] < 90, JSON.stringify(floor));
+  await shot('turn-level-upper');
+
+  // The same turn looked at again does not switch again
+  await page.evaluate(() => window.boardTest.announce());
+  await wait(300);
+  check('turn follow level: looking at the same turn again switches nothing', (await look()).switches.length === 1);
+
+  // Back to the ground: one more switch, the other way
+  await fightAt('e-low2', 2);
+  await wait(2200);
+  const down = await look();
+  check('turn follow level: a combatant back on the ground floor has that floor shown again, and the camera goes to it', down.level === 'ground' && down.switches.length === 2 && down.switches[1] === 'ground' && Math.hypot(down.goal.x - 800, down.goal.z - 300) < 1, JSON.stringify(down));
+
+  // Players watching, the combatant above is hidden from them: the floor stays, the camera stays
+  await page.evaluate(() => { window.boardTest.followState.playersWatch = true; });
+  await fightAt('e-shy', 2);
+  await wait(800);
+  const shy = await look();
+  check('turn follow level: with a players\' window open a hidden combatant above switches nothing and leaves the camera', shy.level === 'ground' && shy.switches.length === 2 && Math.hypot(shy.goal.x - 800, shy.goal.z - 300) < 1, JSON.stringify(shy));
+  // Players watching, a shown combatant above is followed
+  await fightAt('e-high', 3);
+  await wait(2200);
+  const shown = await look();
+  check('turn follow level: with a players\' window open a combatant shown to them above is found on its floor', shown.level === 'upper' && shown.switches.length === 3 && Math.hypot(shown.goal.x - 700, shown.goal.z - 600) < 1, JSON.stringify(shown));
+  await page.evaluate(() => { window.boardTest.followState.playersWatch = false; });
+  // No flicker: a quiet wait changes nothing
+  await wait(1200);
+  check('turn follow level: left alone it does not switch again', (await look()).switches.length === 3);
+});
+
 // ── The players' turn banner in the player window: Atlas's PlayerTurnBanner over the players' list ───────────────────
 feature('player banner: the turn is announced in the player window as the players\' list shows it', async ({ page, shot }) => {
   const turnTo = (id, round = 2) => page.evaluate(([id, round]) => {

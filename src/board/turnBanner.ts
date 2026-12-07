@@ -81,3 +81,41 @@ export function turnFollowed(
       || (state.initiative?.entries as ReadonlyArray<{ tokenId?: string; hiddenFromPlayers?: boolean }> | undefined)?.some((entry) => entry.tokenId === id && entry.hiddenFromPlayers === true) === true);
   return followedToken(state as unknown as FollowState, (id) => !hidden(id) && holds(id), resources as never)?.id ?? null;
 }
+
+/** Where the turn's camera goes: the combatant's token, and the level to show first where it stands on another (null: the one shown). */
+export interface TurnFollow {
+  readonly id: string;
+  readonly level: string | null;
+}
+
+/**
+ * `turnFollowed`, and the floor to show first: Atlas's GM view follows the turn to a combatant on another floor (its
+ * `onAnotherFloor` counts such a token as one the canvas shows, then `showLevelOfToken` shows the floor), so a token the picture
+ * does not hold because it stands on another level (`offLevel`, with its `levelId`) is followed too. The players' window rule
+ * of `turnFollowed` stands for these as for the rest: a combatant the players are not shown is passed over.
+ */
+export function turnFollowPlan(
+  state: TurnBannerState, tokens: readonly Pick<BoardToken, 'id' | 'hidden' | 'offLevel' | 'levelId'>[], playersWatch: boolean, holds: (tokenId: string) => boolean, resources: readonly unknown[],
+): TurnFollow | null {
+  const elsewhere = (id: string): string | null => {
+    const token = tokens.find((one) => one.id === id);
+    return token?.offLevel === true && typeof token.levelId === 'string' ? token.levelId : null;
+  };
+  const id = turnFollowed(state, tokens, playersWatch, (tokenId) => holds(tokenId) || elsewhere(tokenId) !== null, resources);
+  if (id === null) return null;
+  return { id, level: holds(id) ? null : elsewhere(id) };
+}
+
+/**
+ * Carries a plan out: the floor is shown first (`showLevel`, the board's own level switch, once), then the camera follows
+ * (`follow`). `stale` says the turn moved on while the floor was being shown: the camera then stays for the newer turn's own plan.
+ */
+export async function followTurnTo(
+  plan: TurnFollow, ops: { showLevel: (level: string) => Promise<void>; follow: (id: string) => boolean; stale: () => boolean },
+): Promise<boolean> {
+  if (plan.level !== null) {
+    await ops.showLevel(plan.level);
+    if (ops.stale()) return false;
+  }
+  return ops.follow(plan.id);
+}

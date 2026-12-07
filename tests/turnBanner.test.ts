@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { turnBannerOf } from '../src/atlasPort/app/initiative/banner/turnBanner';
 import { setLanguage } from '../src/i18n';
 import { setAtlasLanguage } from '../src/atlasPort/atlasText';
-import { bannerStateOf, TurnAnnouncer, turnBannerEnabled, type TurnBannerState } from '../src/board/turnBanner';
+import { bannerStateOf, followTurnTo, TurnAnnouncer, turnBannerEnabled, turnFollowPlan, type TurnBannerState } from '../src/board/turnBanner';
 import type { BoardToken } from '../src/board/mapModel';
 import { readInitiative, type InitiativeState } from '../src/board/initiative';
 
@@ -129,4 +129,24 @@ test('the party and tokenless entries of a map file read as Atlas reads them', (
   assert.equal(state.isMapLoading, false);
   assert.deepEqual(Object.keys(state.objects.tokens), ['a', 'b', 'c']);
   assert.equal(bannerStateOf('m', null, tokens).initiative, undefined);
+});
+
+test('a combatant on another floor is followed there: its floor first, once, and not for one the players are not shown', async () => {
+  const list = [token('a'), token('b', { offLevel: true, levelId: 'upper' }), token('c', { offLevel: true, levelId: 'upper', hidden: true })];
+  const holds = (id: string): boolean => id === 'a';
+  const plan = (turn: number, watch: boolean): ReturnType<typeof turnFollowPlan> => turnFollowPlan(bannerStateOf('m', fight(turn), list), list, watch, holds, []);
+  assert.deepEqual(plan(0, false), { id: 'a', level: null }, 'a token the picture holds: no other floor');
+  assert.deepEqual(plan(1, false), { id: 'b', level: 'upper' }, 'a token on the upper floor');
+  assert.deepEqual(plan(1, true), { id: 'b', level: 'upper' }, 'shown to the players: followed all the same');
+  assert.deepEqual(plan(2, false), { id: 'c', level: 'upper' }, 'a hidden one, no players watching');
+  assert.equal(plan(2, true), null, 'a hidden one, players watching: passed over');
+  const shown: string[] = [];
+  const followed: string[] = [];
+  const ops = (stale: boolean) => ({ showLevel: async (level: string): Promise<void> => { shown.push(level); }, follow: (id: string): boolean => { followed.push(id); return true; }, stale: () => stale });
+  assert.equal(await followTurnTo({ id: 'b', level: 'upper' }, ops(false)), true);
+  assert.deepEqual([shown, followed], [['upper'], ['b']]);
+  assert.equal(await followTurnTo({ id: 'b', level: 'upper' }, ops(true)), false, 'the turn moved on while the floor was shown');
+  assert.deepEqual([shown, followed], [['upper', 'upper'], ['b']]);
+  await followTurnTo({ id: 'a', level: null }, ops(false));
+  assert.deepEqual([shown.length, followed], [2, ['b', 'a']], 'no switch where the floor is shown');
 });
