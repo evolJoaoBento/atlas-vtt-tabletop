@@ -135,6 +135,17 @@ test("what Atlas keeps from players is the GM's alone on the board: a hidden mea
   assert.deepEqual(readCastSpells(casts).map((cast) => cast.gmOnly === true), [true, false]);
 });
 
+test('an aura keeps its effect and its passing of walls where it lies, so it stands in 3D and is cut like any area', () => {
+  const tokenAt = (id: string) => (id === 't1' ? { x: 500, y: 300 } : null);
+  const halo = { ...circle, id: 'halo', follows: 't1', aura: 10, effect: 'fire' };
+  const [mark] = marksOfMeasures(readMeasures({ halo }), { cell: 70, accent: '#7c5cff', tokenAt });
+  assert.deepEqual([mark!.start, mark!.effect, mark!.uncut ?? null], [{ x: 500, y: 300 }, 'fire', null]);
+  const [free] = marksOfMeasures(readMeasures({ halo: { ...halo, walls: false } }), { cell: 70, accent: '#7c5cff', tokenAt });
+  assert.equal(free!.uncut, true);
+  const [odd] = marksOfMeasures(readMeasures({ halo: { ...halo, effect: 'bogus' } }), { cell: 70, accent: '#7c5cff', tokenAt });
+  assert.equal(odd!.effect, undefined);
+});
+
 test('a measure that follows a token lies around that token, wherever its points were last written; with no such token it is not drawn', () => {
   const aura = { ...circle, id: 'aura', follows: 't1', aura: 10 };
   const tokenAt = (id: string) => (id === 't1' ? { x: 500, y: 300 } : null);

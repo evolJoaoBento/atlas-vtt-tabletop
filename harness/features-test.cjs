@@ -18309,3 +18309,62 @@ feature('measure online player', async ({ page, shot }) => {
   check('measure online player: an effect the board does not know is drawn plain, the rest still read', odd.volumes.length === 0 && odd.outlineMinY >= 278, JSON.stringify(odd));
   await draw([]);
 }, PLAYER_URL);
+
+// An aura (an area that follows a token) is drawn with its effect round its token; where it follows is `tests/boardMeasures.test.ts`.
+feature('measure walls aura', async ({ page, shot }) => {
+  const info = await page.evaluate(async () => {
+    const { board } = window.boardTest;
+    const token = board.map.tokens[0];
+    return { id: token.id, x: token.x, y: token.y, size: board.map.grid.size };
+  });
+  const aura = { id: 'halo', record: { id: 'halo', kind: 'measure', shape: 'circle', points: [{ x: info.x, y: info.y }, { x: info.x + 140, y: info.y }], follows: info.id, aura: 2, effect: 'fire', color: '#ec7500' } };
+  await page.evaluate((list) => { window.boardTest.setKeptMeasures(list); }, [aura]);
+  await wait(900);
+  const shape = await page.evaluate(() => window.boardTest.board.areaState().map((a) => [a.id, a.effect, a.x.map(Math.round), a.y.map(Math.round)]));
+  check('measure walls aura: an aura with an effect stands in 3D round its token', shape.length === 1 && shape[0][1] === 'fire' && shape[0][2][0] < info.x && shape[0][2][1] > info.x && shape[0][3][0] < info.y && shape[0][3][1] > info.y, JSON.stringify({ shape, info }));
+  await shot('measure-walls-aura');
+  await page.evaluate(() => window.boardTest.clearKeptMeasures());
+});
+
+// The looks of an area that are meshes (a radiance's rays, a lightning bolt, an ice crystal) are cut at the walls too, as its body is.
+feature('measure walls looks', async ({ page, shot }) => {
+  const kept = (effect) => ({ id: 'a', record: { id: 'a', kind: 'measure', shape: 'circle', points: [{ x: 900, y: 160 }, { x: 1040, y: 160 }], effect, color: '#ffffff' } });
+  const wall = { id: 'cut', type: 'solid', p1: { x: 960, y: 0 }, p2: { x: 960, y: 420 }, direction: null, closed: true, locked: false, blocks: null, limited: false, chain: null };
+  await page.evaluate(async (add) => {
+    const { board } = window.boardTest;
+    window.boardTest.clearKeptMeasures();
+    await board.load({ ...board.map, walls: board.map.walls.filter((one) => one.id !== 'cut').concat([add]) });
+    window.boardTest.host.setFogHeight(3);
+    Object.assign(board.camera.goal, { target: { x: 900, y: 0, z: 160 }, yaw: 0.35, pitch: 0.75, distance: 620 });
+    board.camera.snap();
+    board.wake(true);
+  }, wall);
+  await wait(900);
+  // The screen box above the ground the wall leaves outside the area's reach (x 985..1040 beyond the wall at 960, y 60..110): from the top of the picture down to that ground, where the tall rays stand (the water below it moves by itself).
+  const corners = await page.evaluate(() => [[985, 60], [1040, 60], [985, 110], [1040, 110]].map(([x, y]) => window.boardTest.project(x, y, 0)));
+  const far = { x: Math.round(Math.min(...corners.map((c) => c.x))), y: 0, width: 0, height: 0 };
+  far.width = Math.round(Math.max(...corners.map((c) => c.x))) - far.x;
+  far.height = Math.round(Math.max(...corners.map((c) => c.y)));
+  const grab = async () => {
+    const buf = await page.screenshot({ clip: far });
+    return page.evaluate(async (b64) => { const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode(); const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const g = c.getContext('2d'); g.drawImage(img, 0, 0); return Array.from(g.getImageData(0, 0, c.width, c.height).data); }, buf.toString('base64'));
+  };
+  const differing = (a, b) => { let n = 0; for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 30) n++; return n; };
+  const bare = await grab();
+  const bareAgain = await grab();
+  const noise = differing(bare, bareAgain);
+  const seen = {};
+  const boxes = {};
+  for (const effect of ['radiance', 'lightning', 'frost']) {
+    await page.evaluate((list) => window.boardTest.setKeptMeasures(list), [kept(effect)]);
+    await wait(1500);
+    const result = [];
+    for (let i = 0; i < 4; i++) { result.push(differing(bare, await grab())); await wait(250); }
+    seen[effect] = Math.max(...result);
+    { const now = await grab(); let x0 = 1e9, x1 = -1, y0 = 1e9, y1 = -1; for (let i = 0; i < now.length; i += 4) if (Math.abs(now[i] - bare[i]) + Math.abs(now[i + 1] - bare[i + 1]) + Math.abs(now[i + 2] - bare[i + 2]) > 30) { const px = (i / 4) % far.width, py = Math.floor(i / 4 / far.width); x0 = Math.min(x0, px); x1 = Math.max(x1, px); y0 = Math.min(y0, py); y1 = Math.max(y1, py); } boxes[effect] = [x0, x1, y0, y1]; }
+    if (effect === 'radiance') await shot('measure-walls-looks-radiance');
+  }
+  console.log('MEASURE WALLS LOOKS far side', JSON.stringify({ noise, seen, boxes, box: far }));
+  check('measure walls looks: next to nothing of a radiance, a lightning or a frost look shows past the wall that cuts the area (5000 pixels uncut; frost keeps the soft edge of its big particles, drawn by their centre)', noise < 20 && seen.radiance < 40 && seen.lightning < 40 && seen.frost < 300, JSON.stringify({ noise, seen }));
+  await page.evaluate(async () => { window.boardTest.clearKeptMeasures(); const { board } = window.boardTest; await board.load({ ...board.map, walls: board.map.walls.filter((one) => one.id !== 'cut') }); });
+});
