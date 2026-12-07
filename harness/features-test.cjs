@@ -18828,3 +18828,36 @@ feature('area popover place', async ({ page, shot }) => {
   await page.keyboard.press('Escape');
   await keep([]);
 });
+
+// Nothing extra per frame while no area gives light: the same frame with many kept areas that give none, and one lit.
+feature('area light cost', async ({ page }) => {
+  const { tool, dark, keep, area } = areaLightHelpers(page);
+  await dark(0.1);
+  const turn = (cpu) => tool((cpu) => new Promise((resolve) => {
+    const { board } = window.boardTest;
+    const draw = board.renderer.render, tilt = board.tilt?.render;
+    if (cpu) { board.renderer.render = () => {}; if (board.tilt) board.tilt.render = () => {}; }
+    const times = []; let last = performance.now(), n = 0;
+    const step = () => { const now = performance.now(); times.push(now - last); last = now; board.camera.goal.yaw += 0.03; board.camera.snap(); board.wake(); if (++n < 160) requestAnimationFrame(step); else { board.renderer.render = draw; if (board.tilt) board.tilt.render = tilt; times.sort((a, b) => a - b); resolve({ median: times[Math.floor(times.length / 2)], p90: times[Math.floor(times.length * 0.9)] }); } };
+    requestAnimationFrame(step);
+  }), cpu);
+  const many = (lit) => Array.from({ length: 300 }, (_, i) => area(`m${i}`, i % 2 ? 'circle' : 'cone', [{ x: 100 + (i % 20) * 50, y: 100 + Math.floor(i / 20) * 40 }, { x: 150 + (i % 20) * 50, y: 100 + Math.floor(i / 20) * 40 }], lit && i === 0 ? { light: { bright: 5, dim: 15, color: '#ffaa33', intensity: 1, animation: 'none' } } : {}));
+  await keep([]);
+  await wait(900);
+  await turn(true);
+  const off = await turn(true);
+  await keep(many(false));
+  await wait(900);
+  await turn(true);
+  const none = await turn(true);
+  const built = await tool(() => { const { board } = window.boardTest; const t0 = performance.now(); for (let i = 0; i < 50; i++) board.receiveAreaLights(board.areaLights); return (performance.now() - t0) / 50; });
+  await keep(many(true));
+  await wait(900);
+  await turn(true);
+  const one = await turn(true);
+  await keep([]);
+  console.log('AREA LIGHT FRAME TIME', JSON.stringify({ off, none, one, built }));
+  check('area light cost: 300 kept areas that give no light cost no more per frame than none (median, the board\'s own work, within 1 ms)', none.median - off.median <= 1, JSON.stringify({ off, none }));
+  check('area light cost: telling the board the same lamps again costs next to nothing (under 0.05 ms)', built < 0.05, JSON.stringify(built));
+  check('area light cost: one lit area among 300 costs within 2 ms of none per frame', one.median - none.median <= 2, JSON.stringify({ none, one }));
+});
