@@ -18580,6 +18580,8 @@ feature('area light popover', async ({ page, shot }) => {
   await keep([area('c', 'circle', [{ x: 1015, y: 315 }, { x: 1085, y: 315 }]), area('s', 'square', [{ x: 455, y: 595 }, { x: 595, y: 735 }])]);
   await wait(500);
   const open = async (id) => {
+    // The handles are built on a frame: wait for the one pressed, and for the popover it opens.
+    await page.waitForFunction((id) => window.boardTest.board.measureHandles.places().some((place) => place.id === id && place.part === 'origin'), id, { timeout: 8000 });
     const at = await tool((id) => {
       const { board, Vector3 } = window.boardTest;
       board.applyView();
@@ -18589,7 +18591,8 @@ feature('area light popover', async ({ page, shot }) => {
       return { x: rect.left + ((on.x + 1) / 2) * rect.width, y: rect.top + ((1 - on.y) / 2) * rect.height };
     }, id);
     await page.mouse.click(at.x, at.y);
-    await wait(350);
+    await page.waitForSelector('.atlas-measure-popover [data-control="switch-light"]', { timeout: 3000 });
+    await wait(300);
   };
   const record = (id) => tool((id) => window.boardTest.keptMeasures().find((entry) => entry.id === id)?.record ?? null, id);
   const rows = () => tool(() => {
