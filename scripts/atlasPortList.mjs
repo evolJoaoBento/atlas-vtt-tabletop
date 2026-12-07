@@ -287,6 +287,8 @@ export const NEWER_ENTRIES = [
   'initiative/banner/turnBannerElement.ts',
   // Atlas 0.22's turn following: which token the turn's holders put the GM's view on (`followedToken`); the board eases its own camera.
   'initiative/followTurn.ts',
+  // The card menu's Place on Map (0.21): a combatant kept beside the map put on it, where the GM sees, through Atlas's own store action.
+  'initiative/placeCombatant.ts',
   // The players' turn banner stage (the banners' places at the lists, and the dimming of a hidden turn) the player window shows.
   'initiative/banner/turnBannerStage.ts',
   'services/PlayerTurnBanner.ts',

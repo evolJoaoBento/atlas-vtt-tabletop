@@ -81,6 +81,12 @@ export const ATLAS_TEXT_KEYS = [
   'initiative.partyAdd',
   'initiative.partySetUp',
   'initiative.partyEdit',
+  // The card menu's rows Atlas 0.21 adds (Place on Map, the statblock preview, the conditions submenu) and the card's conditions label.
+  'initiative.placeOnMap',
+  'initiative.conditions',
+  'menu.conditions',
+  'menu.unnamedCondition',
+  'preview.show',
   'initiative.clearTitle',
   'initiative.clearBody',
 ] as const;

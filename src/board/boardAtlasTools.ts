@@ -6,7 +6,7 @@ import { matchesHotkey } from '../atlasPort/app/keyboard/mapHotkeys';
 import { Notice, type App, type WorkspaceLeaf } from 'obsidian';
 import { AtlasBridge } from '../atlasBridge';
 import { AssetWindow } from '../assets/AssetWindow';
-import type { BoardSpawnHost } from '../assets/boardTarget';
+import { placeOnBoard, type BoardSpawnHost } from '../assets/boardTarget';
 import { at } from '../atlasPort/atlasText';
 import { formatHotkey } from '../atlasPort/app/keyboard/mapHotkeys';
 import { LootWindow } from '../loot/LootWindow';
@@ -81,6 +81,12 @@ export class BoardAtlasTools {
     this.sound = new SoundWindow(deps.container, deps.app, () => this.deps.board()?.refreshToolbar());
     this.soundFiles = new SoundFilesWindow(deps.container, () => deps.soundFiles?.() ?? null, () => this.deps.board()?.refreshToolbar());
     this.help = new HotkeyHelpWindow(deps.container, deps.app, () => this.deps.board()?.refreshToolbar());
+  }
+
+  /** The card menu's Place on Map: a combatant kept beside the map put on it (Atlas's `placeCombatantOnMap`). */
+  placeOnMap(tokenId: string): void {
+    const { deps } = this;
+    placeOnBoard({ ...deps.spawn, leaf: deps.leaf, writer: deps.writer, mapPath: deps.mapPath }, tokenId);
   }
 
   /** The board's toolbar buttons for Atlas's tools, in the GM's Atlas layout. */

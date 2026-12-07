@@ -96,6 +96,12 @@ export interface AtlasSceneState {
   delayInitiativeTurn?: (id: string, defeated?: ReadonlySet<string>) => void;
   actNowInInitiative?: (id: string) => void;
   swapInitiativeCards?: (id: string, withId: string) => void;
+  /** Atlas 0.21: gives a combatant (its token, else its entry) a condition or takes it away. */
+  setCombatantCondition?: (entryId: string, conditionId: string, on: boolean) => void;
+  /** Atlas 0.21: puts a token kept beside the map on it at (x, y), on top and selected. */
+  placeOffMapToken?: (id: string, x: number, y: number) => void;
+  /** Atlas 0.10's levels: moves tokens to a level (their auras follow). */
+  moveTokensToLevel?: (ids: readonly string[], level: string) => void;
   /** Atlas 0.18: ends the fight, empties every number and keeps everyone in the tracker. */
   resetInitiativeNumbers?: () => void;
   /** Atlas's doors: open or shut one (a locked one stays shut), lock or unlock one. */

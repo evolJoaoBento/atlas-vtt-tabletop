@@ -2410,6 +2410,7 @@ export const ATLAS_TEXT_DATA: Readonly<Record<string, Readonly<Record<string, At
     "initiative.partyAdd": "Gruppe hinzufügen",
     "initiative.partyEdit": "Gruppe bearbeiten",
     "initiative.partySetUp": "Gruppe einrichten",
+    "initiative.placeOnMap": "Auf Karte platzieren",
     "initiative.previewNone": {
       "one": "Der Statblock der Sammlung hat dort keine Zahl",
       "other": "Keiner der {count} Statblöcke der Sammlung hat dort eine Zahl"
@@ -2667,6 +2668,7 @@ export const ATLAS_TEXT_DATA: Readonly<Record<string, Readonly<Record<string, At
     "mapIcon.trap": "Falle",
     "mapIcon.treasure": "Schatz",
     "menu.clearRing": "Ring entfernen",
+    "menu.conditions": "Zustände",
     "menu.lower": "{label} senken",
     "menu.raise": "{label} erhöhen",
     "menu.ring.blue": "Blau",
@@ -6006,6 +6008,7 @@ export const ATLAS_TEXT_DATA: Readonly<Record<string, Readonly<Record<string, At
     "initiative.partyAdd": "Add the party",
     "initiative.partyEdit": "Edit the party",
     "initiative.partySetUp": "Set up the party",
+    "initiative.placeOnMap": "Place on Map",
     "initiative.previewNone": {
       "one": "The collection's statblock has no number there",
       "other": "None of the collection's {count} statblocks has a number there"
@@ -6263,6 +6266,7 @@ export const ATLAS_TEXT_DATA: Readonly<Record<string, Readonly<Record<string, At
     "mapIcon.trap": "Trap",
     "mapIcon.treasure": "Treasure",
     "menu.clearRing": "Clear ring",
+    "menu.conditions": "Conditions",
     "menu.lower": "Lower {label}",
     "menu.raise": "Raise {label}",
     "menu.ring.blue": "Blue",
@@ -9602,6 +9606,7 @@ export const ATLAS_TEXT_DATA: Readonly<Record<string, Readonly<Record<string, At
     "initiative.partyAdd": "Añadir el grupo",
     "initiative.partyEdit": "Editar el grupo",
     "initiative.partySetUp": "Configurar el grupo",
+    "initiative.placeOnMap": "Colocar en el mapa",
     "initiative.previewNone": {
       "one": "El bloque de estadísticas de la colección no tiene ningún número ahí",
       "other": "Ninguno de los {count} bloques de estadísticas de la colección tiene un número ahí"
@@ -9859,6 +9864,7 @@ export const ATLAS_TEXT_DATA: Readonly<Record<string, Readonly<Record<string, At
     "mapIcon.trap": "Trampa",
     "mapIcon.treasure": "Tesoro",
     "menu.clearRing": "Quitar anillo",
+    "menu.conditions": "Estados",
     "menu.lower": "Bajar {label}",
     "menu.raise": "Subir {label}",
     "menu.ring.blue": "Azul",
@@ -13198,6 +13204,7 @@ export const ATLAS_TEXT_DATA: Readonly<Record<string, Readonly<Record<string, At
     "initiative.partyAdd": "Ajouter le groupe",
     "initiative.partyEdit": "Modifier le groupe",
     "initiative.partySetUp": "Configurer le groupe",
+    "initiative.placeOnMap": "Placer sur la carte",
     "initiative.previewNone": {
       "one": "La fiche de la collection n'a pas de nombre à cet endroit",
       "other": "Aucune des {count} fiches de la collection n'a de nombre à cet endroit"
@@ -13455,6 +13462,7 @@ export const ATLAS_TEXT_DATA: Readonly<Record<string, Readonly<Record<string, At
     "mapIcon.trap": "Piège",
     "mapIcon.treasure": "Trésor",
     "menu.clearRing": "Retirer l'anneau",
+    "menu.conditions": "États",
     "menu.lower": "Diminuer {label}",
     "menu.raise": "Augmenter {label}",
     "menu.ring.blue": "Bleu",
@@ -16794,6 +16802,7 @@ export const ATLAS_TEXT_DATA: Readonly<Record<string, Readonly<Record<string, At
     "initiative.partyAdd": "Aggiungi il gruppo",
     "initiative.partyEdit": "Modifica il gruppo",
     "initiative.partySetUp": "Configura il gruppo",
+    "initiative.placeOnMap": "Colloca sulla mappa",
     "initiative.previewNone": {
       "one": "Lo statblock della collezione non contiene un numero in quel campo",
       "other": "Nessuno dei {count} statblock della collezione contiene un numero in quel campo"
@@ -17051,6 +17060,7 @@ export const ATLAS_TEXT_DATA: Readonly<Record<string, Readonly<Record<string, At
     "mapIcon.trap": "Trappola",
     "mapIcon.treasure": "Tesoro",
     "menu.clearRing": "Rimuovi bordo",
+    "menu.conditions": "Condizioni",
     "menu.lower": "Riduci {label}",
     "menu.raise": "Aumenta {label}",
     "menu.ring.blue": "Blu",
@@ -20390,6 +20400,7 @@ export const ATLAS_TEXT_DATA: Readonly<Record<string, Readonly<Record<string, At
     "initiative.partyAdd": "Adicionar o grupo",
     "initiative.partyEdit": "Editar o grupo",
     "initiative.partySetUp": "Configurar o grupo",
+    "initiative.placeOnMap": "Colocar no mapa",
     "initiative.previewNone": {
       "one": "A ficha da coleção não tem número ali",
       "other": "Nenhuma das {count} fichas da coleção tem número ali"
@@ -20647,6 +20658,7 @@ export const ATLAS_TEXT_DATA: Readonly<Record<string, Readonly<Record<string, At
     "mapIcon.trap": "Armadilha",
     "mapIcon.treasure": "Tesouro",
     "menu.clearRing": "Remover anel",
+    "menu.conditions": "Condições",
     "menu.lower": "Diminuir {label}",
     "menu.raise": "Aumentar {label}",
     "menu.ring.blue": "Azul",
@@ -24168,6 +24180,7 @@ export const ATLAS_TEXT_DATA: Readonly<Record<string, Readonly<Record<string, At
     "initiative.partyAdd": "Добавить отряд",
     "initiative.partyEdit": "Изменить отряд",
     "initiative.partySetUp": "Настроить отряд",
+    "initiative.placeOnMap": "Поставить на карту",
     "initiative.previewNone": {
       "one": "В статблоке коллекции там нет числа",
       "few": "Ни в одном из {count} статблоков коллекции там нет числа",
@@ -24443,6 +24456,7 @@ export const ATLAS_TEXT_DATA: Readonly<Record<string, Readonly<Record<string, At
     "mapIcon.trap": "Ловушка",
     "mapIcon.treasure": "Сокровище",
     "menu.clearRing": "Убрать кольцо",
+    "menu.conditions": "Состояния",
     "menu.lower": "Уменьшить: {label}",
     "menu.raise": "Увеличить: {label}",
     "menu.ring.blue": "Синий",
@@ -27736,6 +27750,7 @@ export const ATLAS_TEXT_DATA: Readonly<Record<string, Readonly<Record<string, At
     "initiative.partyAdd": "加入队伍",
     "initiative.partyEdit": "编辑队伍",
     "initiative.partySetUp": "设置队伍",
+    "initiative.placeOnMap": "放置到地图",
     "initiative.previewNone": {
       "other": "合集的 {count} 张数据卡在那里都没有数值"
     },
@@ -27984,6 +27999,7 @@ export const ATLAS_TEXT_DATA: Readonly<Record<string, Readonly<Record<string, At
     "mapIcon.trap": "陷阱",
     "mapIcon.treasure": "宝藏",
     "menu.clearRing": "清除环颜色",
+    "menu.conditions": "状态",
     "menu.lower": "降低{label}",
     "menu.raise": "提高{label}",
     "menu.ring.blue": "蓝色",

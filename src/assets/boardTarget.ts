@@ -9,6 +9,8 @@ import type { WorkspaceLeaf } from 'obsidian';
 import { snapPoint } from '../board/geometry';
 import type { BoardGrid } from '../board/mapModel';
 import type { TokenWriter } from '../board/tokenWriter';
+import { placeCombatantOnMap } from '../atlasPort/app/initiative/placeCombatant';
+import type { AtlasView } from '../atlasPort/shims/atlasTypes';
 
 export interface BoardSpawnHost {
   leaf: WorkspaceLeaf;
@@ -24,6 +26,8 @@ export interface BoardSpawnHost {
   select(ids: readonly string[]): void;
   /** Puts tokens into the initiative tracker and opens it. */
   joinInitiative(ids: readonly string[]): Promise<void>;
+  /** Puts a token kept beside the map on it at (x, y), through Atlas's `placeOffMapToken` (the card menu's Place on Map). */
+  placeOffMapToken?(id: string, x: number, y: number): void;
   /** Shows another scene on the board. */
   openMap(path: string): Promise<void>;
   /** Tokens the asset manager asked for could not be added (Atlas does not hold the map): the board says so. */
@@ -72,6 +76,7 @@ export function boardAtlasView(host: BoardSpawnHost | null = current): unknown {
       return ids;
     },
     setSelection: (ids: readonly string[]) => host.select(ids),
+    placeOffMapToken: (id: string, x: number, y: number) => host.placeOffMapToken?.(id, x, y),
   });
   return {
     leaf: host.leaf,
@@ -84,4 +89,13 @@ export function boardAtlasView(host: BoardSpawnHost | null = current): unknown {
       }),
     },
   };
+}
+
+/**
+ * Atlas's card menu row Place on Map (`placeCombatantOnMap`, copied) on the board: the token lands in the middle of what the
+ * GM sees, on the grid where tokens snap, as the asset manager's tokens do (the board has no hand-placing, `getRenderer` is null).
+ */
+export function placeOnBoard(host: BoardSpawnHost, tokenId: string): void {
+  const view = boardAtlasView(host);
+  if (view) placeCombatantOnMap(view as AtlasView, tokenId);
 }

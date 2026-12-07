@@ -15,7 +15,7 @@ import type { AtlasSceneState, AtlasView } from '../atlas';
 import { defeatedResources, resourceUpdate, type ResourceDefinition, type ResourceValue, type ResourceHolder } from './resources';
 import { initiativeEntryFor } from './tokenEdits';
 import type { InitiativeAction } from './initiative';
-import { hasLevels, resolveLevel as atlasLevel } from '../atlasPort/app/levels/sceneLevels';
+import { hasLevels, resolveLevel as atlasLevel, viewedLevelId } from '../atlasPort/app/levels/sceneLevels';
 import { floorBelow, type ArtFloors } from '../atlasPort/app/levels/levelSurfaces';
 import { linkChoice, linkLandings, type LinkChoice } from '../atlasPort/app/levels/levelLinks';
 import { beginHistoryTransaction, endHistoryTransaction, runHistoryTransaction } from '../atlasPort/app/stores/history';
@@ -31,7 +31,7 @@ export type ElevatorAsk = (choice: LinkChoice, take: (level: string) => void, do
  * The tracker's changes that an Atlas may lack (`TokenWriter.offers`); `delay` covers acting now. `delayByCards` is a
  * delay in a fight by cards, which Atlas runs from 0.21 (told by its 0.21 object writes, `removeObjects`).
  */
-export type TrackerOffer = 'reset' | 'sitsOut' | 'resetNumbers' | 'delay' | 'delayByCards' | 'swapCard' | 'sideOrder' | 'add';
+export type TrackerOffer = 'reset' | 'sitsOut' | 'resetNumbers' | 'delay' | 'delayByCards' | 'swapCard' | 'sideOrder' | 'add' | 'conditions';
 import { addObject, canAdd, canPatch, canRemove, patchObject, removeObjects } from './atlasObjects';
 import { mergeExtra, type WallExtraChange } from './recordExtras';
 import type { ExtrasMove } from './extrasMigration';
@@ -119,6 +119,8 @@ function sendToAtlas(state: AtlasSceneState, action: InitiativeAction): boolean 
     case 'delay': return state.delayInitiativeTurn ? (state.delayInitiativeTurn(action.id, new Set(action.defeated ?? [])), true) : false;
     case 'actNow': return state.actNowInInitiative ? (state.actNowInInitiative(action.id), true) : false;
     case 'swapCard': return state.swapInitiativeCards ? (state.swapInitiativeCards(action.id, action.withId), true) : false;
+    // Atlas 0.21's conditions submenu of the card: its store action gives a combatant a condition or takes it away.
+    case 'condition': return state.setCombatantCondition ? (state.setCombatantCondition(action.id, action.conditionId, action.on), true) : false;
     case 'hiddenFromPlayers':
       return state.updateInitiativeEntry ? (state.updateInitiativeEntry(action.id, { hiddenFromPlayers: action.hidden ? true : undefined }), true) : false;
   }
@@ -332,6 +334,22 @@ export class TokenWriter {
     else if (!join && entry) state.removeFromInitiative(entry.id);
   }
 
+  /**
+   * Puts a combatant kept beside the map on it (Atlas's `placeOffMapToken`): on top of the other tokens and selected, in one undo
+   * step. Atlas files it on the level its own view shows; where the board shows another level it goes on the board's, in the same step.
+   */
+  async placeOffMap(path: string, id: string, x: number, y: number, level: string | null): Promise<void> {
+    if (this.holder(path) === null) await this.ready(path);
+    const state = this.tokenStore(path, id);
+    if (!state.placeOffMapToken) throw TokenWriter.missing('way to place a token on the map');
+    const wanted = level !== null && hasLevels(state.levels as never) ? atlasLevel(state.levels as never, level) : null;
+    this.asOneStep(path, () => {
+      state.placeOffMapToken?.(id, x, y);
+      const now = this.store(path);
+      if (wanted !== null && wanted !== viewedLevelId(now as never)) now.moveTokensToLevel?.([id], wanted);
+    });
+  }
+
   /** Changes the initiative tracker as `action` says, through Atlas's own tracker actions (Atlas rolls its own dice). */
   async initiativeAction(path: string, action: InitiativeAction): Promise<void> {
     if (this.holder(path) === null) await this.ready(path);
@@ -345,7 +363,8 @@ export class TokenWriter {
     if (action === 'resetNumbers') return typeof state?.resetInitiativeNumbers === 'function';
     if (!state) return true;
     if (action === 'delayByCards') return typeof state.delayInitiativeTurn === 'function' && typeof state.removeObjects === 'function';
-    const member: Record<Exclude<TrackerOffer, 'resetNumbers' | 'delayByCards'>, keyof AtlasSceneState> = {
+    if (action === 'conditions') return typeof state.setCombatantCondition === 'function';
+    const member: Record<Exclude<TrackerOffer, 'resetNumbers' | 'delayByCards' | 'conditions'>, keyof AtlasSceneState> = {
       reset: 'resetInitiative', add: 'addToInitiative', sitsOut: 'setInitiativeSitsOut', delay: 'delayInitiativeTurn', swapCard: 'swapInitiativeCards', sideOrder: 'setSideOrder',
     };
     return typeof state[member[action]] === 'function';

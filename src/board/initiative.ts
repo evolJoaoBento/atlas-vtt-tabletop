@@ -100,7 +100,9 @@ export type InitiativeAction =
   /** A fight by cards: the combatant's card swapped with the combatant `withId`'s. Atlas only. */
   | { type: 'swapCard'; id: string; withId: string }
   /** Atlas 0.18's Hide from players for one combatant of the list (`hiddenFromPlayers`), its token left as it is. */
-  | { type: 'hiddenFromPlayers'; id: string; hidden: boolean };
+  | { type: 'hiddenFromPlayers'; id: string; hidden: boolean }
+  /** Atlas 0.21's card menu: gives the combatant a condition or takes it away (its token's, else its entry's). Atlas only. */
+  | { type: 'condition'; id: string; conditionId: string; on: boolean };
 
 const isObj = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const isSide = (value: unknown): value is InitiativeSide => value === 'players' || value === 'opponents';
