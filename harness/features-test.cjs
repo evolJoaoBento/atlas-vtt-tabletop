@@ -18484,3 +18484,89 @@ feature('card menu conditions', async ({ page, shot }) => {
   check('card menu conditions: a token kept beside the map shows its conditions on its card', await page.locator('.atlas-initiative-card[data-entry="C1"] .atlas-initiative-card__condition').count() === 1);
   await cardMenuRestore(page);
 });
+
+// ── The light a kept area gives (Atlas 0.19's `measureLights`): the areas' own lamps on the board, from the measures' `light` ──
+const areaLightHelpers = (page) => {
+  const { tool, luma, lit } = zoneHelpers(page);
+  const dark = async (ambient = 0.1) => {
+    await lit();
+    await tool((ambient) => { const { board } = window.boardTest; board.map.lighting = { ...board.map.lighting, enabled: true, ambient }; board.toolbar.actions.setAmbient(ambient, true); board.wake(true); }, ambient);
+  };
+  const keep = (list) => tool((list) => { window.boardTest.setKeptMeasures(list); window.boardTest.board.wake(true); }, list);
+  const area = (id, shape, points, extra = {}) => ({ id, record: { id, kind: 'measure', shape, points, ...extra } });
+  const lamps = () => tool(() => JSON.parse(JSON.stringify(window.boardTest.board.areaLightState())));
+  return { tool, luma, dark, keep, area, lamps };
+};
+
+feature('area light lamp', async ({ page, shot }) => {
+  const { tool, luma, dark, keep, area, lamps } = areaLightHelpers(page);
+  await dark(0.1);
+  await keep([]);
+  await wait(1500);
+  const at = [1020, 330, 0];
+  const before = await luma(at);
+  check('area light lamp: no area gives light, no lamp is made', (await lamps()).length === 0);
+  await keep([area('a', 'circle', [{ x: 1000, y: 250 }, { x: 1140, y: 250 }])]);
+  await wait(1200);
+  check('area light lamp: an area with no light makes no lamp either', (await lamps()).length === 0);
+  await keep([area('a', 'circle', [{ x: 1000, y: 250 }, { x: 1140, y: 250 }], { color: '#ffaa33', light: { bright: 10, dim: 25, color: '#ffaa33', intensity: 1, animation: 'none' } })]);
+  await wait(1500);
+  const one = await lamps();
+  check('area light lamp: a lit circle is one lamp with the ranges it was given, in its colour', one.length === 1 && one[0].id === 'measure:a' && one[0].bright === 10 && one[0].dim === 25 && one[0].color === '#ffaa33' && !one[0].darkness, JSON.stringify(one));
+  const after = await luma(at);
+  await shot('area-light-circle');
+  check('area light lamp: the ground in its middle is lit (brighter than the dark ground it was)', after > before * 1.5 + 4, JSON.stringify({ before, after }));
+  const far = await luma([200, 760, 0]);
+  check('area light lamp: ground away from it stays dark', far < after * 0.7, JSON.stringify({ far, after }));
+  const bulbs = await tool(() => window.boardTest.board.rig.lightAt ? window.boardTest.board.rig.entries.get('measure:a')?.bulb === null : null);
+  check('area light lamp: it has no bulb to pick or move (it is no placed light)', bulbs === true, JSON.stringify(bulbs));
+  await keep([]);
+  await wait(900);
+  check('area light lamp: taking the area away takes its lamp away', (await lamps()).length === 0);
+});
+
+feature('area light shapes', async ({ page, shot }) => {
+  const { tool, luma, dark, keep, area, lamps } = areaLightHelpers(page);
+  await dark(0.1);
+  const light = { bright: 5, dim: 15, color: '#88aaff', intensity: 1, animation: 'none' };
+  await keep([
+    area('cone', 'cone', [{ x: 200, y: 300 }, { x: 460, y: 300 }], { light }),
+    area('sq', 'square', [{ x: 700, y: 200 }, { x: 840, y: 340 }], { light }),
+    area('line', 'line', [{ x: 700, y: 560 }, { x: 1000, y: 560 }], { width: 70, light }),
+    area('ruler', 'ruler', [{ x: 100, y: 100 }, { x: 200, y: 100 }], { light }),
+  ]);
+  await wait(1500);
+  const list = await lamps();
+  const by = Object.fromEntries(list.map((l) => [l.id, l]));
+  check('area light shapes: a cone is a beam, a square and a line glow from their area, a ruler gives none', !!by['measure:cone'] && by['measure:cone'].angle !== null && !!by['measure:sq']?.area && !!by['measure:line']?.area && !by['measure:ruler'] && list.length === 3, JSON.stringify(list));
+  await shot('area-light-shapes');
+  await keep([]);
+});
+
+feature('area light darkness', async ({ page, shot }) => {
+  const { tool, dark, keep, area, lamps } = areaLightHelpers(page);
+  await dark(0.1);
+  const darkness = { bright: 0, dim: 10, color: '#000000', intensity: 1, animation: 'none', darkness: true };
+  await keep([area('d', 'circle', [{ x: 900, y: 300 }, { x: 1040, y: 300 }], { effect: 'shadow', light: darkness }), area('d2', 'square', [{ x: 300, y: 300 }, { x: 440, y: 440 }], { light: darkness })]);
+  await wait(1200);
+  const list = await lamps();
+  check('area light darkness: a circle with a magical darkness is a darkness lamp as wide as the circle, a square one is none', list.length === 1 && list[0].id === 'measure:d' && list[0].darkness === true && list[0].dim === 10, JSON.stringify(list));
+  await shot('area-light-darkness');
+  await keep([]);
+});
+
+feature('area light flicker and unlit', async ({ page }) => {
+  const { tool, dark, keep, area, lamps, luma } = areaLightHelpers(page);
+  await dark(0.1);
+  const torch = { bright: 10, dim: 25, color: '#ff9a3c', intensity: 1, animation: 'torch' };
+  await keep([area('f', 'circle', [{ x: 1000, y: 250 }, { x: 1140, y: 250 }], { light: torch })]);
+  await wait(1200);
+  check('area light flicker: a flickering light is one of the board\'s flickering lamps', (await lamps())[0]?.animation === 'torch');
+  const animated = await tool(() => window.boardTest.board.rig.animated);
+  check('area light flicker: the board redraws for it', animated === true);
+  await tool(() => { const { board } = window.boardTest; board.map.lighting = { ...board.map.lighting, enabled: false }; });
+  await keep([area('f', 'circle', [{ x: 1000, y: 250 }, { x: 1140, y: 250 }], { light: torch })]);
+  await wait(500);
+  check('area light unlit: on a scene without dynamic lighting no area gives light', (await lamps()).length === 0);
+  await keep([]);
+});

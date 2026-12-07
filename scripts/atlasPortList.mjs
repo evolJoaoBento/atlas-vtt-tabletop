@@ -441,6 +441,11 @@ export const NEWER_ENTRIES = [
   'measure/rangeOutline.ts',
   'measure/rangeCheck.ts',
   'vision/measureOrigin.ts',
+  // The light a kept area gives (Atlas 0.19+: `measureLights`, what an area is given and an effect starts), the aura it may follow
+  // (`auraArea`) and the measurements grouped with a token (`measureFollowers`).
+  'measure/measureLights.ts',
+  'measure/auraArea.ts',
+  'measure/measureFollowers.ts',
 ];
 
 /** Floor files the newer Atlas's version replaces (a superset: it only adds what the fog's room logic needs). */

@@ -74,6 +74,8 @@ export interface BoardLight {
   ownHeight?: number | null;
   /** A light that glows from a whole surface (lava): its corners in map pixels; its radii are counted from that outline. */
   area?: Point[];
+  /** Drawn with no bulb: not the GM's to pick or move (the light a kept area gives, `areaLights.ts`). */
+  bulbless?: true;
 }
 
 export interface SceneLighting {
@@ -169,7 +171,7 @@ export function readWalls(raw: unknown): BoardWall[] {
 
 export const isDoor = (wall: Pick<BoardWall, 'type'>): boolean => wall.type !== 'solid';
 
-function readEmission(raw: unknown, id: string, at: Point, tokenId: string | null, rotation: number, hidden: boolean, activeBelowAmbient: number | null): BoardLight | null {
+export function readBoardEmission(raw: unknown, id: string, at: Point, tokenId: string | null, rotation: number, hidden: boolean, activeBelowAmbient: number | null): BoardLight | null {
   if (!isObj(raw)) return null;
   const dim = Math.max(0, num(raw.dim, 0));
   const bright = Math.min(dim, Math.max(0, num(raw.bright, 0)));
@@ -203,7 +205,7 @@ export function readLights(lights: unknown, tokens: unknown): BoardLight[] {
     const at = point(raw);
     if (!id || !at) continue;
     const gate = typeof raw.activeBelowAmbient === 'number' && raw.activeBelowAmbient < 1 ? raw.activeBelowAmbient : null;
-    const light = readEmission(raw.emission, id, at, null, num(raw.rotation, 0), raw.hidden === true, gate);
+    const light = readBoardEmission(raw.emission, id, at, null, num(raw.rotation, 0), raw.hidden === true, gate);
     const area = areaOf(raw.area);
     // A light over an area has no beam (Atlas's rule).
     if (light) out.push({ ...light, ...heightOf(raw.tabletop, 'height'), ...(area && { area, angle: null, innerAngle: null }) });
@@ -213,7 +215,7 @@ export function readLights(lights: unknown, tokens: unknown): BoardLight[] {
     const at = point(raw);
     // A combatant kept beside the map (Atlas 0.9) lights nothing.
     if (!id || !at || !isObj(raw.light) || raw.offMap === true) continue;
-    const light = readEmission(raw.light, id, at, id, num(raw.rotation, 0), false, null);
+    const light = readBoardEmission(raw.light, id, at, id, num(raw.rotation, 0), false, null);
     if (light) out.push({ ...light, ...heightOf(raw.tabletop, 'lightHeight') });
   }
   return out;

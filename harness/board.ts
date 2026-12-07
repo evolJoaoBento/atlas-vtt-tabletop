@@ -88,6 +88,7 @@ import { createStore } from 'zustand/vanilla';
 import type { PaletteHost } from '../src/palette/paletteHost';
 import { tabletopCommands } from '../src/palette/tabletopCommands';
 import { boardKey } from '../src/board/atlasTools';
+import { areaLightsOf, NO_AREA_LIGHTS } from '../src/board/areaLights';
 import { marksOfMeasures, measureWrite, type BoardMeasure, type MeasureChange } from '../src/board/boardMeasures';
 import { DEFAULT_MEASURE_TOOL, readMeasureToolOptions, type MeasureToolOptions } from '../src/board/measureOptions';
 import { placeOnBoard, type BoardSpawnHost } from '../src/assets/boardTarget';
@@ -366,6 +367,8 @@ async function main(): Promise<void> {
       tokenAt: (id) => { const found = tokens.get(id); return found ? { x: found.x, y: found.y } : null; },
       unseen: (id) => tokens.get(id)?.hidden !== false,
     }));
+    // The light the areas give, as the view feeds it (`BoardView.showMeasures`).
+    board.receiveAreaLights(shown.lighting.enabled ? areaLightsOf(keptMeasures, { tokens, measurement: { unitDistance: 5, coneAngle: 90 }, cell: shown.grid.size }) : NO_AREA_LIGHTS);
   };
   const applyMeasureChange = (change: MeasureChange): void => {
     const write = measureWrite(change, keptMeasures, null);

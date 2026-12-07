@@ -173,7 +173,7 @@ export class LightRig {
     this.object3d.add(lamp);
     if (lamp instanceof THREE.SpotLight) this.object3d.add(lamp.target);
     let bulb: THREE.Mesh | null = null;
-    if (!light.tokenId) {
+    if (!light.tokenId && !light.bulbless) {
       bulb = new THREE.Mesh(BULB_GEOMETRY, new THREE.MeshBasicMaterial({ color: light.color }));
       bulb.userData.lightId = light.id;
       bulb.userData.gmOnly = true;
@@ -207,10 +207,13 @@ export class LightRig {
     // A light with no lamp to spare still gets one, dark, so its bulb and its entry stand.
     const first = lamp ?? new THREE.PointLight(new THREE.Color(light.color), 0, reach, 0);
     if (!lamp) { first.position.set(light.x, height, light.y); first.userData.lightId = light.id; first.userData.surface = true; first.userData.spare = true; this.object3d.add(first); }
-    const bulb = new THREE.Mesh(BULB_GEOMETRY, new THREE.MeshBasicMaterial({ color: light.color }));
-    bulb.userData.lightId = light.id;
-    bulb.userData.gmOnly = true;
-    this.object3d.add(bulb);
+    let bulb: THREE.Mesh | null = null;
+    if (!light.bulbless) {
+      bulb = new THREE.Mesh(BULB_GEOMETRY, new THREE.MeshBasicMaterial({ color: light.color }));
+      bulb.userData.lightId = light.id;
+      bulb.userData.gmOnly = true;
+      this.object3d.add(bulb);
+    }
     const entry: Entry = { light, lamp: first, extra, bulb, seed: seedOf(light.id), height, share: null };
     this.entries.set(light.id, entry);
     this.ring(entry);

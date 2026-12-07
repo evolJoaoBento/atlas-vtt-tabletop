@@ -170,6 +170,7 @@ import { MeasureHandleMarks, type HandleItem } from './measureHandleMarks';
 import { MeasurePopover } from './measurePopover';
 import { followedToken, placedMeasure } from './boardMeasures';
 import type { FogOperation } from './fog';
+import { sameAreaLights } from './areaLights';
 import { isDoor, isWindow, NO_FLIP, segmentFrame, wholeWall, windowSpan, type BoardLight, type BoardWall, type DoorFlip, type WindowSpan } from './walls';
 import { MINI_DRAG_TYPE, MINI_TEXT_PREFIX } from '../assignments';
 import { augmentedCamera, augmentedProjection, isAugmentedView, roomPlacement, type AugmentedView, type RoomPlace } from './augmented';
@@ -976,6 +977,8 @@ export class Board {
   /** What the cast spells' rules stand on the map while they last (`spellRules.ts`): walls, and lights or darkness. */
   private ruleWalls: BoardWall[] = [];
   private ruleLights: BoardLight[] = [];
+  /** The light the kept areas give, as lamps (`areaLights.ts`): none where no area gives light. */
+  private areaLights: readonly BoardLight[] = [];
   private ruleKey = '';
   /** The rules the aimed spell's drawing shows. */
   private spellPreviewRules = '';
@@ -4276,7 +4279,8 @@ ${imagePath ?? ''}`;
     const sunCasts = ambient >= LIT_THRESHOLD;
     if (this.sun.castShadow !== sunCasts) { this.sun.castShadow = sunCasts; this.shadowsDirty = true; }
     const measurement = this.host.measurement();
-    this.rig.update(this.ruleLights.length > 0 ? [...map.lights, ...this.ruleLights] : map.lights, {
+    const lamps = this.ruleLights.length > 0 || this.areaLights.length > 0 ? [...map.lights, ...this.ruleLights, ...this.areaLights] : map.lights;
+    this.rig.update(lamps, {
       unitDistance: measurement.unitDistance > 0 ? measurement.unitDistance : 5,
       cell: map.grid.size,
       ambient,
@@ -6048,6 +6052,23 @@ ${imagePath ?? ''}`;
     this.showToolOverlay();
     this.host.toolsChanged?.();
     if (this.audience === 'gm') this.toolbar.refresh();
+  }
+
+  /**
+   * The light the map's kept areas give (`areaLights.ts`), as the lamps the board puts up with the map's own: set again only when
+   * it is other lamps than it was (the list is the same frozen one while no area gives light, which costs nothing).
+   */
+  receiveAreaLights(lights: readonly BoardLight[]): void {
+    if (sameAreaLights(this.areaLights, lights)) return;
+    this.areaLights = lights;
+    this.sightKey = '';
+    this.applyLighting();
+    this.wake();
+  }
+
+  /** The lamps the kept areas give now: for a look in tests. */
+  areaLightState(): Array<{ id: string; bright: number; dim: number; darkness: boolean; color: string; animation: string; angle: number | null; area: boolean }> {
+    return this.areaLights.map((light) => ({ id: light.id, bright: light.bright, dim: light.dim, darkness: light.darkness, color: light.color, animation: light.animation, angle: light.angle, area: light.area !== undefined }));
   }
 
   /** The scene's lasting templates, from Connect. */

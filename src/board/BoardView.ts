@@ -29,6 +29,7 @@ import type { LoadedMini, MiniLibrary } from '../library';
 import type { MaterialLibrary } from '../materials';
 import { Board, GM_SPELL_OWNER, type BoardHost } from './board';
 import { isInstantaneous, readCastSpells, type CastSpell, type SpellAsk } from './spells';
+import { areaLightsOf, NO_AREA_LIGHTS } from './areaLights';
 import { castsOfMeasures, marksOfMeasures, measureWrite, spellWrite, type MeasureChange, type MeasureWrite } from './boardMeasures';
 import { readAtlasMeasureTool, writeAtlasMeasureTool } from './atlasMeasureTool';
 import type { MeasureToolOptions } from './measureOptions';
@@ -1351,7 +1352,14 @@ export class BoardView extends ItemView {
       unseen: (id: string) => tokens.get(id)?.hidden !== false,
     };
     board.receiveTemplates(marksOfMeasures(map.measures, { cell: map.grid.size, accent: MEASURE_ACCENT, ...look }));
-    board.receiveSpells(map.path, [...castsOfMeasures(map.measures, look), ...this.flashes.map(({ cast }) => cast)], [], map.measuresElsewhere);
+    const casts = castsOfMeasures(map.measures, look);
+    board.receiveSpells(map.path, [...casts, ...this.flashes.map(({ cast }) => cast)], [], map.measuresElsewhere);
+    // The light the areas give (Atlas's `measureLights`), on a lit map: none while no area is given one, and a cast spell's own stands as its rules' light.
+    const measurement = readMeasurement(this.rules.gridDefaults, map.rawGrid);
+    board.receiveAreaLights(map.lighting.enabled ? areaLightsOf(map.measures, {
+      tokens, measurement: { unitDistance: measurement.unitDistance, coneAngle: measurement.coneAngle }, cell: map.grid.size,
+      skip: new Set(casts.filter((cast) => cast.rules?.light || cast.rules?.dark).map((cast) => cast.id)),
+    }) : NO_AREA_LIGHTS);
   }
 
   private reconcileTimer: number | null = null;
