@@ -89,20 +89,20 @@ export function isLightBadgeColor(hex: string): boolean {
 }
 
 /** A condition's badge as tokens show it in Atlas: its colour, and its icon (or its initial) in white or dark. */
-function conditionBadge(doc: Document, condition: ConditionDefinition): HTMLElement {
+export function conditionBadge(doc: Document, condition: ConditionDefinition, size = BADGE_SIZE): HTMLElement {
   const badge = doc.win.createSpan();
   badge.className = `atlas-condition-badge${isLightBadgeColor(condition.color) ? ' atlas-condition-badge--light' : ''}`;
   badge.setAttribute('aria-hidden', 'true');
   badge.style.setProperty('--atlas-condition-color', condition.color);
-  badge.style.width = `${BADGE_SIZE}px`;
-  badge.style.height = `${BADGE_SIZE}px`;
-  badge.style.fontSize = `${BADGE_SIZE * 0.5}px`;
+  badge.style.width = `${size}px`;
+  badge.style.height = `${size}px`;
+  badge.style.fontSize = `${size * 0.5}px`;
   const path = condition.icon ? CONDITION_ICON_PATHS[condition.icon] : undefined;
   if (path) {
-    const size = Math.round(BADGE_SIZE * 0.62);
+    const glyphSize = Math.round(size * 0.62);
     const svg = doc.win.createSvg('svg');
-    svg.setAttribute('width', String(size));
-    svg.setAttribute('height', String(size));
+    svg.setAttribute('width', String(glyphSize));
+    svg.setAttribute('height', String(glyphSize));
     svg.setAttribute('viewBox', '0 0 512 512');
     svg.setAttribute('fill', 'currentColor');
     const glyph = doc.win.createSvg('path');

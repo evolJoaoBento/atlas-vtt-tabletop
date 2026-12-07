@@ -91,3 +91,14 @@ export function atlasPreviews(view: MapViewLike | null): AtlasPreviews | null {
     hide: (tokenId) => { try { close(tokenId, false); } catch { /* the window is gone */ } },
   };
 }
+
+/** The event bus of an Atlas map view (its `serviceManager.getEventBus()`), which Atlas's windows listen on; null where the view has none. */
+export function atlasEventBus(view: unknown): { emit(event: string, data?: unknown): void } | null {
+  if (!isObject(view)) return null;
+  try {
+    const bus = method(view.serviceManager, 'getEventBus')?.();
+    return isObject(bus) && typeof bus.emit === 'function' ? { emit: (event, data) => { (bus.emit as (event: string, data?: unknown) => void).call(bus, event, data); } } : null;
+  } catch {
+    return null;
+  }
+}

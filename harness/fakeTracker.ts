@@ -282,6 +282,14 @@ export function applyInitiative(given: InitiativeState, action: InitiativeAction
       [a.card, b.card] = [b.card, a.card];
       break;
     }
+    case 'condition': {
+      // A combatant with a token holds its conditions on the token (the host's); one without keeps them on its entry.
+      const entry = entries[find(action.id)];
+      if (!entry || entry.tokenId !== undefined) break;
+      const held = Array.isArray(entry.conditions) ? (entry.conditions as string[]).filter((id) => id !== action.conditionId) : [];
+      entry.conditions = action.on ? [...held, action.conditionId] : held;
+      break;
+    }
     case 'hiddenFromPlayers': {
       const entry = entries[find(action.id)];
       if (!entry) break;

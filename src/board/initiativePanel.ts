@@ -19,6 +19,8 @@ import {
   type InitiativeAction, type InitiativeEntry, type InitiativeRules, type InitiativeState, type SideId,
 } from './initiative';
 import type { TrackerOffer } from './tokenWriter';
+import type { ConditionDefinition } from './conditions';
+import { conditionBadge } from './tokenMenu';
 import type { BoardToken, TokenSettings } from './mapModel';
 import { at } from '../atlasPort/atlasText';
 import { t } from '../atlasPort/shims/i18n';
@@ -31,6 +33,10 @@ import { TURN_FLASH_MS } from '../atlasPort/app/services/playerInitiativeView';
 import { DRAG_GROUP_ATTRIBUTE, RowDrag, SidePile } from './rowDrag';
 import { videoPortrait } from './videoPortrait';
 import { isVideoPath } from './textures';
+import { SHOWN_CARD_CONDITIONS } from '../atlasPort/app/initiative/combatantConditions';
+
+/** Diameter of a condition badge on a card, in CSS pixels (Atlas's `CARD_CONDITION_SIZE`). */
+const CARD_CONDITION_SIZE = 18;
 
 export interface InitiativePanelHost {
   /** The tracker as Atlas (or the map file) holds it now. */
@@ -74,6 +80,12 @@ export interface InitiativePanelHost {
   addEnemy?(): void;
   /** Clears the tracker after Atlas's confirmation (a cleared fight cannot be brought back); absent: cleared at once. */
   clear?(): void;
+  /** The map's conditions by id (the collection's), as Atlas's `useMapConditions` gives them; none or absent: no Conditions row, no badges. */
+  conditions?(): ReadonlyMap<string, ConditionDefinition>;
+  /** Puts a combatant kept beside the map on it (Atlas's `placeCombatantOnMap`); absent where the board cannot. */
+  placeOnMap?(tokenId: string): void;
+  /** Shows the statblock of the combatant beside its card until a press outside it (Atlas's `previewEntry`); absent where the board cannot. */
+  preview?(entry: InitiativeEntry, card: HTMLElement): void;
   /** Opens Atlas's context menu at the pointer. */
   menu(entries: () => MenuEntry[], at: { x: number; y: number }): void;
 }
@@ -441,6 +453,8 @@ export class InitiativePanel {
       number.addEventListener('click', (event) => { event.stopPropagation(); this.openPopup(entry, card); });
     }
 
+    this.cardConditions(entry, token, card);
+
     // A combatant without a token has none to show.
     if (entry.tokenId !== undefined) {
       const tokenId = entry.tokenId;
@@ -455,6 +469,40 @@ export class InitiativePanel {
   /** A drawing asked while a card was held is made once it is put down. */
   private drawnLater(): void {
     if (this.renderLater) this.render();
+  }
+
+  /** The ids of the conditions a combatant has: its token's, else its entry's (Atlas's `conditionHolder`). */
+  private heldConditions(entry: InitiativeEntry): string[] {
+    const token = entry.tokenId === undefined ? undefined : this.host.tokens().find((candidate) => candidate.id === entry.tokenId);
+    const held = token ? token.conditions : entry.conditions;
+    return Array.isArray(held) ? held.filter((id): id is string => typeof id === 'string') : [];
+  }
+
+  /**
+   * The conditions a card shows (Atlas's `CardConditions`, by `cardConditions`'s rule): where no token on the map shows them, a
+   * player at the table, an enemy added by name, a token kept beside the map. Three badges, then the rest as a count.
+   */
+  private cardConditions(entry: InitiativeEntry, token: BoardToken | undefined, parent: HTMLElement): void {
+    if (token !== undefined && token.offMap !== true) return;
+    const definitions = this.host.conditions?.();
+    if (!definitions || definitions.size === 0) return;
+    const shown = this.heldConditions(entry).flatMap((id) => { const condition = definitions.get(id); return condition ? [{ id, condition }] : []; });
+    if (shown.length === 0) return;
+    const list = this.el('div', 'atlas-initiative-card__conditions', parent);
+    list.setAttribute('role', 'list');
+    list.setAttribute('aria-label', at('initiative.conditions'));
+    for (const { condition } of shown.slice(0, SHOWN_CARD_CONDITIONS)) {
+      const slot = this.el('span', 'atlas-initiative-card__condition', list);
+      slot.setAttribute('role', 'listitem');
+      slot.setAttribute('aria-label', condition.name);
+      slot.appendChild(conditionBadge(this.doc, condition, CARD_CONDITION_SIZE));
+    }
+    if (shown.length > SHOWN_CARD_CONDITIONS) {
+      const rest = shown.slice(SHOWN_CARD_CONDITIONS);
+      const more = this.el('span', 'atlas-initiative-card__condition-more', list, `+${rest.length}`);
+      more.setAttribute('role', 'listitem');
+      more.setAttribute('aria-label', rest.map(({ condition }) => condition.name).join(', '));
+    }
   }
 
   /** The options menu (Atlas 0.18's `initiativeTrackerOptions`), read again whenever it redraws: the host's switches, then Reset and Clear. */
@@ -481,7 +529,7 @@ export class InitiativePanel {
    * edits the combatant's number; by sides there is none, and the card moves to another side; in a fight by cards it swaps
    * its card. While a fight runs a combatant sits a round out, and in turn order or by cards delays its turn and acts again
    * when the GM says. Hide from players leaves the map alone (the entry's `hiddenFromPlayers`); Show also shows a hidden
-   * token, or the players' list would still leave it out. Atlas's Place on map, statblock preview and conditions are not here.
+   * token, or the players' list would still leave it out. Atlas's rows after Delay: the statblock preview, Place on Map and, after Hide, the Conditions submenu.
    */
   private cardMenu(entryId: string, card: HTMLElement): MenuEntry[] {
     const state = this.host.state();
@@ -539,6 +587,29 @@ export class InitiativePanel {
       if (token?.hidden && tokenId !== undefined) this.host.setHidden(tokenId, false);
     };
 
+    // Atlas's order after Sit Out and Delay: the statblock preview (a combatant with a statblock), Place on Map (a token beside the map).
+    const preview: MenuEntry[] = this.host.preview && entry.statblockPath ? [item(at('preview.show'), 'eye', () => this.host.preview!(entry, card))] : [];
+    const placeOnMap: MenuEntry[] = token?.offMap === true && tokenId !== undefined && this.host.placeOnMap ? [item(at('initiative.placeOnMap'), 'map-pin', () => this.host.placeOnMap!(tokenId))] : [];
+    // The conditions of the map, ticked while the combatant has them; the menu stays open and follows the change.
+    const definitions = this.host.conditions?.() ?? new Map<string, ConditionDefinition>();
+    const conditions: MenuEntry[] = definitions.size === 0 || !this.host.offers('conditions') ? []
+      : [{
+        type: 'submenu', label: at('menu.conditions'), icon: 'palette',
+        children: () => {
+          const now = this.host.state().entries.find((candidate) => candidate.id === entryId);
+          if (!now) return [];
+          const held = new Set(this.heldConditions(now));
+          return [...definitions].map(([id, condition]): MenuEntry => {
+            const has = held.has(id);
+            return {
+              type: 'item', label: condition.name.trim() || at('menu.unnamedCondition'), checked: has, keepOpen: true,
+              leading: (doc) => conditionBadge(doc, condition, 16),
+              onClick: () => this.host.act({ type: 'condition', id: entryId, conditionId: id, on: !has }),
+            };
+          });
+        },
+      }];
+
     return [
       ...(numbered && !isParty ? [item(at('initiative.roll'), 'dice', () => this.host.roll(entry.id))] : []),
       item(at('initiative.toFront'), 'arrow-up-to-line', act({ type: 'front', id: entry.id })),
@@ -548,7 +619,10 @@ export class InitiativePanel {
       ...swapCard,
       ...sitOut,
       ...delay,
+      ...preview,
+      ...placeOnMap,
       item(hidden ? at('initiative.showToPlayers') : at('initiative.hideFromPlayers'), hidden ? 'eye' : 'eye-off', toggleHidden),
+      ...conditions,
       { type: 'item', label: at('initiative.remove'), icon: 'trash-2', destructive: true, onClick: act({ type: 'remove', id: entry.id }) },
     ];
   }

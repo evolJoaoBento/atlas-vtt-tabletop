@@ -99,7 +99,8 @@ import { askName } from '../cutscene/nameModal';
 import { CutsceneStudio, type StudioHost } from '../cutscene/studio';
 import type { CardHost } from '../sheets/atlasCard';
 import { atlasCardHost } from '../sheets/atlasCardHost';
-import { atlasPreviews, previewAnchor, routeAtlasWindowRolls } from '../sheets/atlasPreview';
+import { atlasEventBus, atlasPreviews, previewAnchor, routeAtlasWindowRolls } from '../sheets/atlasPreview';
+import { OPEN_PREVIEW_EVENT } from '../atlasPort/app/services/previewByHand';
 import { StatblockHoverCard } from '../sheets/hoverCard';
 import { builtInTemplate } from '../atlasPort/app/statblocks/library/builtInTemplates';
 import { rollViewFor, type MapViewLike } from '../dice/atlasDice';
@@ -935,6 +936,12 @@ export class BoardView extends ItemView {
         grid: () => this.map?.grid ?? null,
         tokens: () => Object.fromEntries((this.map?.tokens ?? []).map((token) => [token.id, token as unknown as Record<string, unknown>])),
         select: (ids) => this.board?.selectTokens(ids),
+        // The card menu's Place on Map: Atlas's `placeOffMapToken` in one undo step, on the level the board shows.
+        placeOffMapToken: (id, x, y) => {
+          this.services.writer.placeOffMap(this.path ?? '', id, x, y, this.map?.level ?? null)
+            .then(() => this.board?.selectTokens([id]))
+            .catch((error: unknown) => this.unsaved('placing the combatant', error));
+        },
         joinInitiative: async (ids) => { for (const id of ids) await this.services.writer.initiative(this.path ?? '', id, true); this.initiative?.setOpen(true); },
         openMap: async (file) => { await this.leaf.setViewState({ type: BOARD_VIEW_TYPE, state: { file }, active: true }); },
         refused: (error) => this.unsaved('tokens', error),
@@ -2918,9 +2925,22 @@ export class BoardView extends ItemView {
     const map = this.map;
     if (!map) return;
     this.watchAtlas();
+    // A condition shows at once on its token (the board's tokens follow Atlas's store a moment later).
+    if (given.type === 'condition') this.showConditionAtOnce(given);
     const action = this.withDefeated(given);
     this.services.writer.initiativeAction(map.path, action)
       .catch((error: unknown) => this.unsaved('initiative change', error));
+  }
+
+  /** Shows a card menu's condition on its combatant's token before Atlas's store reports it. */
+  private showConditionAtOnce(action: Extract<InitiativeAction, { type: 'condition' }>): void {
+    const entry = this.liveInitiative().entries.find((candidate) => candidate.id === action.id);
+    const token = entry?.tokenId === undefined ? undefined : this.map?.tokens.find((candidate) => candidate.id === entry.tokenId);
+    if (!token) return;
+    const fields = conditionChange(token, action.conditionId, action.on);
+    if (!fields) return;
+    this.board?.changeToken(token.id, { ...token, conditions: fields.conditions ?? [], conditionValues: fields.conditionValues ?? {} });
+    this.showInitiative();
   }
 
   /**
@@ -2982,6 +3002,18 @@ export class BoardView extends ItemView {
 
   private initiativeHost(): InitiativePanelHost {
     const mapPath = (): string => this.path ?? '';
+    const previewOf = (): InitiativePanelHost['preview'] => {
+      const bus = this.path ? atlasEventBus(this.services.writer.holder(this.path)) : null;
+      if (!bus) return undefined;
+      return (entry, card) => {
+        const path = entry.statblockPath;
+        if (!path) return;
+        const token = entry.tokenId === undefined ? undefined : this.map?.tokens.find((candidate) => candidate.id === entry.tokenId);
+        const anchor = token ? { ...previewAnchor(token), notePath: path } : { id: entry.id, notePath: path, x: 0, y: 0, type: 'token', name: entry.name };
+        const box = card.getBoundingClientRect();
+        bus.emit(OPEN_PREVIEW_EVENT, { pin: anchor, screenX: box.left + box.width / 2, screenY: box.bottom + 8 });
+      };
+    };
     return {
       state: () => this.liveInitiative(),
       rules: () => this.rules.initiative,
@@ -3026,6 +3058,11 @@ export class BoardView extends ItemView {
       },
       clear: () => { void clearAsking(this.liveInitiative().entries.length === 0, () => this.initiativeAct({ type: 'reset' })); },
       showToken: (id) => this.board?.showToken(id),
+      conditions: () => this.rules.conditions,
+      placeOnMap: (id) => (this.atlasTools ??= this.makeAtlasTools()).placeOnMap(id),
+      // Atlas's own statblock window, held until a press outside it (what its token menu's Preview row opens): only where an Atlas
+      // view holds the map and has it.
+      get preview() { return previewOf(); },
       menu: (entries, at) => {
         this.menu?.close();
         this.menu = new AtlasMenu(this.contentEl.ownerDocument, entries, at, (element, name) => setIcon(element, name), () => { this.menu = null; });

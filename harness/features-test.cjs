@@ -18368,3 +18368,119 @@ feature('measure walls looks', async ({ page, shot }) => {
   check('measure walls looks: next to nothing of a radiance, a lightning or a frost look shows past the wall that cuts the area (5000 pixels uncut; frost keeps the soft edge of its big particles, drawn by their centre)', noise < 20 && seen.radiance < 40 && seen.lightning < 40 && seen.frost < 300, JSON.stringify({ noise, seen }));
   await page.evaluate(async () => { window.boardTest.clearKeptMeasures(); const { board } = window.boardTest; await board.load({ ...board.map, walls: board.map.walls.filter((one) => one.id !== 'cut') }); });
 });
+
+// ---- Card menu, the rest (Atlas 0.21's initiativeCardMenu: Place on Map, statblock preview, conditions) ----
+/** A tracker of 4 combatants (Hero on the map, C1 beside it as the token `ghost`, C2 with a statblock, C3 and C4 without tokens). */
+const cardMenuTracker = (page) => page.evaluate(async () => {
+  const { board, panel, record, initiativeRules, trackerSettings } = window.boardTest;
+  Object.assign(initiativeRules, { mode: 'turn-order', firstSide: 'players', sideRoll: undefined });
+  trackerSettings.compact = false;
+  const hero = board.map.tokens.find((t) => t.id === 'hero');
+  window.__cardMenuMap ??= board.map;
+  const original = window.__cardMenuMap;
+  const ghost = { ...hero, id: 'ghost', name: 'Ghost', offMap: true, x: -105, y: 35, conditions: [], conditionValues: {}, statblockPath: null };
+  await board.load({ ...original, tokens: [...original.tokens.filter((t) => t.id !== 'ghost'), ghost] });
+  const entry = (id, fields, at) => ({ id, name: id, initiative: 20 - at, initiativeModifier: 0, imagePath: 'red.png', isActive: false, isNPC: true, order: at, ...fields });
+  board.map.initiative = { entries: [entry('Hero', { tokenId: 'hero', isNPC: false }, 0), entry('C1', { tokenId: 'ghost' }, 1), entry('C2', { statblockPath: 'Bestiary/Hero.md' }, 2), entry('C3', {}, 3), entry('C4', { conditions: ['c-poisoned', 'c-frightened', 'c-exhaustion'] }, 4)], currentIndex: -1, round: 0, isActive: false, config: { autoSort: true } };
+  record.initiative.length = 0; record.placed.length = 0; record.cardPreviews.length = 0;
+  panel.setOpen(true);
+  panel.render();
+});
+const cardMenuRestore = (page) => page.evaluate(async () => { const { board } = window.boardTest; if (window.__cardMenuMap) { await board.load(window.__cardMenuMap); window.__cardMenuMap = null; } window.boardTest.panel.render(); });
+const cardMenuOpen = async (page, id) => { await page.locator(`.atlas-initiative-card[data-entry="${id}"]`).click({ button: 'right' }); await wait(150); };
+const cardMenuRows = (page) => page.evaluate(() => [...document.querySelectorAll('.atlas-ctx-menu')][0] ? [...[...document.querySelectorAll('.atlas-ctx-menu')][0].querySelectorAll('.atlas-ctx-item')].map((row) => ({ text: row.textContent, icon: row.querySelector('.atlas-ctx-icon')?.dataset.icon ?? null })) : []);
+
+feature('card menu place on map', async ({ page, shot }) => {
+  await cardMenuTracker(page);
+  await wait(300);
+  await cardMenuOpen(page, 'C1');
+  const rows = await cardMenuRows(page);
+  const texts = rows.map((r) => r.text);
+  console.log('CARD MENU place rows', JSON.stringify(texts));
+  check('card menu place: a combatant beside the map is offered Place on Map (map-pin icon), after Edit and before Hide from players', texts.includes('Place on Map') && rows.find((r) => r.text === 'Place on Map').icon === 'map-pin' && texts.indexOf('Place on Map') > texts.indexOf('Edit') && texts.indexOf('Place on Map') < texts.indexOf('Hide from Players'), JSON.stringify(texts));
+  check('card menu place: its card is marked beside the map', await page.locator('.atlas-initiative-card[data-entry="C1"].atlas-initiative-card--off-map').count() === 1);
+  await shot('card-menu-place-menu');
+  const where = await page.evaluate(() => { const { board } = window.boardTest; const c = board.viewCentre(); return { c, size: window.boardTest.map.grid.size }; });
+  await page.locator('.atlas-ctx-item', { hasText: 'Place on Map' }).click();
+  await wait(300);
+  const after = await page.evaluate(() => ({ placed: window.boardTest.record.placed, token: window.boardTest.board.map.tokens.find((t) => t.id === 'ghost') }));
+  check('card menu place: Place on Map puts the token on the map once, through the store action, in the middle of what the GM sees (on the grid, as Atlas snaps)', after.placed.length === 1 && after.placed[0][0] === 'ghost' && Math.abs(after.placed[0][1] - where.c.x) <= where.size && Math.abs(after.placed[0][2] - where.c.y) <= where.size && after.token.offMap === false, JSON.stringify({ after: after.placed, where }));
+  check('card menu place: the card is no longer marked beside the map, and its menu has no Place on Map', await page.locator('.atlas-initiative-card[data-entry="C1"].atlas-initiative-card--off-map').count() === 0);
+  await cardMenuOpen(page, 'C1');
+  check('card menu place: a combatant on the map has no Place on Map', !(await cardMenuRows(page)).some((r) => r.text === 'Place on Map'));
+  await page.keyboard.press('Escape');
+  await cardMenuOpen(page, 'C3');
+  check('card menu place: a combatant without a token has none either', !(await cardMenuRows(page)).some((r) => r.text === 'Place on Map'));
+  await page.keyboard.press('Escape');
+  await cardMenuRestore(page);
+});
+
+feature('card menu preview', async ({ page, shot }) => {
+  await cardMenuTracker(page);
+  await wait(300);
+  await cardMenuOpen(page, 'C2');
+  const rows = await cardMenuRows(page);
+  const texts = rows.map((r) => r.text);
+  console.log('CARD MENU preview rows', JSON.stringify(texts));
+  check('card menu preview: a combatant with a statblock is offered the preview (eye icon), before Hide from players', texts.includes('Preview') && rows.find((r) => r.text === 'Preview').icon === 'eye' && texts.indexOf('Preview') < texts.indexOf('Hide from Players'), JSON.stringify(texts));
+  await shot('card-menu-preview-menu');
+  await page.locator('.atlas-ctx-item', { hasText: 'Preview' }).click();
+  await wait(150);
+  check('card menu preview: choosing it asks for the preview of that combatant once', (await page.evaluate(() => window.boardTest.record.cardPreviews)).join() === 'C2');
+  await cardMenuOpen(page, 'C3');
+  check('card menu preview: a combatant without a statblock has no preview row', !(await cardMenuRows(page)).some((r) => r.text === 'Preview'));
+  await page.keyboard.press('Escape');
+  await cardMenuRestore(page);
+});
+
+feature('card menu conditions', async ({ page, shot }) => {
+  await cardMenuTracker(page);
+  await wait(300);
+  await cardMenuOpen(page, 'C3');
+  const rows = await cardMenuRows(page);
+  const texts = rows.map((r) => r.text);
+  console.log('CARD MENU conditions rows', JSON.stringify(texts));
+  check('card menu conditions: the Conditions submenu (palette icon) comes after Hide from players and before Remove', texts.indexOf('Conditions') === texts.indexOf('Hide from Players') + 1 && texts.indexOf('Conditions') === texts.length - 2 && rows.find((r) => r.text === 'Conditions').icon === 'palette', JSON.stringify(texts));
+  await page.locator('.atlas-ctx-item', { hasText: 'Conditions' }).hover();
+  await wait(200);
+  const sub = () => page.evaluate(() => [...document.querySelectorAll('.atlas-ctx-menu')].slice(1).flatMap((menu) => [...menu.querySelectorAll('.atlas-ctx-item')].map((row) => ({ text: (row.querySelector('.atlas-ctx-item__label') ?? row).textContent, checked: row.getAttribute('aria-checked'), badge: !!row.querySelector('.atlas-condition-badge') }))));
+  const first = await sub();
+  check('card menu conditions: the map\'s conditions are listed with their badges, none ticked for a combatant that has none', first.map((r) => r.text).join() === 'Poisoned,Frightened,Exhaustion' && first.every((r) => r.checked === 'false' && r.badge), JSON.stringify(first));
+  await shot('card-menu-conditions-submenu');
+  await page.locator('.atlas-ctx-menu .atlas-ctx-item', { hasText: /^Poisoned/ }).click();
+  await wait(200);
+  const ticked = await sub();
+  const act = await page.evaluate(() => window.boardTest.record.initiative.filter((a) => a.type === 'condition'));
+  check('card menu conditions: choosing one writes it once through the store action and the menu stays open with it ticked', act.length === 1 && act[0].id === 'C3' && act[0].conditionId === 'c-poisoned' && act[0].on === true && ticked.find((r) => r.text === 'Poisoned')?.checked === 'true', JSON.stringify({ act, ticked }));
+  check('card menu conditions: the card of a combatant without a token shows its badge', await page.locator('.atlas-initiative-card[data-entry="C3"] .atlas-initiative-card__condition .atlas-condition-badge').count() === 1);
+  await page.locator('.atlas-ctx-menu .atlas-ctx-item', { hasText: 'Frightened' }).click();
+  await wait(150);
+  await page.locator('.atlas-ctx-menu .atlas-ctx-item', { hasText: /^Poisoned/ }).click();
+  await wait(150);
+  const both = await sub();
+  check('card menu conditions: several can be set in a row, and one chosen again is taken away', both.map((r) => r.checked).join() === 'false,true,false', JSON.stringify(both));
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await wait(100);
+  await shot('card-menu-conditions-card');
+  // Three show, the rest as a count
+  const crowd = await page.evaluate(() => { const c4 = document.querySelector('.atlas-initiative-card[data-entry="C4"] .atlas-initiative-card__conditions'); return c4 ? { shown: c4.querySelectorAll('.atlas-initiative-card__condition').length, more: c4.querySelector('.atlas-initiative-card__condition-more')?.textContent ?? null } : null; });
+  check('card menu conditions: a card shows three badges at most, then the rest as a count (none over three here: all three show)', crowd && crowd.shown === 3 && crowd.more === null, JSON.stringify(crowd));
+  // A combatant whose token is on the map holds them on its token: ticked from it, no badges on its card
+  await cardMenuOpen(page, 'Hero');
+  await page.locator('.atlas-ctx-item', { hasText: 'Conditions' }).hover();
+  await wait(200);
+  const hero = await sub();
+  check('card menu conditions: a token on the map is ticked by what its token holds, and its card shows no badges (the map does)', hero.map((r) => r.checked).join() === 'true,true,false' && await page.locator('.atlas-initiative-card[data-entry="Hero"] .atlas-initiative-card__conditions').count() === 0, JSON.stringify(hero));
+  await page.locator('.atlas-ctx-menu .atlas-ctx-item', { hasText: /^Poisoned/ }).click();
+  await wait(200);
+  const tokenNow = await page.evaluate(() => window.boardTest.board.map.tokens.find((t) => t.id === 'hero').conditions);
+  check('card menu conditions: taking one off a token writes the token', tokenNow.join() === 'c-frightened', JSON.stringify(tokenNow));
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  // A token beside the map shows them on its card
+  await page.evaluate(() => window.boardTest.board.changeToken('ghost', { ...window.boardTest.board.map.tokens.find((t) => t.id === 'ghost'), conditions: ['c-poisoned'] }));
+  await page.evaluate(() => window.boardTest.panel.render());
+  check('card menu conditions: a token kept beside the map shows its conditions on its card', await page.locator('.atlas-initiative-card[data-entry="C1"] .atlas-initiative-card__condition').count() === 1);
+  await cardMenuRestore(page);
+});
