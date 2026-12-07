@@ -636,6 +636,10 @@ export class BoardView extends ItemView {
   }
 
   /** Where walls cut this board's kept areas, as Connect's players are told (the GM's board); null for none. */
+  playersAreaLights(): ReturnType<Board['playersAreaLights']> {
+    return this.board?.playersAreaLights() ?? null;
+  }
+
   playersCuts(): ReturnType<Board['playersCuts']> {
     return this.board?.playersCuts() ?? null;
   }
@@ -2178,6 +2182,8 @@ export class BoardView extends ItemView {
       cameraMoved: () => this.services.cameraMoved?.(this),
       rangesMoved: () => this.services.rangesMoved?.(this),
       cutsMoved: () => this.services.cutsMoved?.(this),
+      // What players are sent of the board's look: the lights the areas give are part of it.
+      areaLightsMoved: () => { const path = this.map?.path; if (path) this.services.lookChanged?.(path); },
       hosting: () => this.services.session?.()?.hosting() === true,
       // The GM's spells: kept in Atlas's measures, where every player of the map's scene gets them.
       playerAction: (action) => {

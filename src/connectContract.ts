@@ -97,6 +97,11 @@ export interface BoardLook {
   readonly props: ReadonlyArray<{ id: string; path: string; x: number; y: number; scale: number; turn: number; solid?: boolean; lift?: number }>;
   /** The scene's painted water, for players. */
   readonly water?: BoardWater;
+  /** The lights the GM's kept areas give on this map, as Atlas's placed lights' records (`areaLights.ts`); absent for none, or while no board shows the map. */
+  readonly areaLights?: ReadonlyArray<{
+    id: string; x: number; y: number; rotation: number; area?: ReadonlyArray<{ x: number; y: number }>;
+    emission: { bright: number; dim: number; color: string; intensity: number; animation: string; angle?: number; innerAngle?: number; darkness?: boolean };
+  }>;
   /** How the GM draws the scenes stacked above (Upper layers), for players to see them the same. */
   readonly layerLook?: 'solid' | 'faded' | 'transparent';
   /** Where the players' AR marker sheets lie on this map, placed, for their phones; absent for none. */

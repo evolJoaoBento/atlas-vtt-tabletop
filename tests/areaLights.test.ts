@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { areaLightsOf, NO_AREA_LIGHTS, sameAreaLights } from '../src/board/areaLights';
+import { areaLightsOf, NO_AREA_LIGHTS, sameAreaLights, toldAreaLights } from '../src/board/areaLights';
 import type { BoardMeasure } from '../src/board/boardMeasures';
 
 const tokens = new Map([['t1', { x: 350, y: 350, size: 1, rotation: 0 }]]);
@@ -73,4 +73,21 @@ test('the same areas make the same lamps', () => {
   const b = areaLightsOf([measure('a', { shape: 'circle', light })], setting);
   assert.ok(sameAreaLights(a, b));
   assert.ok(!sameAreaLights(a, areaLightsOf([measure('a', { shape: 'circle', light: { ...light, dim: 30 } })], setting)));
+});
+
+test('what players are told is an Atlas placed light record: the emission, where it shines from, its outline and its turn', () => {
+  assert.equal(toldAreaLights(NO_AREA_LIGHTS), null);
+  const told = toldAreaLights(areaLightsOf([
+    measure('a', { shape: 'circle', color: '#00ff00', light }),
+    measure('c', { shape: 'cone', light }),
+    measure('s', { shape: 'square', light }),
+    measure('d', { shape: 'circle', light: { bright: 0, dim: 5, color: '#000000', intensity: 1, animation: 'none', darkness: true } }),
+  ], setting))!;
+  const by = Object.fromEntries(told.map((one) => [one.id, one]));
+  assert.deepEqual(by['measure:a'], { id: 'measure:a', x: 70, y: 70, rotation: 0, emission: { bright: 10, dim: 20, color: '#00ff00', intensity: 1, animation: 'torch' } });
+  assert.equal(by['measure:c']!.emission.angle, 60);
+  assert.equal(by['measure:c']!.rotation, 90);
+  assert.ok(by['measure:s']!.area && by['measure:s']!.area.length >= 3);
+  assert.equal(by['measure:s']!.emission.angle, undefined);
+  assert.equal(by['measure:d']!.emission.darkness, true);
 });

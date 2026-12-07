@@ -619,7 +619,9 @@ export default class TabletopPlugin extends Plugin {
         const extras = extrasOf({ walls, lights: [...(own?.lights ?? []), ...(levelMap?.lights ?? [])] }, this.boardData.legacyExtras(mapPath));
         // The water of the level players are shown: Atlas's liquids, and an old mask not moved yet (it lies on the first level).
         const water = waterOf(levelMap ?? own, !shown || onFirstLevel(shown.levels, shown.level) ? this.boardData.legacyWater(mapPath) : null);
-        return Object.freeze({ ...boardLookFor(this.boardData, this.materialIndex!, mapPath, layers, shown, { walls, chosen }, extras, water, (folder) => this.backgroundSettingsOf(folder)), layerLook: readLayerLook(this.settings.layerLook) });
+        // The lights the GM's kept areas give, from the board showing the map (a cutscene's own level has none of them).
+        const areaLights = level == null ? this.boards().find((board) => board.mapPath === mapPath)?.playersAreaLights() ?? null : null;
+        return Object.freeze({ ...boardLookFor(this.boardData, this.materialIndex!, mapPath, layers, shown, { walls, chosen }, extras, water, (folder) => this.backgroundSettingsOf(folder)), layerLook: readLayerLook(this.settings.layerLook), ...(areaLights ? { areaLights } : {}) });
       },
       onBoardChange: (listener: (mapPath: string | null) => void) => {
         this.boardListeners.add(listener);

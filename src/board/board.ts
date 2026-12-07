@@ -173,7 +173,7 @@ import type { FogOperation } from './fog';
 import type { MeasureRecord } from '../../packages/atlas-host/src/spellMeasure';
 import { unitLabelFor } from '../atlasPort/app/grid/measurementFormat';
 import { unitScaleOf } from '../atlasPort/app/lighting/lightingUnits';
-import { sameAreaLights } from './areaLights';
+import { sameAreaLights, toldAreaLights, type ToldAreaLight } from './areaLights';
 import { isDoor, isWindow, NO_FLIP, segmentFrame, wholeWall, windowSpan, type BoardLight, type BoardWall, type DoorFlip, type WindowSpan } from './walls';
 import { MINI_DRAG_TYPE, MINI_TEXT_PREFIX } from '../assignments';
 import { augmentedCamera, augmentedProjection, isAugmentedView, roomPlacement, type AugmentedView, type RoomPlace } from './augmented';
@@ -574,6 +574,8 @@ export interface BoardHost {
   rangesMoved?(): void;
   /** What Connect's players are told of where walls cut the kept areas changed (`playersCuts`). */
   cutsMoved?(): void;
+  /** What Connect's players are told of the lights the kept areas give changed (`playersAreaLights`). */
+  areaLightsMoved?(): void;
   /** The sound engine of this board's window, set up from the player's sound settings; absent or null: the board is silent. */
   sounds?(): SoundEngine | null;
   /** A Connect player's board: whether the player may drag this token now (one the GM lets them control). */
@@ -6127,6 +6129,12 @@ ${imagePath ?? ''}`;
     this.sightKey = '';
     this.applyLighting();
     this.wake();
+    if (this.audience === 'gm') this.host.areaLightsMoved?.();
+  }
+
+  /** The lights the kept areas give, as Connect's players are told them (the GM's board only); null for none. */
+  playersAreaLights(): ToldAreaLight[] | null {
+    return this.audience === 'gm' ? toldAreaLights(this.areaLights) : null;
   }
 
   /** The lamps the kept areas give now: for a look in tests. */
