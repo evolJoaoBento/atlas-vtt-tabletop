@@ -2882,6 +2882,71 @@ feature('turn follow: the camera eases to the combatant whose turn begins', asyn
   await page.evaluate(() => { const { board } = window.boardTest; board.map.initiative.entries = board.map.initiative.entries.filter((e) => e.id !== 'e-enemy'); });
 });
 
+// ── Atlas's panToToken readable size: the camera comes in until the token shows 40 px wide, never out ───────────────
+feature('turn follow zoom: the camera comes in to the readable token size, never out', async ({ page, shot }) => {
+  const fightAt = (id, round) => page.evaluate(([id, round]) => {
+    const { board, announce } = window.boardTest;
+    const init = board.map.initiative;
+    init.entries.forEach((entry) => { entry.isActive = entry.id === id; });
+    init.isActive = true; init.round = round; init.currentIndex = init.entries.findIndex((entry) => entry.id === id);
+    announce();
+  }, [id, round]);
+  const camera = (distance) => page.evaluate((distance) => {
+    const { board } = window.boardTest;
+    board.camera.goal.yaw = 0.3; board.camera.goal.pitch = 1.0; board.camera.goal.target.x = 400; board.camera.goal.target.y = 0; board.camera.goal.target.z = 300;
+    board.camera.goal.distance = distance; board.camera.snap(); board.wake(true);
+  }, distance);
+  // The token's width on the screen: its disc's two ends, projected through the drawn camera
+  const width = (id) => page.evaluate((id) => {
+    const { board, project } = window.boardTest;
+    const entry = board.tokens.get(id);
+    const r = board.map.grid.size === 70 ? 31 : 0;
+    // along the screen's horizontal: the camera's right vector on the ground
+    const yaw = board.camera.pose.yaw;
+    const dx = Math.cos(yaw) * r, dz = -Math.sin(yaw) * r;
+    const a = project(entry.goal.x - dx, entry.goal.y - dz, 0), b = project(entry.goal.x + dx, entry.goal.y + dz, 0);
+    return Math.hypot(a.x - b.x, a.y - b.y);
+  }, id);
+  const goal = () => page.evaluate(() => { const g = window.boardTest.board.camera.goal; return { x: g.target.x, z: g.target.z, yaw: g.yaw, pitch: g.pitch, distance: g.distance, limit: window.boardTest.board.camera.limits.minDistance }; });
+  await page.evaluate(() => { window.boardTest.bannerSwitch.on = true; window.boardTest.followState.playersWatch = false; for (const t of window.boardTest.board.map.tokens) t.hidden = false; });
+  await page.evaluate(() => { const { board, announce } = window.boardTest; board.map.initiative.isActive = false; announce(); });
+  const farAway = Math.round((await goal()).limit * 1) + 4200;
+  await camera(Math.min(farAway, 5200));
+  await wait(400);
+  const far = await goal();
+  await fightAt('e-hero', 1);
+  const hero = await page.evaluate(() => { const e = window.boardTest.board.tokens.get('hero'); return { x: e.goal.x, z: e.goal.y }; });
+  await wait(2500);
+  const farWidth = await width('hero');
+  const after = await goal();
+  check('turn follow zoom: from far away the camera has come in', after.distance < far.distance * 0.9, JSON.stringify({ far, after }));
+  check('turn follow zoom: and keeps its angle and turns it by nothing', after.yaw === far.yaw && after.pitch === far.pitch, JSON.stringify({ far, after }));
+  check('turn follow zoom: the token on screen is Atlas\'s readable 40 px wide (the camera that drew it)', Math.abs(farWidth - 40) < 1.5, String(farWidth));
+  check('turn follow zoom: and the camera is on the token', Math.hypot(after.x - hero.x, after.z - hero.z) < 1, JSON.stringify({ after, hero }));
+  await shot('turn-zoom-from-far');
+
+  // A token already shown larger than that: the camera does not go out (nor in)
+  await camera(900);
+  await wait(300);
+  const nearCam = await goal();
+  const nearWidthBefore = await width('gob');
+  await fightAt('e-gob', 1);
+  await wait(2500);
+  const nearAfter = await goal();
+  check('turn follow zoom: a token already larger than 40 px leaves the distance as it was', nearWidthBefore > 41 && nearAfter.distance === nearCam.distance && nearAfter.pitch === nearCam.pitch, JSON.stringify({ nearWidthBefore, nearCam, nearAfter }));
+  check('turn follow zoom: it is shown larger than readable, not zoomed out to 40', (await width('gob')) > 41, String(await width('gob')));
+
+  // A token just under 40 px: the camera comes in only as far as 40
+  await camera(1900);
+  await wait(300);
+  const under = await width('gob2');
+  await fightAt('e-gob2', 1);
+  await wait(2500);
+  const underWidth = await width('gob2');
+  check('turn follow zoom: a token a little under 40 px comes up to 40 and no more', under < 39.5 && Math.abs(underWidth - 40) < 1.5, JSON.stringify({ under, underWidth, goal: await goal() }));
+  await shot('turn-zoom-readable');
+});
+
 // ── Atlas's showLevelOfToken: a combatant on another floor is found there, then the camera goes to it ───────────────
 feature('turn follow level: the floor of the combatant whose turn begins is shown first', async ({ page, shot }) => {
   const text = JSON.stringify({ version: 1, state: {

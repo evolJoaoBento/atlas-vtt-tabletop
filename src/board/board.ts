@@ -32,7 +32,8 @@ import { feetPerSquare, formatDistance, pathLengthInCells, type DiagonalRule, ty
 import { BEYOND_SPEED, riseBetweenEnds, showsDragDistance, type DragDistance, type MovementRules } from '../../packages/atlas-shared/src/index';
 import { rulerLook } from './dragMovement';
 import { liftOf } from './tokenHeight';
-import { hexCenter, nearestFootprint, ringDiameter, snapPoint } from './geometry';
+import { hexCenter, nearestFootprint, ringDiameter, snapPoint, tokenDiameter } from './geometry';
+import { readableDistance } from './turnBanner';
 import { imageToWorld, stretchPlacement, worldSize } from './mapStretch';
 import { groupFollow, groupLanding, type GroupMember } from './groupMove';
 import { ACTIVE_COLOR, GroupMarks } from './groupMarks';
@@ -9199,13 +9200,16 @@ ${imagePath ?? ''}`;
   }
 
   /**
-   * Atlas's `followTurn` on the board: the camera eases its target to the token whose turn begins, keeping its distance, angle
-   * and height (nothing selected, no zoom). False where the picture has no such token or the lock leaves the camera alone.
+   * Atlas's `followTurn` on the board: the camera eases its target to the token whose turn begins, keeping its angle and height
+   * (nothing selected), and comes in to Atlas's readable size where the token would show smaller (`readableDistance`; never
+   * out). False where the picture has no such token or the lock leaves the camera alone.
    */
   followTurn(id: string): boolean {
     const entry = this.tokens.get(id);
     if (!entry || !this.allows('camera')) return false;
     this.camera.lookAt({ x: entry.goal.x, y: this.camera.goal.target.y, z: entry.goal.y });
+    const map = this.map;
+    if (map) this.camera.goal.distance = readableDistance(tokenDiameter(map.grid, entry.token.size), this.canvas.clientHeight, this.view.fov, this.camera.goal.distance, this.camera.limits.minDistance);
     this.wake();
     return true;
   }

@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { turnBannerOf } from '../src/atlasPort/app/initiative/banner/turnBanner';
 import { setLanguage } from '../src/i18n';
 import { setAtlasLanguage } from '../src/atlasPort/atlasText';
-import { bannerStateOf, followTurnTo, TurnAnnouncer, turnBannerEnabled, turnFollowPlan, type TurnBannerState } from '../src/board/turnBanner';
+import { bannerStateOf, followTurnTo, readableDistance, TurnAnnouncer, turnBannerEnabled, turnFollowPlan, type TurnBannerState } from '../src/board/turnBanner';
 import type { BoardToken } from '../src/board/mapModel';
 import { readInitiative, type InitiativeState } from '../src/board/initiative';
 
@@ -149,4 +149,15 @@ test('a combatant on another floor is followed there: its floor first, once, and
   assert.deepEqual([shown, followed], [['upper', 'upper'], ['b']]);
   await followTurnTo({ id: 'a', level: null }, ops(false));
   assert.deepEqual([shown.length, followed], [2, ['b', 'a']], 'no switch where the floor is shown');
+});
+
+test('the camera comes in to Atlas's readable token width and never out', () => {
+  // 62 world px across, a 640 px tall view, a 35 degree lens: 40 px wide at about 1574 away
+  const at = (current: number, min = 180): number => readableDistance(62, 640, 35, current, min);
+  assert.ok(Math.abs(at(4000) - 1573.1) < 1, 'from far it comes to the readable distance');
+  assert.equal(at(900), 900, 'already larger than readable: kept, not zoomed out');
+  assert.equal(at(1573), 1573);
+  assert.equal(readableDistance(62, 640, 35, 4000, 2000), 2000, 'the nearest the camera may come stops it');
+  assert.equal(readableDistance(62, 640, 35, 100, 2000), 100, 'never out, even past that limit');
+  assert.equal(readableDistance(62, 0, 35, 4000, 180), 4000, 'a view not measured yet keeps the distance');
 });

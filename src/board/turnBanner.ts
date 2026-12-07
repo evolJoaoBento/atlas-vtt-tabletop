@@ -10,6 +10,7 @@ import { TurnWatch, type TurnBanner } from '../atlasPort/app/initiative/banner/t
 import type { BoardToken } from './mapModel';
 import type { InitiativeState } from './initiative';
 import { followedToken, type FollowState } from '../atlasPort/app/initiative/followTurn';
+import { READABLE_TOKEN_PX } from '../atlasPort/app/pixi/tokenFocus';
 
 
 /** What Atlas's watches read of a store: the fight, the scene, and the tokens its entries name. */
@@ -118,4 +119,16 @@ export async function followTurnTo(
     if (ops.stale()) return false;
   }
   return ops.follow(plan.id);
+}
+
+/**
+ * Atlas's readable size on the board (`panToToken`: zoom in, only so far that the token shows `READABLE_TOKEN_PX` wide where it
+ * would be smaller, never out): the camera distance to ease to. A token of `diameter` world pixels shows
+ * `diameter * screenHeight / (2 * distance * tan(fov / 2))` pixels across, so it reads at `distance` or nearer. The nearest the
+ * camera may come is `minDistance`; a token already that wide (or a view not measured yet) keeps `current`.
+ */
+export function readableDistance(diameter: number, screenHeight: number, fovDegrees: number, current: number, minDistance: number): number {
+  const reach = (diameter * screenHeight) / (2 * Math.tan((fovDegrees * Math.PI) / 360) * READABLE_TOKEN_PX);
+  if (!Number.isFinite(reach) || reach <= 0 || !Number.isFinite(current)) return current;
+  return Math.min(current, Math.max(minDistance, reach));
 }
