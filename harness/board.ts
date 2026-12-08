@@ -1215,7 +1215,7 @@ async function main(): Promise<void> {
     conditions: () => rules.conditions,
     // Atlas's `placeCombatantOnMap` (copied) against the board's view of the spawn target; the store's action is what the harness stands in for.
     placeOnMap: (id) => placeOnBoard({
-      ...spawnHost, tokens: () => Object.fromEntries(shownMap().tokens.map((t) => [t.id, t])) as never,
+      ...spawnHost, tokens: () => Object.fromEntries(shownMap().tokens.map((t) => [t.id, t])) as never, placeByHand: (request) => board.placeByHand(request),
       placeOffMapToken: (tokenId, x, y) => { record.placed.push([tokenId, x, y]); changeShown(tokenId, { offMap: false, x, y }); },
     }, id),
     preview: (entry) => { record.cardPreviews.push(entry.id); },

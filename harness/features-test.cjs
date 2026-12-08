@@ -19146,8 +19146,11 @@ feature('card menu place on map', async ({ page, shot }) => {
   const where = await page.evaluate(() => { const { board } = window.boardTest; const c = board.viewCentre(); return { c, size: window.boardTest.map.grid.size }; });
   await page.locator('.atlas-ctx-item', { hasText: 'Place on Map' }).click();
   await wait(300);
+  check('card menu place: choosing it writes nothing yet (the token is in the hand)', (await page.evaluate(() => window.boardTest.record.placed.length)) === 0);
+  { const box = await page.locator('canvas').first().boundingBox(); await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2); }
+  await wait(300);
   const after = await page.evaluate(() => ({ placed: window.boardTest.record.placed, token: window.boardTest.board.map.tokens.find((t) => t.id === 'ghost') }));
-  check('card menu place: Place on Map puts the token on the map once, through the store action, in the middle of what the GM sees (on the grid, as Atlas snaps)', after.placed.length === 1 && after.placed[0][0] === 'ghost' && Math.abs(after.placed[0][1] - where.c.x) <= where.size && Math.abs(after.placed[0][2] - where.c.y) <= where.size && after.token.offMap === false, JSON.stringify({ after: after.placed, where }));
+  check('card menu place: a click puts the token on the map once, through the store action, near the middle of what the GM sees (on the grid, as Atlas snaps)', after.placed.length === 1 && after.placed[0][0] === 'ghost' && Math.abs(after.placed[0][1] - where.c.x) <= where.size && Math.abs(after.placed[0][2] - where.c.y) <= where.size && after.token.offMap === false, JSON.stringify({ after: after.placed, where }));
   check('card menu place: the card is no longer marked beside the map, and its menu has no Place on Map', await page.locator('.atlas-initiative-card[data-entry="C1"].atlas-initiative-card--off-map').count() === 0);
   await cardMenuOpen(page, 'C1');
   check('card menu place: a combatant on the map has no Place on Map', !(await cardMenuRows(page)).some((r) => r.text === 'Place on Map'));
@@ -19155,6 +19158,68 @@ feature('card menu place on map', async ({ page, shot }) => {
   await cardMenuOpen(page, 'C3');
   check('card menu place: a combatant without a token has none either', !(await cardMenuRows(page)).some((r) => r.text === 'Place on Map'));
   await page.keyboard.press('Escape');
+  await cardMenuRestore(page);
+});
+
+feature('card menu place by hand', async ({ page, shot }) => {
+  await cardMenuTracker(page);
+  await wait(300);
+  const box = await page.locator('canvas').first().boundingBox();
+  const cell = () => page.evaluate(() => window.boardTest.map.grid.size);
+  const screenOf = (x, y) => page.evaluate(([px, py]) => window.boardTest.board.pinScreenPoint(px, py), [x, y]);
+  const ghostCount = () => page.evaluate(() => (window.boardTest.board.hand ? 1 : 0));
+  const choose = async () => { await cardMenuOpen(page, 'C1'); await page.locator('.atlas-ctx-item', { hasText: 'Place on Map' }).click(); await wait(300); };
+  const size = await cell();
+  const snapped = (v) => { const g = size; return Math.abs(((v / g) % 1 + 1) % 1 - 0.5) < 0.02 || Math.abs(((v / g) % 1 + 1) % 1) < 0.02; };
+
+  await choose();
+  check('card menu place by hand: choosing Place on Map puts a token in the hand and writes nothing', (await ghostCount()) === 1 && (await page.evaluate(() => window.boardTest.record.placed.length)) === 0);
+  const target = await screenOf(size * 4.4, size * 6.6);
+  await page.mouse.move(target.x - 40, target.y - 30);
+  await page.mouse.move(target.x, target.y, { steps: 6 });
+  await wait(250);
+  const first = await page.evaluate(() => { const h = window.boardTest.board.hand; const p = h.entry.piece.object3d.position; return { at: { ...h.at }, ghost: { x: p.x, z: p.z }, visible: h.entry.piece.object3d.visible }; });
+  console.log('CARD MENU place by hand ghost', JSON.stringify({ first, size }));
+  check('card menu place by hand: a translucent copy follows the pointer, snapped to the grid', snapped(first.at.x) && snapped(first.at.y) && Math.abs(first.ghost.x - first.at.x) < 1 && Math.abs(first.ghost.z - first.at.y) < 1 && Math.abs(first.at.x - size * 4.4) <= size && Math.abs(first.at.y - size * 6.6) <= size, JSON.stringify(first));
+  await shot('card-menu-place-by-hand');
+  const further = await screenOf(size * 6.5, size * 4.5);
+  await page.mouse.move(further.x, further.y, { steps: 6 });
+  await wait(250);
+  const second = await page.evaluate(() => ({ ...window.boardTest.board.hand.at }));
+  check('card menu place by hand: it moves on with the pointer', Math.abs(second.x - first.at.x) >= size && Math.abs(second.y - first.at.y) >= size, JSON.stringify({ first: first.at, second }));
+  await page.mouse.click(further.x, further.y);
+  await wait(300);
+  const done = await page.evaluate(() => ({ placed: window.boardTest.record.placed, token: window.boardTest.board.map.tokens.find((t) => t.id === 'ghost'), hand: !!window.boardTest.board.hand, scene: window.boardTest.board.scene.children.length }));
+  check('card menu place by hand: a click writes the token once at the snapped cell the ghost showed, and the hand is empty', done.placed.length === 1 && done.placed[0][0] === 'ghost' && done.placed[0][1] === second.x && done.placed[0][2] === second.y && done.token.offMap === false && !done.hand, JSON.stringify({ done, second }));
+
+  // Escape, right click and another tool leave nothing
+  await cardMenuTracker(page);
+  await wait(300);
+  await page.evaluate(() => { window.boardTest.record.placed.length = 0; });
+  const base2 = await page.evaluate(() => window.boardTest.board.scene.children.length);
+  await choose();
+  await page.mouse.move(target.x, target.y, { steps: 4 });
+  await wait(200);
+  const held = await page.evaluate(() => window.boardTest.board.scene.children.length);
+  await page.keyboard.press('Escape');
+  await wait(250);
+  const escScene = await page.evaluate(() => window.boardTest.board.scene.children.length);
+  const esc = await page.evaluate(() => ({ placed: window.boardTest.record.placed.length, hand: !!window.boardTest.board.hand, off: window.boardTest.board.map.tokens.find((t) => t.id === 'ghost').offMap }));
+  check('card menu place by hand: Escape writes nothing and leaves no ghost', esc.placed === 0 && !esc.hand && esc.off === true, JSON.stringify(esc));
+  await choose();
+  await page.mouse.move(target.x, target.y, { steps: 4 });
+  await page.mouse.click(target.x, target.y, { button: 'right' });
+  await wait(250);
+  const right = await page.evaluate(() => ({ placed: window.boardTest.record.placed.length, hand: !!window.boardTest.board.hand }));
+  check('card menu place by hand: a right click writes nothing and leaves no ghost', right.placed === 0 && !right.hand, JSON.stringify(right));
+  await choose();
+  await page.evaluate(() => window.boardTest.board.setPinTool?.(true));
+  await page.mouse.move(target.x + 5, target.y + 5, { steps: 3 });
+  await wait(250);
+  const tool = await page.evaluate(() => ({ placed: window.boardTest.record.placed.length, hand: !!window.boardTest.board.hand }));
+  await page.evaluate(() => window.boardTest.board.setPinTool?.(false));
+  check('card menu place by hand: taking up another tool puts it away, nothing written', tool.placed === 0 && !tool.hand, JSON.stringify(tool));
+  check('card menu place by hand: the ghost is one object of the scene while held and it is gone once put away', held > base2 && escScene === held - 1, JSON.stringify({ base2, held, escScene }));
   await cardMenuRestore(page);
 });
 
