@@ -446,6 +446,9 @@ export const NEWER_ENTRIES = [
   'measure/measureLights.ts',
   'measure/auraArea.ts',
   'measure/measureFollowers.ts',
+  // The size Atlas's measure labels and ink keep on screen (`labelScale`, `CANVAS_INK`, `INK_SHADE`): the range marks take their sizes from them.
+  'pixi/utils/measureLabelLayout.ts',
+  'pixi/utils/canvasInk.ts',
 ];
 
 /** Floor files the newer Atlas's version replaces (a superset: it only adds what the fog's room logic needs). */

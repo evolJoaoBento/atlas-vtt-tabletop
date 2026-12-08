@@ -2872,6 +2872,8 @@ ${imagePath ?? ''}`;
 
   /** The board's own picture: the GM's, or on a player's board what players see (black inside the fog). */
   private drawMain(): void {
+    // The range marks size their lines and place their labels for this picture (the players' window sets them for its own).
+    if (this.lastPose) this.ranges.pose({ pixel: this.lastPose.pixel, zoom: this.lastPose.zoom, width: this.renderer.domElement.clientWidth || 1, height: this.renderer.domElement.clientHeight || 1, camera: this.view });
     if (this.audience === 'player') {
       this.showFor('player');
       // Over the table in augmented reality the camera is no token's: it is never inside the fog.
@@ -3419,7 +3421,6 @@ ${imagePath ?? ''}`;
     if ([...this.layerViews.values(), ...this.parked.values()].some((view) => view.object3d.visible && view.fading)) { doorsMoving = true; this.wake(); }
     if (doorsMoving) busy = true;
     if (this.marks.step(this.clock, context.pixel)) busy = true;
-    this.ranges.pose(context.pixel);
     this.syncMeasureHandles(context.pixel);
     if (this.stepReleased()) busy = true;
     if (this.viewers.step(this.clock, dt, context.pixel)) busy = true;
@@ -9143,7 +9144,7 @@ ${imagePath ?? ''}`;
       pixel: screenScale(1, height, FOV),
     };
     this.showFor('player', true);
-    this.ranges.pose(context.pixel);
+    this.ranges.pose({ pixel: context.pixel, zoom: context.zoom, width, height, camera: player.view });
     // Only the thrower sees the dice tumble: never the players' screen. Nor the AR players' eyes: those are the GM's.
     if (this.dice) this.dice.object3d.visible = false;
     this.viewers.object3d.visible = false;

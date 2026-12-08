@@ -11,28 +11,28 @@ import { rangeCheckLine, rangeCheckText } from '../atlasPort/app/measure/rangeCh
 import { outlinePointAt, rangeOutline, type RangeOrigin, type RangeOutline } from '../atlasPort/app/measure/rangeOutline';
 import type { RangeRing } from '../atlasPort/app/measure/rangeRings';
 import type { PlacedToken, TokenGrid } from '../atlasPort/app/measure/tokenDistance';
-import { stripGeometry } from './surface';
+import { CANVAS_INK, INK_SHADE } from '../atlasPort/app/pixi/utils/canvasInk';
+import { FIRST_LABEL, LABEL_STEP, labelHeightPx, layoutRingLabels, RING_LABEL_SCALE } from './rangeLabels';
+import { lineGeometry, lineMaterial, type LineLoop, type ViewportUniform } from './screenLine';
 import { plateTexture } from './textures';
+
+export { FIRST_LABEL, LABEL_STEP };
 
 type Point = { x: number; y: number };
 
 /** Over the map and the darkness, under the tokens' bases: as the board's other measures (`BoardMarks`). */
 const LIFT = 1.2;
-/** A ring's label beside a measurement's distance: the same plate, smaller (Atlas's `LABEL_SIZE`). */
-const RING_LABEL_SCALE = 0.8;
-/** The check's label, as the board's ruler labels: this many screen pixels tall. */
-const LABEL_PX = 22;
-/** Where the first ring's label stands on its ring: up and to the right (Atlas's `FIRST_LABEL`). */
-export const FIRST_LABEL = -Math.PI / 3;
-/** Each further ring's label stands this much further round, so the labels of neighbouring rings stand apart (Atlas's `LABEL_STEP`). */
-export const LABEL_STEP = (24 * Math.PI) / 180;
 /** Sides of the polygon a round ring is drawn as. */
 const CIRCLE_SIDES = 160;
-/** A dash and the gap after it, in Atlas's proportion (5 and 7 pixels), and the most dashes a line has. */
-const DASH = { on: 5, off: 7 } as const;
-const MAX_DASHES = 160;
-/** How long a dash and its gap are, in cells, where the line is not longer than `MAX_DASHES` of them. */
-const DASH_CELLS = 0.3;
+/**
+ * The dark line on either side of a measurement's stroke and the soft shade beyond it, in screen pixels (Atlas's `MEASURE_CASING`,
+ * 1.5 wide at 0.7; its shade is four one-pixel bands fading from 0.1 to 0.02, drawn here as one band of their mean).
+ */
+const CASING = { width: 1.5, alpha: 0.7 } as const;
+const SHADE_ALPHA = INK_SHADE.reduce((sum, band) => sum + band.alpha, 0) / INK_SHADE.length;
+/** Draw orders: the rings, over the map's own marks and under the tokens' labels and bars (20); the check, over those. */
+const RINGS_ORDER = 9;
+const CHECK_ORDER = 21;
 
 /** A ring as it is drawn: what it says, its colour and where its line runs. */
 export interface DrawnRing {
@@ -65,49 +65,41 @@ export function drawnRings(origin: RangeOrigin, rings: readonly RangeRing[], gri
   });
 }
 
-/** The dashes (x1, y1, x2, y2 in map pixels) the check's line is drawn as, of one length, with half a gap before the first and after the last. */
-export function checkDashes(from: Point, to: Point, cell: number): number[] {
-  const length = Math.hypot(to.x - from.x, to.y - from.y);
-  if (!(length > 0)) return [];
-  const count = Math.max(1, Math.min(MAX_DASHES, Math.round(length / (cell * DASH_CELLS))));
-  const step = length / count;
-  const on = step * (DASH.on / (DASH.on + DASH.off));
-  const ux = (to.x - from.x) / length;
-  const uy = (to.y - from.y) / length;
-  const lead = (step - on) / 2;
-  const dashes: number[] = [];
-  for (let i = 0; i < count; i++) {
-    const start = lead + i * step;
-    dashes.push(from.x + ux * start, from.y + uy * start, from.x + ux * (start + on), from.y + uy * (start + on));
-  }
-  return dashes;
-}
-
-const flatMaterial = (color: THREE.ColorRepresentation, opacity: number): THREE.MeshBasicMaterial =>
-  new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, depthTest: false, side: THREE.DoubleSide });
-
-/** A line along `segments` (x1, y1, x2, y2 in map pixels), as the board's measures are drawn: a strip over a dark edge. */
-function line(segments: readonly number[], color: THREE.ColorRepresentation, cell: number): THREE.Group {
+/**
+ * A line along `loops` in screen pixels as Atlas's measure ink is: the accent `CANVAS_INK.stroke` wide, held by its dark casing and a
+ * soft shade; one geometry for the three, drawn from `order`.
+ */
+function line(loops: readonly LineLoop[], color: THREE.ColorRepresentation, viewport: ViewportUniform, order: number, dashed: boolean): THREE.Group {
   const group = new THREE.Group();
-  const edge = new THREE.Mesh(stripGeometry(segments, cell * 0.12), flatMaterial(0x000000, 0.3));
-  const strip = new THREE.Mesh(stripGeometry(segments, cell * 0.07), flatMaterial(color, 0.95));
-  edge.position.y = LIFT;
-  strip.position.y = LIFT + 0.2;
-  edge.renderOrder = 9;
-  strip.renderOrder = 10;
-  group.add(edge, strip);
+  const geometry = lineGeometry(loops);
+  const stroke = CANVAS_INK.stroke;
+  const cased = stroke + 2 * CASING.width;
+  const shade = cased + 2 * INK_SHADE.reduce((sum, band) => sum + band.width, 0);
+  const layers: Array<[number, number, THREE.ColorRepresentation, number]> = [
+    [shade, SHADE_ALPHA, 0x000000, order - 0.2],
+    [cased, CASING.alpha, 0x000000, order],
+    [stroke, 1, color, order + 0.2],
+  ];
+  for (const [width, alpha, tint, at] of layers) {
+    const mesh = new THREE.Mesh(geometry, lineMaterial(tint, alpha, width, viewport, dashed));
+    mesh.position.y = LIFT;
+    mesh.renderOrder = at;
+    mesh.frustumCulled = false;
+    mesh.raycast = () => {};
+    group.add(mesh);
+  }
   return group;
 }
 
-/** A label of `text` at `at`, `px` screen pixels tall whatever the distance (`pose` sets its size). */
-function label(text: string, at: Point, relative: number, anchorY = 0.5): THREE.Sprite {
+/** A label of `text` at `at`, as tall on screen as Atlas's measure label times `relative` whatever the distance (`pose` sets its size). */
+function label(text: string, at: Point, relative: number, order: number, anchorY = 0.5): THREE.Sprite {
   const plate = plateTexture(text, 24);
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: plate.texture, sizeAttenuation: false, transparent: true, depthTest: false }));
   sprite.userData.aspect = plate.width / plate.height;
   sprite.userData.relative = relative;
   sprite.center.set(0.5, anchorY);
   sprite.position.set(at.x, LIFT, at.y);
-  sprite.renderOrder = 11;
+  sprite.renderOrder = order;
   return sprite;
 }
 
@@ -123,6 +115,15 @@ function disposeTree(object: THREE.Object3D): void {
   });
 }
 
+/** The picture the marks are about to be drawn in: its scale (`pixel`, the size a sprite without attenuation needs per screen pixel; `zoom`, screen pixels per map pixel at its focus), its size in CSS pixels and its camera. */
+export interface RangeView {
+  readonly pixel: number;
+  readonly zoom: number;
+  readonly width: number;
+  readonly height: number;
+  readonly camera: THREE.Camera;
+}
+
 /** What of the marks may be seen in a picture. */
 export interface RangeAudience {
   readonly rings: boolean;
@@ -135,7 +136,13 @@ export class RangeMarks {
   private readonly checkGroup = new THREE.Group();
   private ringLabels: THREE.Sprite[] = [];
   private checkLabel: THREE.Sprite | null = null;
-  private pixel = 0;
+  /** The size of the picture being drawn, shared by every line (`pose`). */
+  private readonly viewport: ViewportUniform = { value: new THREE.Vector2(1, 1) };
+  /** What the labels were last laid out for: the picture's scale, size and camera; and the grid (map pixels) their size follows. */
+  private posed: number[] = [];
+  private cell = 70;
+  private readonly toView = new THREE.Matrix4();
+  private readonly scratch = new THREE.Vector3();
   /** The rings and the check as drawn, for tests and for what tells whether anything changed. */
   private ringsDrawn: DrawnRing[] = [];
   private checkDrawn: { line: { from: Point; to: Point } | null; text: string } | null = null;
@@ -190,20 +197,14 @@ export class RangeMarks {
     if (drawn.length === 0) return false;
     this.ringsDrawn = drawn;
     this.ringsAt = { ...origin };
+    this.cell = cell;
     drawn.forEach(({ ring, outline }, index) => {
-      const segments: number[] = [];
-      for (const loop of outlineLoops(outline)) {
-        loop.forEach((from, at) => {
-          const to = loop[(at + 1) % loop.length]!;
-          segments.push(from.x, from.y, to.x, to.y);
-        });
-      }
-      this.ringGroup.add(line(segments, ring.color ?? accent, cell));
-      const text = label(ring.label, ringLabelPoint(outline, index), RING_LABEL_SCALE);
+      this.ringGroup.add(line(outlineLoops(outline).map((points) => ({ points, closed: true })), ring.color ?? accent, this.viewport, RINGS_ORDER, false));
+      const text = label(ring.label, ringLabelPoint(outline, index), RING_LABEL_SCALE, RINGS_ORDER + 2);
       this.ringLabels.push(text);
       this.ringGroup.add(text);
     });
-    this.pixel = 0;
+    this.posed = [];
     return true;
   }
 
@@ -229,11 +230,12 @@ export class RangeMarks {
     const read = text ?? rangeCheckText(from, to, grid, settings);
     this.checkDrawn = { line: checkLine, text: read };
     this.checkBetween = { from, to };
-    if (checkLine) this.checkGroup.add(line(checkDashes(checkLine.from, checkLine.to, cell), accent, cell));
+    this.cell = cell;
+    if (checkLine) this.checkGroup.add(line([{ points: [checkLine.from, checkLine.to], closed: false }], accent, this.viewport, CHECK_ORDER, true));
     const beside = checkLine ? { x: (checkLine.from.x + checkLine.to.x) / 2, y: (checkLine.from.y + checkLine.to.y) / 2 } : { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
-    this.checkLabel = label(read, beside, 1, -0.35);
+    this.checkLabel = label(read, beside, 1, CHECK_ORDER + 2, -0.35);
     this.checkGroup.add(this.checkLabel);
-    this.pixel = 0;
+    this.posed = [];
   }
 
   clearCheck(): void {
@@ -253,14 +255,36 @@ export class RangeMarks {
     this.checkGroup.visible = audience.check;
   }
 
-  /** Sizes the labels for a picture whose pixels are `pixel` (as `BoardMarks` sizes its labels); only while a label is shown, and only when the size changed. */
-  pose(pixel: number): void {
-    if (pixel === this.pixel || (this.ringLabels.length === 0 && this.checkLabel === null)) return;
-    this.pixel = pixel;
+  /**
+   * Gets the marks ready for the picture about to be drawn (the GM's board, then the players' window): the lines take its size in
+   * CSS pixels, and the labels are sized as Atlas sizes them (`labelHeightPx`) and each ring's label placed clear of the labels of the
+   * rings inside it as they show on this picture. Only while a mark is shown, and the labels only when the picture's scale, size or
+   * camera changed since they were last laid out.
+   */
+  pose(view: RangeView): void {
+    if (this.ringLabels.length === 0 && this.checkLabel === null) return;
+    this.viewport.value.set(view.width, view.height);
+    const { camera } = view;
+    camera.updateMatrixWorld();
+    const key = [view.pixel, view.zoom, view.width, view.height, camera.projectionMatrix.elements[0]!, camera.projectionMatrix.elements[5]!, ...camera.matrixWorld.elements];
+    if (key.length === this.posed.length && key.every((value, at) => value === this.posed[at])) return;
+    this.posed = key;
+    const sizes = (relative: number, aspect: number): { width: number; height: number } => {
+      const height = labelHeightPx(this.cell, view.zoom, relative);
+      return { width: height * aspect, height };
+    };
     for (const sprite of [...this.ringLabels, ...(this.checkLabel ? [this.checkLabel] : [])]) {
-      const height = LABEL_PX * (sprite.userData.relative as number);
-      sprite.scale.set(pixel * height * (sprite.userData.aspect as number), pixel * height, 1);
+      const { width, height } = sizes(sprite.userData.relative as number, sprite.userData.aspect as number);
+      sprite.scale.set(view.pixel * width, view.pixel * height, 1);
     }
+    if (this.ringLabels.length === 0) return;
+    this.toView.copy(camera.matrixWorld).invert().premultiply(camera.projectionMatrix);
+    const project = (point: Point): Point | null => {
+      this.scratch.set(point.x, LIFT, point.y).applyMatrix4(this.toView);
+      return this.scratch.z > 1 || this.scratch.z < -1 ? null : { x: (this.scratch.x * view.width) / 2, y: (this.scratch.y * view.height) / 2 };
+    };
+    const fits = this.ringsDrawn.map(({ outline }, index) => ({ outline, ...sizes(RING_LABEL_SCALE, this.ringLabels[index]!.userData.aspect as number) }));
+    layoutRingLabels(fits, project).forEach((at, index) => this.ringLabels[index]!.position.set(at.x, LIFT, at.y));
   }
 
   dispose(): void {

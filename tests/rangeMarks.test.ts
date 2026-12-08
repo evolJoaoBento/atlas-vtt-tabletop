@@ -3,7 +3,9 @@ import { test } from 'node:test';
 import { rangeOutline } from '../src/atlasPort/app/measure/rangeOutline';
 import { rangeRings, rangesOffered } from '../src/atlasPort/app/measure/rangeRings';
 import { NO_MOVEMENT_RULES } from '../src/atlasPort/app/measure/movementRules';
-import { checkDashes, drawnRings, FIRST_LABEL, LABEL_STEP, outlineLoops, ringLabelPoint } from '../src/board/rangeMarks';
+import { drawnRings, FIRST_LABEL, LABEL_STEP, outlineLoops, ringLabelPoint } from '../src/board/rangeMarks';
+import { labelHeightPx, layoutRingLabels, MAX_LABEL_STEPS, RING_LABEL_SCALE } from '../src/board/rangeLabels';
+import { dashLayout, lineGeometry, MAX_DASHES } from '../src/board/screenLine';
 
 const CELL = 70;
 const steps = { steps: [{ name: 'Move', multiple: 1, color: '#08b94e' }, { name: 'Dash', multiple: 2, color: '#e0ac00' }], countPerTurn: false };
@@ -71,14 +73,60 @@ test('each ring names itself a step further round than the one inside it, from u
   assert.ok(Math.abs(Math.atan2(second.y, second.x) - (FIRST_LABEL + LABEL_STEP)) < 1e-9);
 });
 
-test('the check\'s line is dashes of one length with half a gap at each end, along the line', () => {
-  const dashes = checkDashes({ x: 0, y: 0 }, { x: 700, y: 0 }, CELL);
-  assert.equal(dashes.length % 4, 0);
-  const count = dashes.length / 4;
-  assert.equal(count, Math.round(700 / (CELL * 0.3)));
-  const lengths = Array.from({ length: count }, (_, i) => dashes[i * 4 + 2]! - dashes[i * 4]!);
-  assert.ok(lengths.every((length) => Math.abs(length - lengths[0]!) < 1e-9));
-  assert.ok(dashes[0]! > 0 && dashes[dashes.length - 2]! < 700);
-  assert.ok(Math.abs(dashes[0]! - (700 - dashes[dashes.length - 2]!)) < 1e-9, 'symmetrical');
-  assert.deepEqual(checkDashes({ x: 5, y: 5 }, { x: 5, y: 5 }, CELL), []);
+test("the check's dashes are 5 pixels with 7 between them on screen, their count from the line's length on screen, half a gap at each end (Atlas)", () => {
+  const layout = dashLayout(240);
+  assert.equal(layout.count, 20);
+  assert.ok(Math.abs(layout.step - 12) < 1e-9 && Math.abs(layout.on - 5) < 1e-9 && Math.abs(layout.lead - 3.5) < 1e-9);
+  const longer = dashLayout(250);
+  assert.equal(longer.count, 21);
+  assert.ok(Math.abs(longer.on / (longer.step - longer.on) - 5 / 7) < 1e-9, 'the proportion holds');
+  assert.equal(dashLayout(3).count, 1, 'a short line has one dash');
+  assert.equal(dashLayout(100000).count, MAX_DASHES, 'a very long line takes longer dashes, not more');
+});
+
+test("a ring's line is one strip per loop: two vertices a point, closed loops return to their first point, an open line caps its two ends", () => {
+  const square = [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }];
+  const closed = lineGeometry([{ points: square, closed: true }]);
+  assert.equal(closed.getAttribute('position').count, 10);
+  assert.equal(closed.getIndex()!.count, 4 * 6);
+  const info = closed.getAttribute('info');
+  assert.ok(Array.from({ length: 10 }, (_, i) => info.getY(i)).every((cap) => cap === 0), 'a closed loop has no ends');
+  const [x, z] = [closed.getAttribute('position').getX(8), closed.getAttribute('position').getZ(8)];
+  assert.deepEqual([x, z], [0, 0], 'it comes back to where it began');
+  const open = lineGeometry([{ points: [{ x: 0, y: 0 }, { x: 5, y: 0 }], closed: false }]);
+  const caps = Array.from({ length: 4 }, (_, i) => open.getAttribute('info').getY(i));
+  assert.deepEqual(caps, [-1, -1, 1, 1]);
+  assert.equal(open.getIndex()!.count, 6);
+  assert.equal(lineGeometry([{ points: [{ x: 1, y: 1 }], closed: false }]).getAttribute('position').count, 0, 'a point is no line');
+});
+
+test("Atlas's label is a selected nameplate's size on screen (14 UI units at 2.25 pixels each), larger only past the size a token's UI rests at", () => {
+  // 70 px grid: a token's UI rests at 1 world unit per UI unit, so it grows once zoom passes 2.25.
+  assert.ok(Math.abs(labelHeightPx(70, 0.3, 1) - 31.5) < 1e-9);
+  assert.ok(Math.abs(labelHeightPx(70, 1, 1) - 31.5) < 1e-9);
+  assert.ok(Math.abs(labelHeightPx(70, 1, RING_LABEL_SCALE) - 25.2) < 1e-9, 'a ring label is 0.8 of it');
+  assert.ok(Math.abs(labelHeightPx(70, 4, 1) - 56) < 1e-9, 'zoomed in far, the label grows with the map');
+  assert.ok(labelHeightPx(140, 1, 1) >= 31.5, 'a larger grid never gives a smaller label');
+});
+
+test("a ring's label stays at its own angle where the labels of the rings inside it are clear, and goes a step further round where one is covered", () => {
+  const [a, b] = drawnRings({ x: 0, y: 0 }, rangeRings(bands, NO_MOVEMENT_RULES, null), loose, 'equidistant');
+  // The rings far apart on screen: each at its own angle.
+  const apart = layoutRingLabels([{ outline: a!.outline, width: 60, height: 25 }, { outline: b!.outline, width: 60, height: 25 }], (p) => ({ x: p.x, y: p.y }));
+  assert.deepEqual(apart[0], ringLabelPoint(a!.outline, 0));
+  assert.deepEqual(apart[1], ringLabelPoint(b!.outline, 1));
+  // Zoomed out so far that the rings are a few pixels apart: the outer label cannot stand at its own angle clear of the inner one.
+  const squeezed = layoutRingLabels([{ outline: a!.outline, width: 60, height: 25 }, { outline: b!.outline, width: 60, height: 25 }], (p) => ({ x: p.x / 40, y: p.y / 40 }));
+  assert.deepEqual(squeezed[0], ringLabelPoint(a!.outline, 0), 'the first label never moves');
+  assert.notDeepEqual(squeezed[1], ringLabelPoint(b!.outline, 1), 'the second is moved clear');
+  const angle = Math.atan2(squeezed[1]!.y, squeezed[1]!.x);
+  const turned = (((angle - (FIRST_LABEL + LABEL_STEP)) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+  const steps = turned / LABEL_STEP;
+  assert.ok(steps > 0.99 && Math.abs(steps - Math.round(steps)) < 1e-9, 'by whole steps of the angle: ' + steps);
+  // However crowded, it goes at most MAX_LABEL_STEPS further and stops there.
+  const crowded = layoutRingLabels([{ outline: a!.outline, width: 6000, height: 2500 }, { outline: b!.outline, width: 6000, height: 2500 }], (p) => ({ x: p.x, y: p.y }));
+  const last = Math.atan2(crowded[1]!.y, crowded[1]!.x);
+  const wanted = FIRST_LABEL + LABEL_STEP + MAX_LABEL_STEPS * LABEL_STEP;
+  assert.ok(Math.abs(Math.atan2(Math.sin(last - wanted), Math.cos(last - wanted))) < 1e-9, 'it gives up after twelve steps');
+  assert.deepEqual(layoutRingLabels([{ outline: a!.outline, width: 60, height: 25 }, { outline: b!.outline, width: 60, height: 25 }], () => null)[1], ringLabelPoint(b!.outline, 1), 'a label that cannot be seen covers nothing');
 });
