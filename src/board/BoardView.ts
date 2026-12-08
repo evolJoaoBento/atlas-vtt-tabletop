@@ -3076,6 +3076,14 @@ export class BoardView extends ItemView {
           openParty: (id) => { (this.atlasTools ??= this.makeAtlasTools()).assets.openCollectionSettings(id); },
         });
       },
+      // The roster the party's entries follow (`usePartyEntrySync`): only where Atlas holds the map, whose store takes the edits.
+      roster: () => {
+        const state = this.watched?.view.atlasStore.getState();
+        if (!state || state.mapPath !== this.path || !this.path) return null;
+        const bridge = new AtlasBridge(this.app);
+        const collectionId = bridge.collectionFor(this.path);
+        return collectionId ? collectionParty(bridge.collectionSettings(collectionId)) : null;
+      },
       addEnemy: () => {
         const bridge = new AtlasBridge(this.app);
         const collectionId = this.path ? bridge.collectionFor(this.path) : null;

@@ -1193,6 +1193,7 @@ async function main(): Promise<void> {
   const partyState = { collectionId: null as string | null, party: [] as Array<{ id: string; name: string; imagePath?: string }>, enemyImage: '', opened: [] as string[] };
   const panel = new InitiativePanel(container, {
     party: () => partyRow({ collectionId: partyState.collectionId, party: partyState.party, entries: shownMap().initiative.entries, add: (entry) => act({ type: 'add', entry }), openParty: (id) => { partyState.opened.push(id); } }),
+    roster: () => (partyState.collectionId === null ? null : partyState.party),
     addEnemy: () => act({ type: 'add', entry: newEnemy(shownMap().initiative.entries, partyState.enemyImage) }),
     clear: () => { void clearAsking(shownMap().initiative.entries.length === 0, () => act({ type: 'reset' })); },
     compact: () => trackerCompact(trackerSettings.members()),
