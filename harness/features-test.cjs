@@ -2808,6 +2808,212 @@ feature('tracker menu polish: add enemy, party row and clear question', async ({
   check('tracker menu polish: confirming clears the tracker through Atlas\'s reset', (await page.locator('.atlas-text-dialog').count()) === 0 && (await entries()).length === 0 && (await page.evaluate(() => window.boardTest.record.initiative.some((a) => a.type === 'reset'))));
 });
 
+// ── Tracker, the rest: a card's number typed in place, the floating bars, the party following the roster ──────────────
+feature('tracker rest number typed in place', async ({ page, shot }) => {
+  await polishTracker(page, { count: 4, art: 'red.png' });
+  const numberOf = (id) => ({ click: async () => { await polishCard(page, id).hover(); await wait(350); await polishCard(page, id).locator('.atlas-initiative-card__initiative').click(); }, textContent: () => polishCard(page, id).locator('.atlas-initiative-card__initiative').textContent(), getAttribute: (name) => polishCard(page, id).locator('.atlas-initiative-card__initiative').getAttribute(name) });
+  const field = (id) => polishCard(page, id).locator('.atlas-initiative-card__initiative-input');
+  const writes = () => page.evaluate(() => JSON.parse(JSON.stringify(window.boardTest.record.initiative)));
+  const shown = (id) => page.evaluate((id) => document.querySelector(`.atlas-initiative-card[data-entry="${id}"] .atlas-initiative-card__initiative`)?.textContent ?? null, id);
+  await polishCard(page, 'C1').hover();
+  await wait(400);
+  check('tracker rest: a card shows its number as a button, as Atlas does', (await shown('C1')) === '19' && (await numberOf('C1').getAttribute('aria-label')) === 'Initiative 19, click to type', await numberOf('C1').getAttribute('aria-label'));
+  await numberOf('C1').click();
+  await wait(150);
+  const open = await page.evaluate(() => { const input = document.querySelector('.atlas-initiative-card[data-entry="C1"] .atlas-initiative-card__initiative-input'); return { value: input?.value, focused: document.activeElement === input, selected: input ? input.selectionStart === 0 && input.selectionEnd === input.value.length : false, popup: !!document.querySelector('.tabletop-initiative-edit-popup'), buttons: document.querySelectorAll('.atlas-initiative-card[data-entry="C1"] button.atlas-initiative-card__initiative').length, label: input?.getAttribute('aria-label'), shown: window.boardTest.record.shown.length }; });
+  check('tracker rest: a click on the number types it in place: the field holds it, focused and selected, no popup, no token shown', open.value === '19' && open.focused && open.selected && !open.popup && open.buttons === 0 && open.label === 'Initiative' && open.shown === 0, JSON.stringify(open));
+  await shot('tracker-rest-number-field');
+  await page.keyboard.type('25');
+  await page.keyboard.press('Enter');
+  await wait(200);
+  const entered = await writes();
+  check('tracker rest: Enter writes the number as one edit of Atlas\'s own, the field goes and the card shows it', entered.length === 1 && entered[0].type === 'edit' && entered[0].id === 'C1' && JSON.stringify(entered[0].changes) === '{"initiative":25}' && (await shown('C1')) === '25' && (await field('C1').count()) === 0, JSON.stringify(entered));
+  check('tracker rest: the list takes the new number (C1 first now)', (await polishOrder(page))[0] === 'C1');
+  // Escape keeps the old number
+  await numberOf('C2').click();
+  await page.keyboard.type('99');
+  await page.keyboard.press('Escape');
+  await wait(150);
+  check('tracker rest: Escape drops what was typed: nothing written, the old number shown', (await writes()).length === 1 && (await shown('C2')) === '18' && (await field('C2').count()) === 0);
+  // No number: nothing written
+  await numberOf('C2').click();
+  await page.keyboard.press('Control+A');
+  await page.keyboard.type('abc');
+  await page.keyboard.press('Enter');
+  await wait(150);
+  check('tracker rest: what reads as no number changes nothing', (await writes()).length === 1 && (await shown('C2')) === '18');
+  // Leaving the field keeps it
+  await numberOf('C2').click();
+  await page.keyboard.type('4');
+  await page.mouse.click(30, 300);
+  await wait(250);
+  const left = await writes();
+  check('tracker rest: leaving the field keeps what was typed', left.length === 2 && left[1].id === 'C2' && left[1].changes.initiative === 4 && (await shown('C2')) === '4' && (await field('C2').count()) === 0, JSON.stringify(left));
+  // Tab goes on down the list as it stood when typing began, Shift+Tab back
+  const order = await polishOrder(page);
+  await numberOf(order[0]).click();
+  await page.keyboard.type('30');
+  await page.keyboard.press('Tab');
+  await wait(150);
+  const tabbed = await page.evaluate(() => ({ editing: [...document.querySelectorAll('.atlas-initiative-card__initiative-input')].map((input) => input.closest('.atlas-initiative-card').dataset.entry), focused: document.activeElement?.className, value: document.activeElement?.value, writes: window.boardTest.record.initiative.length }));
+  check('tracker rest: Tab keeps the number and goes on to the next card\'s field, selected', tabbed.editing.join() === order[1] && /initiative-input/.test(tabbed.focused) && tabbed.writes === 3, JSON.stringify({ tabbed, order }));
+  // The list re-sorts after that number; the run still goes on in the order it began with
+  const after = await polishOrder(page);
+  await page.keyboard.type('5');
+  await page.keyboard.press('Shift+Tab');
+  await wait(150);
+  const back = await page.evaluate(() => [...document.querySelectorAll('.atlas-initiative-card__initiative-input')].map((input) => input.closest('.atlas-initiative-card').dataset.entry));
+  check('tracker rest: Shift+Tab goes back to the card before it in the order the typing began with', back.join() === order[0], JSON.stringify({ back, order, after }));
+  await page.keyboard.press('Escape');
+  await wait(100);
+  check('tracker rest: Escape ends the run', (await page.locator('.atlas-initiative-card__initiative-input').count()) === 0);
+  // A redraw while typing keeps the field and what was typed
+  await numberOf('C3').click();
+  await page.keyboard.type('77');
+  await page.evaluate(() => window.boardTest.panel.render());
+  await wait(100);
+  const kept = await page.evaluate(() => ({ value: document.activeElement?.value, focused: /initiative-input/.test(document.activeElement?.className ?? ''), writes: window.boardTest.record.initiative.length }));
+  const writesBefore = (await writes()).length;
+  check('tracker rest: a redraw while typing keeps the field, its focus and what was typed, and writes nothing', kept.value === '77' && kept.focused && kept.writes === writesBefore, JSON.stringify(kept));
+  await page.keyboard.press('Escape');
+  await wait(100);
+  // A press that drags still drags (a press on the number, as Atlas resolves it)
+  await polishTracker(page, { count: 4, art: 'red.png' });
+  await polishCard(page, 'C1').hover();
+  await wait(400);
+  const target = await polishCentre(polishCard(page, 'C3'));
+  await polishHold(page, polishCard(page, 'Hero').locator('.atlas-initiative-card__initiative'), { x: target.x + 6, y: target.y + 4 });
+  await page.mouse.up();
+  await wait(200);
+  const dragged = await page.evaluate(() => ({ actions: JSON.parse(JSON.stringify(window.boardTest.record.initiative)), fields: document.querySelectorAll('.atlas-initiative-card__initiative-input').length }));
+  check('tracker rest: a press on the number that moves drags the card (one reorder) and types nothing', dragged.actions.length === 1 && dragged.actions[0].type === 'reorder' && dragged.fields === 0, JSON.stringify(dragged));
+  await wait(900);
+  // A press inside the field does not drag the card
+  await numberOf('C1').click();
+  const box = await field('C1').boundingBox();
+  await page.mouse.move(box.x + 6, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 60, box.y + 40, { steps: 6 });
+  await page.mouse.up();
+  await wait(150);
+  check('tracker rest: a press that moves inside the field drags nothing and leaves the field open', (await page.evaluate(() => window.boardTest.record.initiative.length)) === 1 && (await field('C1').count()) === 1);
+  await page.keyboard.press('Escape');
+  await wait(100);
+  // A player at the table has no token: a click on the card types the number they rolled
+  await page.evaluate(() => {
+    const { board, panel, record } = window.boardTest;
+    const at = board.map.initiative.entries.length;
+    board.map.initiative.entries.push({ id: 'Ayla', partyMemberId: 'p1', name: 'Ayla', initiative: 0, initiativeModifier: 0, imagePath: '', isActive: false, isNPC: false, awaitingInitiative: true, order: at });
+    record.initiative.length = 0; record.shown.length = 0;
+    panel.render();
+  });
+  await wait(200);
+  check('tracker rest: a player at the table with no number yet shows the empty slot', (await numberOf('Ayla').textContent()) === '–' && (await numberOf('Ayla').getAttribute('aria-label')) === 'No initiative yet, click to type');
+  await polishCard(page, 'Ayla').click();
+  await wait(150);
+  const party = await page.evaluate(() => { const input = document.querySelector('.atlas-initiative-card[data-entry="Ayla"] .atlas-initiative-card__initiative-input'); return { value: input?.value, focused: document.activeElement === input, empty: input?.classList.contains('atlas-initiative-card__initiative-input--empty'), shown: window.boardTest.record.shown.length }; });
+  check('tracker rest: a click on a player\'s card (no token) types their number: an empty field, focused', party.value === '' && party.focused && party.empty && party.shown === 0, JSON.stringify(party));
+  await page.keyboard.type('12');
+  await page.keyboard.press('Enter');
+  await wait(150);
+  const rolled = await writes();
+  check('tracker rest: the number they rolled is written, and the slot shows it', rolled.length === 1 && rolled[0].id === 'Ayla' && rolled[0].changes.initiative === 12 && (await shown('Ayla')) === '12', JSON.stringify(rolled));
+  // Cards: the card dealt stands there, which nothing edits
+  await page.evaluate(() => {
+    const { board, panel } = window.boardTest;
+    board.map.initiative.cards = {};
+    board.map.initiative.entries[0].card = 7;
+    panel.render();
+  });
+  await wait(150);
+  const dealt = await page.evaluate(() => { const card = document.querySelector('.atlas-initiative-card[data-entry="Hero"]'); return { buttons: card.querySelectorAll('button.atlas-initiative-card__initiative').length, dealt: card.querySelector('.atlas-initiative-card__dealt > [aria-hidden]')?.textContent, label: card.querySelector('.atlas-initiative-card__dealt-label')?.textContent, none: document.querySelector('.atlas-initiative-card[data-entry="C1"] .atlas-initiative-card__dealt--none') !== null }; });
+  check('tracker rest: in a fight by cards the dealt card stands where the number does (Atlas\'s DealtCard), no button, a dash before one is dealt', dealt.buttons === 0 && dealt.dealt === '7' && dealt.label === 'Card 7' && dealt.none, JSON.stringify(dealt));
+  await page.evaluate(() => { delete window.boardTest.board.map.initiative.cards; window.boardTest.panel.render(); });
+});
+
+feature('tracker rest floating header', async ({ page, shot }) => {
+  await polishTracker(page, { count: 4, art: 'red.png', fight: true });
+  const bars = () => page.evaluate(() => {
+    const read = (selector) => { const bar = document.querySelector(selector); return bar ? { opacity: Number(getComputedStyle(bar).opacity), events: getComputedStyle(bar).pointerEvents } : null; };
+    return { top: read('.atlas-initiative-tracker__float--top'), bottom: read('.atlas-initiative-tracker__float--bottom'), number: Number(getComputedStyle(document.querySelector('.atlas-initiative-card__initiative')).opacity) };
+  });
+  await page.mouse.move(20, 500);
+  await wait(500);
+  const rest = await bars();
+  check('tracker rest header: with the pointer away the bars above and below the tracker are hidden and take no clicks, and the numbers are hidden', rest.top && rest.bottom && rest.top.opacity === 0 && rest.top.events === 'none' && rest.bottom.opacity === 0 && rest.number === 0, JSON.stringify(rest));
+  const row = await polishCentre(polishCard(page, 'C1'));
+  await page.mouse.move(row.x, row.y);
+  await wait(500);
+  const near = await bars();
+  check('tracker rest header: with the pointer on the tracker the bars (Roll, End combat, options; the turns) and every number show', near.top.opacity === 1 && near.top.events === 'auto' && near.bottom.opacity === 1 && near.number === 1, JSON.stringify(near));
+  await shot('tracker-rest-header-near');
+  // A bar's button has the pointer on it: it stays (the bar is in the tracker's reach)
+  const button = await polishCentre(page.locator('.atlas-initiative-tracker__float--top .atlas-initiative-tracker__btn').first());
+  await page.mouse.move(button.x, button.y);
+  await wait(400);
+  check('tracker rest header: the bar stays while the pointer is on its buttons', (await bars()).top.opacity === 1);
+  await page.mouse.move(20, 500);
+  await wait(500);
+  check('tracker rest header: it goes again when the pointer leaves', (await bars()).top.opacity === 0);
+  // A field being typed in holds it open (focus within), the pointer elsewhere
+  await polishCard(page, 'C1').locator('.atlas-initiative-card__initiative').click({ force: true });
+  await page.mouse.move(20, 500);
+  await wait(500);
+  const typing = await bars();
+  check('tracker rest header: while a number is typed the bars and the field show with the pointer away (focus within), as in Atlas', typing.top.opacity === 1 && typing.bottom.opacity === 1 && Number(await page.evaluate(() => getComputedStyle(document.querySelector('.atlas-initiative-card__initiative-input')).opacity)) === 1, JSON.stringify(typing));
+  await shot('tracker-rest-header-typing');
+  await page.keyboard.press('Escape');
+  await wait(500);
+  check('tracker rest header: once the typing ends they go', (await bars()).top.opacity === 0);
+  // A turn key's press shows on its arrow (the bar shows meanwhile)
+  await page.evaluate(() => window.boardTest.panel.press('next'));
+  await wait(60);
+  const pressed = await page.evaluate(() => { const bar = document.querySelector('.atlas-initiative-tracker__float--bottom'); return { opacity: Number(getComputedStyle(bar).opacity), pressed: bar.querySelectorAll('.atlas-initiative-tracker__btn--pressed').length }; });
+  check('tracker rest header: a turn key\'s press shows the bar below with the arrow pressed', pressed.pressed === 1 && pressed.opacity > 0, JSON.stringify(pressed));
+});
+
+feature('tracker rest party follows the roster', async ({ page, shot }) => {
+  await polishTracker(page, { count: 2, art: 'red.png' });
+  const setup = () => page.evaluate(() => {
+    const { board, panel, record, partyState } = window.boardTest;
+    partyState.collectionId = 'c1';
+    partyState.party = [{ id: 'p1', name: 'Ayla' }, { id: 'p2', name: 'Brom', imagePath: 'red.png' }];
+    const entry = (id, member, name, at) => ({ id, partyMemberId: member, name, initiative: 0, initiativeModifier: 0, imagePath: member === 'p2' ? 'red.png' : '', isActive: false, isNPC: false, order: at });
+    board.map.initiative.entries.push(entry('e-ayla', 'p1', 'Ayla', 2), entry('e-brom', 'p2', 'Brom', 3));
+    record.initiative.length = 0;
+    panel.render();
+  });
+  const names = () => page.evaluate(() => window.boardTest.board.map.initiative.entries.filter((e) => e.partyMemberId).map((e) => `${e.name}|${e.imagePath}`).join());
+  const edits = () => page.evaluate(() => JSON.parse(JSON.stringify(window.boardTest.record.initiative.filter((a) => a.type === 'edit'))));
+  await setup();
+  await wait(200);
+  check('tracker rest party: entries that already match the roster are left alone (no write on a plain drawing)', (await edits()).length === 0 && (await names()) === 'Ayla|,Brom|red.png');
+  // A rename and a new picture in the collection's party
+  await page.evaluate(() => { window.boardTest.partyState.party = [{ id: 'p1', name: 'Ayla the Bold', imagePath: 'green.png' }, { id: 'p2', name: 'Brom', imagePath: 'red.png' }]; window.boardTest.panel.render(); });
+  await wait(250);
+  const done = await edits();
+  check('tracker rest party: a rename and a new picture are written to that entry only, as one of Atlas\'s own edits', done.length === 1 && done[0].id === 'e-ayla' && JSON.stringify(done[0].changes) === '{"name":"Ayla the Bold","imagePath":"green.png"}' && (await names()) === 'Ayla the Bold|green.png,Brom|red.png', JSON.stringify(done));
+  check('tracker rest party: the card shows the new name and picture', (await page.locator('.atlas-initiative-card[aria-label="Ayla the Bold"]').count()) === 1 && (await page.locator('.atlas-initiative-card[aria-label="Ayla the Bold"] img').getAttribute('src')) !== null);
+  await shot('tracker-rest-party-renamed');
+  await page.evaluate(() => window.boardTest.panel.render());
+  await wait(150);
+  check('tracker rest party: drawing again writes nothing more (the entries are in step)', (await edits()).length === 1);
+  // A picture taken away
+  await page.evaluate(() => { window.boardTest.partyState.party = [{ id: 'p1', name: 'Ayla the Bold' }, { id: 'p2', name: 'Brom', imagePath: 'red.png' }]; window.boardTest.panel.render(); });
+  await wait(200);
+  check('tracker rest party: a picture taken from a player is taken from their entry', (await names()) === 'Ayla the Bold|,Brom|red.png' && (await edits()).length === 2);
+  // A tracker that is closed follows the roster too
+  await page.evaluate(() => { window.boardTest.panel.setOpen(false); window.boardTest.partyState.party = [{ id: 'p1', name: 'Ayla the Bold' }, { id: 'p2', name: 'Brom Stoneheart', imagePath: 'red.png' }]; window.boardTest.panel.render(); });
+  await wait(200);
+  check('tracker rest party: a closed tracker follows the roster as well (the players\' list reads the entries)', (await names()) === 'Ayla the Bold|,Brom Stoneheart|red.png' && (await edits()).length === 3);
+  // A member who left, and a map in no collection, change nothing
+  await page.evaluate(() => { window.boardTest.partyState.party = [{ id: 'p2', name: 'Brom Stoneheart', imagePath: 'red.png' }]; window.boardTest.panel.render(); });
+  await page.evaluate(() => { window.boardTest.partyState.collectionId = null; window.boardTest.partyState.party = []; window.boardTest.panel.render(); });
+  await wait(150);
+  check('tracker rest party: a player who left the roster keeps their entry as it was, and a map in no collection writes nothing', (await edits()).length === 3 && (await names()) === 'Ayla the Bold|,Brom Stoneheart|red.png');
+  await page.evaluate(() => { window.boardTest.partyState.collectionId = null; window.boardTest.partyState.party = []; window.boardTest.panel.setOpen(true); });
+});
+
 // ── Atlas's followTurn: the camera goes to the combatant whose turn begins ──────────────────────────────────────────
 feature('turn follow: the camera eases to the combatant whose turn begins', async ({ page, shot }) => {
   const fightAt = (active, round = 1, running = true) => page.evaluate(([active, round, running]) => {
