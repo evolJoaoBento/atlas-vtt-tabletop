@@ -947,6 +947,8 @@ export class BoardView extends ItemView {
             .then(() => this.board?.selectTokens([id]))
             .catch((error: unknown) => this.unsaved('placing the combatant', error));
         },
+        // The card menu's Place on Map by hand: the token follows the pointer on the board until a click puts it down.
+        placeByHand: (request) => this.board?.placeByHand(request) ?? Promise.resolve(request.commit([...request.tokens])),
         joinInitiative: async (ids) => { for (const id of ids) await this.services.writer.initiative(this.path ?? '', id, true); this.initiative?.setOpen(true); },
         openMap: async (file) => { await this.leaf.setViewState({ type: BOARD_VIEW_TYPE, state: { file }, active: true }); },
         refused: (error) => this.unsaved('tokens', error),

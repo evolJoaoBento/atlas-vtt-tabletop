@@ -726,6 +726,15 @@ interface TokenEntry {
   shown?: ArtHold | null;
 }
 
+/** A token held in the GM's hand (the card menu's Place on Map): a translucent copy of it follows the pointer until a click puts it down. */
+type HandEntry = Pick<TokenEntry, 'token' | 'piece' | 'at' | 'mini' | 'art' | 'shown' | 'stand'>;
+
+/** What asks the board to place a token by hand: the token as Atlas holds it, and how the one put down is written. */
+export interface HandRequest {
+  tokens: ReadonlyArray<Record<string, unknown>>;
+  commit(tokens: Array<Record<string, unknown>>): string[];
+}
+
 /** The local player view's own drawing of the scene, in its window. */
 interface PlayerScreen {
   container: HTMLElement;
@@ -1154,6 +1163,8 @@ export class Board {
   /** The motion the GM chose for this map's liquids, before any is painted too; a liquid without one follows what the map keeps. */
   private chosenWaterMotion: Partial<Record<LiquidKind, WaterMotion>> = {};
   private placing: string | null = null;
+  /** A token in the GM's hand (Place on Map): where it would land now, snapped, and what to do once it is put down or put away. */
+  private hand: { entry: HandEntry; request: HandRequest; at: { x: number; y: number }; resolve: (ids: string[]) => void } | null = null;
   /** The look of the prop being placed (a variant's), else none: as the model comes. */
   private placingLook: PropLook | undefined = undefined;
   /** The material a click paints walls with, chosen in the gallery; null when not painting. */
@@ -1564,7 +1575,7 @@ export class Board {
   /** Shows a map: the first load frames it, later loads (the file changed) keep the camera where it is. */
   async load(map: BoardMap, shiftY = 0, carry: Placement = NO_PLACEMENT): Promise<void> {
     // Another scene: the pin tool is put down, and Atlas's picker with it (a pin asked for here would land on the other map).
-    if (this.map && map.path !== this.map.path) { this.setPinTool(false); this.setDrawTool(false); this.setWallTool(false); }
+    if (this.map && map.path !== this.map.path) { this.setPinTool(false); this.setDrawTool(false); this.setWallTool(false); this.cancelHand(); }
     // The Draw tool's bars read the level shown, which may be another now.
     this.host.drawTool?.refresh();
     this.host.wallTool?.refresh();
@@ -2590,7 +2601,7 @@ export class Board {
    * Dresses a token in its art (a video or an animated picture moves). On a Connect player's board a video token has its
    * still (`imagePath`) first, which shows at once, and the video (`videoPath`), which takes its place when it has come.
    */
-  private applyArt(entry: TokenEntry): void {
+  private applyArt(entry: HandEntry): void {
     const { videoPath, imagePath } = entry.token;
     if (!videoPath && !imagePath) { this.dropArt(entry); entry.piece.setArt(null); return; }
     const key = `${videoPath ?? ''}
@@ -2599,7 +2610,7 @@ ${imagePath ?? ''}`;
     // The art it shows stays on the token until the new art is there, and is let go then.
     const mine = { key, rank: -1 };
     entry.art = mine;
-    const current = (): boolean => this.tokens.get(entry.token.id) === entry && entry.art === mine;
+    const current = (): boolean => (this.tokens.get(entry.token.id) === entry || this.hand?.entry === entry) && entry.art === mine;
     const offer = (rank: number, hold: ArtHold | null): void => {
       if (!current() || (hold && rank <= mine.rank)) { hold?.release(); return; }
       if (!hold) return;
@@ -2629,7 +2640,7 @@ ${imagePath ?? ''}`;
   }
 
   /** A token let go of (or about to be): its art is let go, so a video no token shows is freed. */
-  private dropArt(entry: TokenEntry): void {
+  private dropArt(entry: HandEntry): void {
     entry.shown?.release();
     entry.shown = null;
     entry.art = undefined;
@@ -2689,7 +2700,7 @@ ${imagePath ?? ''}`;
     return art;
   }
 
-  private applyMini(entry: TokenEntry): void {
+  private applyMini(entry: HandEntry): void {
     const placement = this.host.placement(entry.token.id);
     if (!placement) {
       entry.mini = null;
@@ -2698,7 +2709,7 @@ ${imagePath ?? ''}`;
     }
     entry.mini = placement.mini;
     void this.model(placement.mini).then((model) => {
-      if (this.tokens.get(entry.token.id) !== entry || entry.mini !== placement.mini) return;
+      if ((this.tokens.get(entry.token.id) !== entry && this.hand?.entry !== entry) || entry.mini !== placement.mini) return;
       entry.piece.setMini(model, model ? placement : null);
       this.wake(true);
     });
@@ -3473,6 +3484,7 @@ ${imagePath ?? ''}`;
     // A pin stands on the ground under it: a raised shape's top (its own corners' heights) or a solid prop, else the floor.
     for (const pin of this.pins) { pin.standOn(this.standAt(pin.ground)); pin.pose(context); }
     if (this.pinPreview) { this.pinPreview.piece.standOn(this.standAt(this.pinPreview.piece.ground)); this.pinPreview.piece.pose(context); }
+    if (this.hand) this.poseHand(context);
     this.ruler?.traverse((node) => {
       if (!(node as THREE.Sprite).isSprite) return;
       const aspect = (node.userData.aspect as number | undefined) ?? 1;
@@ -5096,6 +5108,7 @@ ${imagePath ?? ''}`;
     // The handles of a scene being placed on the plane come first.
     if (event.button === 0 && this.audience === 'gm' && this.beginGizmo(x, y)) return;
     if (event.button === 0 && this.placing) return;
+    if (event.button === 0 && this.hand) return;
     if (event.button === 0 && this.painting) return;
     if (event.button === 2 && this.painting) { this.paintWith(null); this.press = null; return; }
     if (event.button === 0 && this.laserOn) {
@@ -6064,6 +6077,7 @@ ${imagePath ?? ''}`;
     if (this.audience === 'gm' && this.shapeEditor?.key(key)) { event.preventDefault(); return true; }
     if (key === 'escape' && this.audience === 'gm' && this.measureEscape()) return true;
     if (key === 'escape' && this.placing) { this.stopPlacing(); return true; }
+    if (key === 'escape' && this.hand) { this.cancelHand(); return true; }
     if (key === 'escape' && this.painting) { this.paintWith(null); return true; }
     if (key === 'escape' && this.laserOn) { this.setLaser(false); return true; }
     // Atlas's Move/Select key switches between moving and the laser pointer.
@@ -6300,6 +6314,7 @@ ${imagePath ?? ''}`;
         this.wake();
       }
     }
+    if (this.hand) this.moveHand(event.clientX, event.clientY);
     if (!this.eye) this.spellHoverAt(event);
     this.hoverRanges(event.clientX, event.clientY, this.press?.kind === 'tool');
     if (this.eye) {
@@ -6523,6 +6538,8 @@ ${imagePath ?? ''}`;
     if (this.shapeEditor?.up()) { this.press = null; return; }
     const press = this.press;
     this.press = null;
+    // A right click in place puts the token in the hand away (the camera's right drag still pans).
+    if (this.hand && event.button === 2 && press?.kind === 'camera' && !press.moved) { this.cancelHand(); return; }
     if (press?.kind === 'fog') { this.fogTool?.up(event.clientX, event.clientY, { shift: event.shiftKey, ctrl: event.ctrlKey || event.metaKey }, event.altKey); return; }
     if (press?.kind === 'wall') { this.host.wallTool?.up(); return; }
     if (press?.kind === 'wallHold') {
@@ -6571,6 +6588,7 @@ ${imagePath ?? ''}`;
       if (wall) this.host.paintWall(wall, this.painting === UNPAINT ? null : this.painting, event.shiftKey);
       return;
     }
+    if (event.button === 0 && this.hand && press?.kind !== 'tool') { this.dropHand(x, y); return; }
     if (event.button === 0 && this.placing && press?.kind !== 'tool') {
       const at = this.boardPoint(x, y);
       const glb = this.placing;
@@ -11275,6 +11293,96 @@ ${imagePath ?? ''}`;
     return this.painting !== null;
   }
 
+  /**
+   * Places a token by hand (the card menu's Place on Map, Atlas's `TokenPlacer`): a translucent copy of the token, in the board's own
+   * look, follows the pointer on the ground (a raised top or a solid prop where one is there), snapped as a dragged token is; a click
+   * puts it down through `request.commit` (one write), Escape, a right click or another tool puts it away. Resolves with the ids
+   * written, none when put away. Where the board cannot hold it (no map, a player's board) the token is put down where it was laid out.
+   */
+  placeByHand(request: HandRequest): Promise<string[]> {
+    this.cancelHand();
+    const input = request.tokens[0];
+    const token = this.map?.tokens.find((each) => each.id === input?.id);
+    if (!this.map || !token || !input || this.audience !== 'gm') return Promise.resolve(request.commit([...request.tokens]));
+    // One tool at a time: what was in hand is put away.
+    this.fogTool?.setOn(false); this.setPinTool(false); this.setDrawTool(false); this.setWallTool(false);
+    if (this.waterTool) { this.waterTool = null; this.showBrush(); }
+    this.stopPainting(); this.setLaser(false); this.putMeasureAway(); this.stopPlacing();
+    // The board's own token look, translucent as a hidden token is.
+    const ghost = { ...token, hidden: true };
+    const piece = new TokenPiece(ghost, this.map.grid, []);
+    piece.hitTarget.userData.tokenId = undefined;
+    piece.setMiniShadows('blob');
+    piece.setStyle(this.host.style(token.id));
+    this.scene.add(piece.object3d);
+    const centre = this.viewCentre();
+    const at = snapPoint(this.snapGrid('tokens'), centre.x, centre.y, token.size);
+    const entry: HandEntry = { token: ghost, piece, at: { ...at }, mini: null };
+    return new Promise((resolve) => {
+      this.hand = { entry, request, at, resolve };
+      this.applyArt(entry);
+      this.applyMini(entry);
+      this.canvas.focus();
+      this.wake(true);
+    });
+  }
+
+  /** Whether another tool was taken up while a token is in the hand. */
+  private handToolTaken(): boolean {
+    return this.pinToolOn || this.drawToolOn || this.wallToolOn || this.fogTool?.on === true || this.waterTool !== null || this.laserOn
+      || this.tools.tool !== 'move' || this.painting !== null || this.placing !== null;
+  }
+
+  /** The pointer moved with a token in the hand: it goes to the snapped place under the pointer. */
+  private moveHand(clientX: number, clientY: number): void {
+    const hand = this.hand;
+    if (!hand || !this.map) return;
+    if (this.handToolTaken()) { this.cancelHand(); return; }
+    const point = this.standPoint(clientX, clientY);
+    if (!point) return;
+    hand.at = snapPoint(this.snapGrid('tokens'), point.x, point.y, hand.entry.token.size);
+    this.wake();
+  }
+
+  /** The held token stands where it would land, over the ground there. */
+  private poseHand(context: PoseContext): void {
+    const hand = this.hand;
+    if (!hand) return;
+    if (this.handToolTaken()) { this.cancelHand(); return; }
+    hand.entry.at = { ...hand.at };
+    hand.entry.piece.pose(hand.at.x, hand.at.y, context, this.standAt(hand.entry));
+  }
+
+  /** A click with a token in the hand: it is put down at the snapped place under the pointer. */
+  private dropHand(clientX: number, clientY: number): void {
+    const hand = this.hand;
+    if (!hand || !this.map) return;
+    // A finger's tap: where it lifts is where the token goes.
+    const point = this.standPoint(clientX, clientY);
+    const at = point ? snapPoint(this.snapGrid('tokens'), point.x, point.y, hand.entry.token.size) : hand.at;
+    const { request, resolve } = hand;
+    this.endHand();
+    let ids: string[] = [];
+    try { ids = request.commit(request.tokens.map((token) => ({ ...token, x: at.x, y: at.y }))); } finally { resolve(ids); }
+  }
+
+  /** The token in the hand is put away: nothing is written. */
+  private cancelHand(): void {
+    const hand = this.hand;
+    if (!hand) return;
+    this.endHand();
+    hand.resolve([]);
+  }
+
+  private endHand(): void {
+    const hand = this.hand;
+    if (!hand) return;
+    this.hand = null;
+    this.dropArt(hand.entry);
+    hand.entry.piece.dispose();
+    this.wake(true);
+  }
+
   private stopPlacing(): void {
     this.placing = null;
     this.canvas.style.cursor = this.laserOn ? 'none' : '';
@@ -11626,6 +11734,7 @@ ${imagePath ?? ''}`;
   }
 
   dispose(): void {
+    this.cancelHand();
     this.ranges.dispose();
     // Players are told none once this board is gone.
     if (this.rangeTold !== null) { this.rangeTold = null; this.rangeToldText = 'null'; this.host.rangesMoved?.(); }

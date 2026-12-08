@@ -28,6 +28,11 @@ export interface BoardSpawnHost {
   joinInitiative(ids: readonly string[]): Promise<void>;
   /** Puts a token kept beside the map on it at (x, y), through Atlas's `placeOffMapToken` (the card menu's Place on Map). */
   placeOffMapToken?(id: string, x: number, y: number): void;
+  /**
+   * Lets the GM place a token by hand (Atlas's `TokenPlacer`, the card menu's Place on Map): it follows the pointer until a click puts it
+   * down, which calls `commit`; resolves with the ids written, none when put away. Absent where the board cannot.
+   */
+  placeByHand?(request: { tokens: ReadonlyArray<Record<string, unknown>>; commit(tokens: Array<Record<string, unknown>>): string[] }): Promise<string[]>;
   /** Shows another scene on the board. */
   openMap(path: string): Promise<void>;
   /** Tokens the asset manager asked for could not be added (Atlas does not hold the map): the board says so. */
@@ -54,7 +59,7 @@ function gridSystemOf(grid: BoardGrid): { getOptions(): { type: string; size: nu
 }
 
 /** The board dressed as the members of an Atlas map view that Atlas's spawn code reads; null without a board and map. */
-export function boardAtlasView(host: BoardSpawnHost | null = current): unknown {
+export function boardAtlasView(host: BoardSpawnHost | null = current, byHand = false): unknown {
   const path = host?.mapPath();
   if (!host || !path) return null;
   const grid = host.grid();
@@ -85,17 +90,19 @@ export function boardAtlasView(host: BoardSpawnHost | null = current): unknown {
       getRendererService: () => ({
         getViewport: () => viewport,
         getGridSystem: () => (grid?.enabled ? gridSystemOf(grid) : null),
-        getRenderer: () => null,
+        // Only the card menu's Place on Map has the GM place by hand: the asset manager's tokens land where it laid them out.
+        getRenderer: () => (byHand && host.placeByHand ? { getTokenPlacer: () => ({ place: (request: Parameters<NonNullable<BoardSpawnHost['placeByHand']>>[0]) => host.placeByHand!(request) }) } : null),
       }),
     },
   };
 }
 
 /**
- * Atlas's card menu row Place on Map (`placeCombatantOnMap`, copied) on the board: the token lands in the middle of what the
- * GM sees, on the grid where tokens snap, as the asset manager's tokens do (the board has no hand-placing, `getRenderer` is null).
+ * Atlas's card menu row Place on Map (`placeCombatantOnMap`, copied) on the board: the token follows the pointer and a click
+ * puts it down, on the grid where tokens snap (`TokenPlacer`'s way); where the board cannot hold it, it lands in the middle
+ * of what the GM sees, as the asset manager's tokens do.
  */
 export function placeOnBoard(host: BoardSpawnHost, tokenId: string): void {
-  const view = boardAtlasView(host);
+  const view = boardAtlasView(host, true);
   if (view) placeCombatantOnMap(view as AtlasView, tokenId);
 }
