@@ -17943,8 +17943,11 @@ feature('ranges rings', async ({ page, shot }) => {
   await wait(250);
   // A token with no speed has no steps: nothing stays. A place has none on a map that measures distances.
   await rangesPress(page, await rangesAt(page, 'hero'));
+  // The Hero links a statblock that gives no speed: its answer is waited for a few seconds (`ranges polish`), then the press is forgotten.
   const slow = await rangesState(page);
-  check('ranges rings: a token that states no speed has no rings, and nothing stays of the press', !slow.ringsShown && slow.target === null, JSON.stringify(slow));
+  await wait(3600);
+  const slowAfter = await rangesState(page);
+  check('ranges rings: a token that states no speed has no rings, and nothing stays of the press once its statblock has had its time to answer', !slow.ringsShown && !slowAfter.ringsShown && slowAfter.target === null, JSON.stringify([slow, slowAfter]));
   await rangesPress(page, await rangesWorld(page, 700, 140));
   const place = await rangesState(page);
   check('ranges rings: a place on a map that measures distances has no rings', !place.ringsShown, JSON.stringify(place));
@@ -18210,6 +18213,364 @@ feature('ranges cost', async ({ page }) => {
   check('ranges cost: with two rings and the check shown the board draws them', info.ringsShown && info.checkShown && info.labels === 2, JSON.stringify({ r: info.ringsShown, c: info.checkShown, l: info.labels }));
   check('ranges cost: turning the camera with the marks shown costs within 2 ms of none (median, the board\'s own work per frame)', on.median - off.median <= 2, JSON.stringify({ off, on }));
   console.log('RANGES FRAME TIME', JSON.stringify({ off, on, onFull }));
+});
+
+// ── Ranges polish: the rings' lines and labels as large on screen at every zoom as Atlas draws them (2 px line, its label pill), labels kept clear,
+//    the first press showing the rings, the check over the token's labels ──
+/**
+ * How wide the accent line is across each of `points` (screen x, y and a unit normal), in screen pixels: the picture with the accent
+ * line (`over`) and the same picture with it taken away (`under`) give, at every pixel, how much of it the accent covers (its colour
+ * `accent` where it lies whole); summed along the normal at quarter-pixel steps.
+ */
+const polishWidths = async (page, over, under, points, accent) => page.evaluate(async ([a64, b64, points, accent]) => {
+  const load = async (data) => { const img = new Image(); img.src = 'data:image/png;base64,' + data; await img.decode(); const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const g = c.getContext('2d'); g.drawImage(img, 0, 0); return g.getImageData(0, 0, c.width, c.height); };
+  const [A, B] = [await load(a64), await load(b64)];
+  const alpha = new Float32Array(A.width * A.height);
+  for (let i = 0; i < alpha.length; i++) {
+    const span = [0, 1, 2].map((k) => accent[k] - B.data[i * 4 + k]);
+    const norm = span.reduce((sum, v) => sum + v * v, 0);
+    alpha[i] = norm < 400 ? 0 : Math.max(0, Math.min(1, [0, 1, 2].reduce((sum, k) => sum + (A.data[i * 4 + k] - B.data[i * 4 + k]) * span[k], 0) / norm));
+  }
+  const at = (px, py) => {
+    const x = px - 0.5, y = py - 0.5, x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0;
+    const get = (xx, yy) => alpha[Math.min(A.height - 1, Math.max(0, yy)) * A.width + Math.min(A.width - 1, Math.max(0, xx))];
+    return get(x0, y0) * (1 - fx) * (1 - fy) + get(x0 + 1, y0) * fx * (1 - fy) + get(x0, y0 + 1) * (1 - fx) * fy + get(x0 + 1, y0 + 1) * fx * fy;
+  };
+  return points.map(({ x, y, nx, ny }) => {
+    const profile = [];
+    for (let t = -5; t <= 5.0001; t += 0.25) profile.push({ t, v: at(x + nx * t, y + ny * t) });
+    const width = profile.reduce((sum, s) => sum + s.v, 0) * 0.25;
+    // Nothing else of the same colour near the line: the profile is a single bump.
+    const edge = Math.max(...profile.filter((s) => Math.abs(s.t) >= 3.5).map((s) => s.v));
+    return { x: Math.round(x), y: Math.round(y), width: Math.round(width * 100) / 100, peak: Math.round(Math.max(...profile.map((s) => s.v)) * 100) / 100, clean: edge < 0.1 };
+  });
+}, [over.toString('base64'), under.toString('base64'), points, accent]);
+
+/** The page's bounding box of what changed between two screenshots inside `box` (a sum of channel differences above 12), or null. */
+const polishDiff = async (page, a, b, box) => page.evaluate(async ([a64, b64, box]) => {
+  const load = async (b64) => { const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode(); const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const g = c.getContext('2d'); g.drawImage(img, 0, 0); return g.getImageData(0, 0, c.width, c.height); };
+  const [p, q] = [await load(a64), await load(b64)];
+  let minX = 1e9, minY = 1e9, maxX = -1, maxY = -1;
+  for (let y = Math.max(0, box.top); y < Math.min(p.height, box.bottom); y++) for (let x = Math.max(0, box.left); x < Math.min(p.width, box.right); x++) {
+    const i = (y * p.width + x) * 4;
+    if (Math.abs(p.data[i] - q.data[i]) + Math.abs(p.data[i + 1] - q.data[i + 1]) + Math.abs(p.data[i + 2] - q.data[i + 2]) > 12) { minX = Math.min(minX, x); minY = Math.min(minY, y); maxX = Math.max(maxX, x); maxY = Math.max(maxY, y); }
+  }
+  return maxX < 0 ? null : { width: maxX - minX + 1, height: maxY - minY + 1, minX, minY, maxX, maxY };
+}, [a.toString('base64'), b.toString('base64'), box]);
+
+/** Atlas's measure label: 14 UI units at a selected nameplate's 2.25 px each, larger only past the size a token's UI rests at (a 70 px grid: 1 unit). */
+const polishLabelPx = (zoom, relative) => 14 * Math.max(1, 2.25 / zoom) * zoom * relative;
+const polishCamera = (page, distance, pitch, target = { x: 525, z: 385 }) => page.evaluate(({ distance, pitch, target }) => { const { board } = window.boardTest; board.camera.goal.yaw = 0; board.camera.goal.pitch = pitch; board.camera.goal.target.x = target.x; board.camera.goal.target.z = target.z; board.camera.goal.distance = distance; board.camera.snap(); board.wake(true); }, { distance, pitch, target });
+/** Round rings (Snap off) round the goblin, pressed in Ranges mode, with the toolbars out of the way of the picture. */
+const polishStart = async (page, steps) => {
+  await rangesStart(page, steps ? { steps: true } : undefined);
+  await page.evaluate(() => { window.boardTest.host.setSnap('tokens', false); window.boardTest.board.refresh(); });
+  await page.click('.atlas-tabletop-measure-bars [data-measure-mode="ranges"]');
+  await wait(120);
+  await rangesPress(page, await rangesAt(page, 'gob'));
+};
+/** Points of the Move ring in the picture, with the screen normal of the line there. `from` and `to` bound the angles tried; those inside the free part of the screen are kept. */
+const polishRingPoints = (page) => page.evaluate(() => {
+  const { board, project } = window.boardTest;
+  const ring = board.ranges.rings[0].outline;
+  const view = { width: board.canvas.clientWidth, height: board.canvas.clientHeight };
+  const out = [];
+  for (let degrees = 0; degrees < 360; degrees += 10) {
+    const angle = (degrees * Math.PI) / 180, near = angle + 0.01;
+    const a = project(ring.centre.x + Math.cos(angle) * ring.radius, ring.centre.y + Math.sin(angle) * ring.radius, 1.2);
+    const b = project(ring.centre.x + Math.cos(near) * ring.radius, ring.centre.y + Math.sin(near) * ring.radius, 1.2);
+    const length = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    if (a.x < 40 || a.x > view.width - 40 || a.y < 120 || a.y > view.height - 150) continue;
+    // Away from the label of the ring, which stands up and to the right.
+    const label = board.ranges.ringGroup.children.find((child) => child.isSprite);
+    const at = project(label.position.x, label.position.z, 1.2);
+    if (Math.hypot(a.x - at.x, a.y - at.y) < 90) continue;
+    out.push({ degrees, x: a.x, y: a.y, nx: -(b.y - a.y) / length, ny: (b.x - a.x) / length });
+  }
+  return out;
+});
+const polishSpread = (points, count) => points.length <= count ? points : Array.from({ length: count }, (_, i) => points[Math.round((i * (points.length - 1)) / (count - 1))]);
+
+feature('ranges polish lines', async ({ page, shot }) => {
+  await polishStart(page, true);
+  // The green of the first ring as the picture shows it where the line is wide: made wide for a moment, read at the middle of a point.
+  const widths = {};
+  for (const [name, distance, pitch] of [['far', 2600, 0.6], ['near', 420, 0.6], ['top', 1900, 1.5]]) {
+    await polishCamera(page, distance, pitch, name === 'near' ? { x: 525 + 455, z: 385 } : { x: 525, z: 385 });
+    await wait(500);
+    const points = polishSpread(await polishRingPoints(page), 4);
+    const accent = await (async () => {
+      await page.evaluate(() => { window.boardTest.board.ranges.ringGroup.children[0].children[2].material.uniforms.uHalf.value = 14; window.boardTest.board.wake(true); });
+      await wait(300);
+      const buf = await page.screenshot();
+      await page.evaluate(() => { window.boardTest.board.ranges.ringGroup.children[0].children[2].material.uniforms.uHalf.value = 1; window.boardTest.board.wake(true); });
+      await wait(300);
+      return page.evaluate(async ([b64, at]) => { const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode(); const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const g = c.getContext('2d'); g.drawImage(img, 0, 0); return [...g.getImageData(Math.round(at.x), Math.round(at.y), 1, 1).data.slice(0, 3)]; }, [buf.toString('base64'), points[0]]);
+    })();
+    const buf = await page.screenshot();
+    await page.evaluate(() => { for (const group of window.boardTest.board.ranges.ringGroup.children) if (group.isGroup) group.children[2].visible = false; window.boardTest.board.wake(true); });
+    await wait(300);
+    const bare = await page.screenshot();
+    await page.evaluate(() => { for (const group of window.boardTest.board.ranges.ringGroup.children) if (group.isGroup) group.children[2].visible = true; window.boardTest.board.wake(true); });
+    widths[name] = { points: points.map((p) => p.degrees), accent, measured: await polishWidths(page, buf, bare, points, accent), zoom: await page.evaluate(() => window.boardTest.board.lastPose.zoom) };
+    await shot(`ranges-polish-lines-${name}`);
+  }
+  console.log('RANGES POLISH LINE WIDTHS', JSON.stringify(widths));
+  const good = (name) => widths[name].measured.filter((m) => m.clean && m.peak > 0.75);
+  for (const name of ['far', 'near', 'top']) {
+    const ok = good(name);
+    check(`ranges polish lines: ${name}: the ring's line is 2 screen pixels wide as Atlas's ink is (1.6 to 2.4 at every measured place: nearest, farthest and side arcs)`, ok.length >= 2 && ok.every((m) => m.width >= 1.6 && m.width <= 2.4), JSON.stringify(widths[name]));
+  }
+  const zoomFar = widths.far.zoom, zoomNear = widths.near.zoom;
+  check('ranges polish lines: the far and the near picture are really far apart in scale (the line holds its size while the map grows 6 times)', zoomNear / zoomFar > 5, JSON.stringify({ zoomFar, zoomNear }));
+  // The players' window is another picture, drawn with its own size: the lines are sized for each.
+  await page.evaluate(() => { const { board } = window.boardTest; board.attachPlayer(document.body.appendChild(Object.assign(document.createElement('div'), { id: 'pw', style: 'position:fixed;left:0;top:0;width:300px;height:200px;opacity:0;pointer-events:none' }))); window.__sized = []; const render = board.player ? board.player.renderer.render.bind(board.player.renderer) : null; });
+  await wait(300);
+  const sized = await page.evaluate(() => new Promise((resolve) => {
+    const { board } = window.boardTest;
+    const seen = [];
+    const gm = board.renderer.render.bind(board.renderer), pl = board.player.renderer.render.bind(board.player.renderer);
+    board.renderer.render = (...a) => { seen.push(['gm', ...board.ranges.viewport.value.toArray()]); return gm(...a); };
+    board.player.renderer.render = (...a) => { seen.push(['player', ...board.ranges.viewport.value.toArray()]); return pl(...a); };
+    board.camera.goal.yaw += 0.2; board.camera.snap(); board.wake(true);
+    setTimeout(() => { board.renderer.render = gm; board.player.renderer.render = pl; resolve({ seen, gm: [board.canvas.clientWidth, board.canvas.clientHeight] }); }, 600);
+  }));
+  const forPlayer = sized.seen.filter((s) => s[0] === 'player'), forGm = sized.seen.filter((s) => s[0] === 'gm');
+  check('ranges polish lines: the players\' window draws with its own size (300 x 200) and the GM\'s board with its own', forPlayer.length > 0 && forPlayer.every((s) => s[1] === 300 && s[2] === 200) && forGm.length > 0 && forGm.every((s) => s[1] === sized.gm[0] && s[2] === sized.gm[1]), JSON.stringify({ forPlayer: forPlayer.slice(0, 2), forGm: forGm.slice(0, 2), gm: sized.gm }));
+  await page.evaluate(() => window.boardTest.board.detachPlayer());
+});
+
+feature('ranges polish labels', async ({ page, shot }) => {
+  await polishStart(page, true);
+  // A label is Atlas's pill: its height on screen in CSS pixels. Measured as what changes in the picture when the label is taken away.
+  const read = async (distance, pitch, onLabel) => {
+    await polishCamera(page, distance, pitch);
+    await wait(300);
+    // The camera comes to the first ring's label, which stands up and to the right of the ring.
+    if (onLabel) { const at = await page.evaluate(() => { const s = window.boardTest.board.ranges.ringGroup.children.find((c) => c.isSprite); return { x: s.position.x, z: s.position.z }; }); await polishCamera(page, distance, pitch, at); }
+    await wait(500);
+    const info = await page.evaluate(() => {
+      const { board, project } = window.boardTest;
+      const sprites = board.ranges.ringGroup.children.filter((c) => c.isSprite);
+      return { zoom: board.lastPose.zoom, pixel: board.lastPose.pixel, labels: sprites.map((s) => { const at = project(s.position.x, s.position.z, 1.2); return { x: at.x, y: at.y, asked: s.scale.y / board.lastPose.pixel, text: board.ranges.rings.length }; }) };
+    });
+    const withLabel = await page.screenshot();
+    await page.evaluate(() => { window.boardTest.board.ranges.ringGroup.children.filter((c) => c.isSprite).forEach((s) => { s.visible = false; }); window.boardTest.board.wake(true); });
+    await wait(300);
+    const without = await page.screenshot();
+    await page.evaluate(() => { window.boardTest.board.ranges.ringGroup.children.filter((c) => c.isSprite).forEach((s) => { s.visible = true; }); window.boardTest.board.wake(true); });
+    const measured = [];
+    for (const label of info.labels) measured.push(await polishDiff(page, withLabel, without, { left: Math.round(label.x - 95), right: Math.round(label.x + 95), top: Math.round(label.y - 40), bottom: Math.round(label.y + 40) }));
+    return { ...info, measured };
+  };
+  const out = {};
+  for (const [name, distance] of [['far', 2600], ['near', 300]]) {
+    out[name] = await read(distance, 0.9, name === 'near');
+    await shot(`ranges-polish-labels-${name}`);
+  }
+  console.log('RANGES POLISH LABELS', JSON.stringify(out));
+  for (const name of ['far', 'near']) {
+    const { zoom, labels, measured } = out[name];
+    const expected = polishLabelPx(zoom, 0.8);
+    // The pill is drawn inside its texture with a pixel round it: the picture shows it about 2/38 smaller than the size asked for.
+    // Those that stand inside the picture (the camera at its closest comes to one ring's label).
+    const seen = measured.map((m, i) => ({ m, label: labels[i] })).filter(({ m }) => m);
+    const ok = seen.length >= 1 && seen.every(({ m, label }) => Math.abs(label.asked - expected) / expected < 0.01 && m.height >= expected * 0.8 && m.height <= expected * 1.2);
+    check(`ranges polish labels: ${name}: a ring's label is as tall on screen as Atlas's (0.8 of its measure label: ${expected.toFixed(1)} px, within 20% in the picture)`, ok, JSON.stringify({ expected, labels, measured }));
+  }
+  check('ranges polish labels: the label holds its size on screen while the map comes in (Atlas: a selected nameplate\'s size, larger only past a token\'s own)', Math.abs(out.far.labels[0].asked - 25.2) < 0.1 && out.near.labels[0].asked > 35 && out.near.labels[0].asked < 40, JSON.stringify([out.far.labels[0].asked, out.near.labels[0].asked]));
+  // The check's label: Atlas's full size.
+  await polishCamera(page, 1700, 0.9);
+  await wait(500);
+  await page.evaluate(() => window.boardTest.board.select('hero'));
+  await page.mouse.move(...Object.values(await rangesAt(page, 'gob2')));
+  await wait(400);
+  const checkInfo = await page.evaluate(() => { const { board, project } = window.boardTest; const s = board.ranges.checkLabel; const at = project(s.position.x, s.position.z, 1.2); return { zoom: board.lastPose.zoom, x: at.x, y: at.y, asked: s.scale.y / board.lastPose.pixel, shown: board.ranges.checkShown, anchorY: s.center.y }; });
+  const withCheck = await page.screenshot();
+  await page.evaluate(() => { window.boardTest.board.ranges.checkLabel.visible = false; window.boardTest.board.wake(true); });
+  await wait(300);
+  const withoutCheck = await page.screenshot();
+  await page.evaluate(() => { window.boardTest.board.ranges.checkLabel.visible = true; window.boardTest.board.wake(true); });
+  const box = await polishDiff(page, withCheck, withoutCheck, { left: Math.round(checkInfo.x - 100), right: Math.round(checkInfo.x + 100), top: Math.round(checkInfo.y - 80), bottom: Math.round(checkInfo.y + 40) });
+  const expectedCheck = polishLabelPx(checkInfo.zoom, 1);
+  check(`ranges polish labels: the range check's label is Atlas's measure label's height (${expectedCheck.toFixed(1)} px, within 20% in the picture)`, checkInfo.shown && box && Math.abs(checkInfo.asked - expectedCheck) / expectedCheck < 0.01 && box.height >= expectedCheck * 0.8 && box.height <= expectedCheck * 1.2, JSON.stringify({ checkInfo, expectedCheck, box }));
+  await shot('ranges-polish-check-label');
+});
+
+feature('ranges polish labels clear', async ({ page, shot }) => {
+  // Rings close together (Move at 1x, 1.15x, 1.3x of the speed): zoomed out, their labels at their own angles would cover each other.
+  await page.evaluate(() => 0);
+  await rangesStart(page, { steps: false });
+  await page.evaluate(() => {
+    const { host, board } = window.boardTest;
+    host.setMovement({ rules: { steps: [{ name: 'A', multiple: 1, color: '#22c55e' }, { name: 'B', multiple: 1.15, color: '#eab308' }, { name: 'C', multiple: 1.3, color: '#ef4444' }], countPerTurn: false }, speeds: { gob: 30 } });
+    window.boardTest.host.setSnap('tokens', false); window.boardTest.board.refresh();
+    board.refreshToolbar();
+  });
+  await wait(200);
+  await page.click('.atlas-tabletop-measure-bars [data-measure-mode="ranges"]');
+  await wait(120);
+  await rangesPress(page, await rangesAt(page, 'gob'));
+  const stand = (distance) => page.evaluate(async (distance) => {
+    const { board, project } = window.boardTest;
+    board.camera.goal.yaw = 0; board.camera.goal.pitch = 0.9; board.camera.goal.target.x = 525; board.camera.goal.target.z = 385; board.camera.goal.distance = distance; board.camera.snap(); board.wake(true);
+    await new Promise((r) => setTimeout(r, 500));
+    const sprites = board.ranges.ringGroup.children.filter((c) => c.isSprite);
+    const labels = sprites.map((s) => { const at = project(s.position.x, s.position.z, 1.2); return { x: at.x, y: at.y, w: (s.scale.x / board.lastPose.pixel), h: (s.scale.y / board.lastPose.pixel) }; });
+    // Where each would stand at its own angle (no step further round): up and right of its ring, a step further for each ring inside it.
+    const own = board.ranges.rings.map((one, i) => { const a = -Math.PI / 3 + i * (24 * Math.PI) / 180; const o = one.outline; const at = project(o.centre.x + Math.cos(a) * o.radius, o.centre.y + Math.sin(a) * o.radius, 1.2); return { x: at.x, y: at.y, w: labels[i].w, h: labels[i].h }; });
+    const covers = (list) => { const hit = []; for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) if (Math.abs(list[i].x - list[j].x) < (list[i].w + list[j].w) / 2 && Math.abs(list[i].y - list[j].y) < (list[i].h + list[j].h) / 2) hit.push([i, j]); return hit; };
+    return { labels, coveredAtOwnAngles: covers(own), covered: covers(labels), moved: labels.map((l, i) => Math.round(Math.hypot(l.x - own[i].x, l.y - own[i].y))) };
+  }, distance);
+  const far = await stand(3200);
+  await shot('ranges-polish-clear-far');
+  const near = await stand(900);
+  await shot('ranges-polish-clear-near');
+  console.log('RANGES POLISH CLEAR', JSON.stringify({ far, near }));
+  check('ranges polish labels clear: zoomed out, the rings\' labels at their own angles would cover each other (the case is real)', far.coveredAtOwnAngles.length > 0, JSON.stringify(far));
+  check('ranges polish labels clear: and no label covers another as the picture shows them (each moved a step round clear of the labels inside it)', far.covered.length === 0 && far.moved.some((m) => m > 5) && far.moved[0] === 0, JSON.stringify(far));
+  check('ranges polish labels clear: zoomed in, where the rings are far apart on screen, each label stays at its own angle', near.coveredAtOwnAngles.length === 0 && near.moved.every((m) => m === 0), JSON.stringify(near));
+});
+
+feature('ranges polish first press', async ({ page, shot }) => {
+  await rangesStart(page, { steps: false });
+  await page.evaluate((rules) => {
+    const { host, board } = window.boardTest;
+    // The goblin's statblock: its speed is there 500 ms after Atlas is first asked for it (the Hero's never comes).
+    host.setMovement({ rules: { steps: rules, countPerTurn: false }, speeds: { gob: 30 }, late: { gob: 500 } });
+    board.tokens.get('gob').token.statblockPath = 'Bestiary/Goblin.md';
+    board.refreshToolbar();
+  }, RANGE_STEPS);
+  await wait(200);
+  await page.click('.atlas-tabletop-measure-bars [data-measure-mode="ranges"]');
+  await wait(120);
+  // As the pointer passes the token Atlas is asked for its speed; the press a moment later shows the rings at once.
+  const over = await rangesAt(page, 'gob');
+  await page.mouse.move(over.x - 80, over.y + 60);
+  await wait(60);
+  const asks0 = await page.evaluate(() => window.boardTest.host.speedAsks().length);
+  await page.mouse.move(over.x, over.y, { steps: 4 });
+  await wait(900);
+  const asked = await page.evaluate(() => window.boardTest.host.speedAsks());
+  check('ranges polish first press: the speed of a statblock is asked for as the pointer comes to the token, before any press', asks0 === 0 && asked.includes('gob') && (await rangesState(page)).ringsShown === false, JSON.stringify({ asks0, asked }));
+  await page.mouse.down(); await page.mouse.up();
+  await wait(200);
+  const first = await rangesState(page);
+  check('ranges polish first press: the first press shows the rings (the speed was read while the pointer rested)', first.ringsShown && first.texts.length === 2 && first.target?.token === 'gob', JSON.stringify(first));
+  await shot('ranges-polish-first-press');
+  // Pressing at once, with the answer not there: the rings come with the answer, with no second press.
+  await page.keyboard.press('Escape');
+  await wait(100);
+  await page.evaluate((rules) => { const { host } = window.boardTest; host.setMovement({ rules: { steps: rules, countPerTurn: false }, speeds: { gob: 30 }, late: { gob: 900 } }); }, RANGE_STEPS);
+  await page.mouse.move(over.x + 200, over.y + 100);
+  await wait(120);
+  await page.mouse.move(over.x, over.y);
+  await page.mouse.down(); await page.mouse.up();
+  await wait(150);
+  const early = await rangesState(page);
+  await wait(1500);
+  const late = await rangesState(page);
+  check('ranges polish first press: pressed before the answer is there, nothing shows yet, and the rings come on their own once it arrives', !early.ringsShown && early.target?.token === 'gob' && late.ringsShown && late.target?.token === 'gob' && late.texts.length === 2, JSON.stringify({ early, late }));
+  // A press elsewhere in the meantime is not overruled by the late answer.
+  await page.evaluate((rules) => { const { host } = window.boardTest; host.setMovement({ rules: { steps: rules, countPerTurn: false }, speeds: { gob: 30 }, late: { gob: 700 } }); }, RANGE_STEPS);
+  await page.keyboard.press('Escape');
+  await wait(100);
+  await page.mouse.move(over.x + 150, over.y + 100);
+  await wait(100);
+  await page.mouse.move(over.x, over.y);
+  await page.mouse.down(); await page.mouse.up();
+  await wait(100);
+  await page.keyboard.press('Escape');
+  await wait(1200);
+  const escaped = await rangesState(page);
+  check('ranges polish first press: Escape while the answer is awaited takes the press off, and the late answer brings no rings', !escaped.ringsShown && escaped.target === null, JSON.stringify(escaped));
+});
+
+feature('ranges polish check above', async ({ page, shot }) => {
+  await rangesStart(page, { steps: false });
+  await page.evaluate(() => window.boardTest.board.select('hero'));
+  await polishCamera(page, 1500, 0.9, { x: 385, z: 315 });
+  await wait(500);
+  await page.mouse.move(...Object.values(await rangesAt(page, 'gob')));
+  await wait(500);
+  // The check's label is put over a bar of the Hero's (a sprite the token draws as its own control), and the picture shows the label over it.
+  const setup = await page.evaluate(() => {
+    const { board, project } = window.boardTest;
+    const bars = [];
+    board.scene.traverse((node) => { if (node.isSprite && node.renderOrder === 20 && node.visible && node.material.map) { let up = node, shown = true; while (up) { if (!up.visible) shown = false; up = up.parent; } if (shown) { const at = new window.boardTest.Vector3(); node.getWorldPosition(at); const p = project(at.x, at.z, at.y); bars.push({ node, p, w: node.scale.x / board.lastPose.pixel, h: node.scale.y / board.lastPose.pixel }); } } });
+    const hero = project(board.tokens.get('hero').at.x, board.tokens.get('hero').at.y, 0);
+    const wide = bars.filter((b) => b.w > 40 && Math.hypot(b.p.x - hero.x, b.p.y - hero.y) < 140).sort((a, b) => b.w - a.w);
+    const bar = wide[0];
+    if (!bar) return { bars: bars.length, found: false };
+    const at = new window.boardTest.Vector3(); bar.node.getWorldPosition(at);
+    const label = board.ranges.checkLabel;
+    label.center.set(0.5, 0.5);
+    label.position.set(at.x, at.y, at.z);
+    label.userData.held = true;
+    board.wake(true);
+    return { found: true, bars: bars.length, order: label.renderOrder, bar: { x: bar.p.x, y: bar.p.y, w: bar.w, h: bar.h }, labelWidth: label.scale.x / board.lastPose.pixel, labelHeight: label.scale.y / board.lastPose.pixel };
+  });
+  check('ranges polish check above: the range check\'s label is drawn after the token\'s own bars and names (a higher draw order than theirs)', setup.found && setup.order > 20, JSON.stringify(setup));
+  await wait(300);
+  if (setup.found) {
+    // Left in the pill's rounded end, away from the text: what shows there is the pill, not the bar beneath it.
+    const probe = { x: Math.round(setup.bar.x - setup.labelWidth / 2 + setup.labelHeight * 0.35), y: Math.round(setup.bar.y) };
+    const withLabel = await page.screenshot();
+    await page.evaluate(() => { window.boardTest.board.ranges.checkLabel.visible = false; window.boardTest.board.wake(true); });
+    await wait(300);
+    const without = await page.screenshot();
+    await page.evaluate(() => { window.boardTest.board.ranges.checkLabel.visible = true; window.boardTest.board.wake(true); });
+    const colours = await page.evaluate(async ([a, b, at]) => {
+      const read = async (b64) => { const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode(); const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const g = c.getContext('2d'); g.drawImage(img, 0, 0); return [...g.getImageData(at.x, at.y, 1, 1).data.slice(0, 3)]; };
+      return { over: await read(a), under: await read(b) };
+    }, [withLabel.toString('base64'), without.toString('base64'), probe]);
+    const plate = 0x2a;
+    const nearPlate = colours.over.every((v) => Math.abs(v - plate) < 36);
+    const differs = colours.over.reduce((s, v, i) => s + Math.abs(v - colours.under[i]), 0);
+    check('ranges polish check above: in the picture the label covers the token\'s bar beneath it (the plate\'s colour shows where it lies, the bar\'s where it is taken away)', nearPlate && differs > 40, JSON.stringify({ probe, colours, differs }));
+  }
+  await shot('ranges-polish-check-above');
+});
+
+feature('ranges polish cost', async ({ page }) => {
+  await polishStart(page, true);
+  await page.evaluate(() => { const { board } = window.boardTest; board.camera.goal.yaw = 0; board.camera.goal.pitch = 0.9; board.camera.snap(); board.wake(true); });
+  const turn = (cpu) => page.evaluate((cpu) => new Promise((resolve) => {
+    const { board } = window.boardTest;
+    const draw = board.renderer.render, tilt = board.tilt?.render;
+    if (cpu) { board.renderer.render = () => {}; if (board.tilt) board.tilt.render = () => {}; }
+    const times = [];
+    let last = performance.now(), n = 0;
+    const step = () => {
+      const now = performance.now();
+      times.push(now - last); last = now;
+      board.camera.goal.yaw += 0.03; board.camera.snap(); board.wake();
+      if (++n < 160) requestAnimationFrame(step);
+      else { board.renderer.render = draw; if (board.tilt) board.tilt.render = tilt; const t = times.slice(10).sort((a, b) => a - b); resolve({ median: t[Math.floor(t.length / 2)], p90: t[Math.floor(t.length * 0.9)] }); }
+    };
+    requestAnimationFrame(step);
+  }), cpu);
+  // Rings shown, and the labels laid out again with each turn of the camera: the board's own work per frame, with and without the rings (the rings dropped from the picture).
+  await page.evaluate(() => { window.boardTest.board.attachPlayer(document.body.appendChild(Object.assign(document.createElement('div'), { id: 'pw', style: 'position:fixed;left:0;top:0;width:300px;height:200px;opacity:0;pointer-events:none' }))); });
+  await wait(300);
+  await turn(true);
+  const on = await turn(true);
+  // What the marks do for a picture, timed alone: the two pictures' cameras alternate as they do in a frame, so every call lays the labels out again.
+  const pose = await page.evaluate(() => {
+    const { board } = window.boardTest;
+    const gm = board.lastPose, views = [board.view, board.player.view];
+    const t0 = performance.now();
+    const N = 2000;
+    for (let i = 0; i < N; i++) board.ranges.pose({ pixel: gm.pixel, zoom: gm.zoom, width: i % 2 ? 300 : 1000, height: i % 2 ? 200 : 640, camera: views[i % 2] });
+    return { perCall: (performance.now() - t0) / N };
+  });
+  check('ranges polish cost: laying the marks out for a picture costs under 0.2 ms, with the two pictures alternating (labels placed again each time)', pose.perCall < 0.2, JSON.stringify(pose));
+  await page.evaluate(() => { window.boardTest.board.ranges.object3d.visible = false; const r = window.boardTest.board.ranges; r.pose = () => {}; });
+  const off = await turn(true);
+  const live = await page.evaluate(() => ({ labels: window.boardTest.board.ranges.ringGroup.children.filter((c) => c.isSprite).length }));
+  await page.evaluate(() => window.boardTest.board.detachPlayer());
+  check('ranges polish cost: with the rings shown, turning the camera (the GM\'s board and the players\' window both drawn) costs within 2 ms of the rings not laid out (median, the board\'s own work per frame)', live.labels === 2 && on.median - off.median <= 2, JSON.stringify({ off, on, live }));
+  console.log('RANGES POLISH FRAME TIME', JSON.stringify({ off, on }));
 });
 
 feature('widget keys on the board', async ({ page, shot }) => {

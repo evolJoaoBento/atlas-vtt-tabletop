@@ -346,7 +346,10 @@ async function main(): Promise<void> {
   // Atlas 0.15's movement steps and drag-distance choice, as a feature sets them (none, and always, by default).
   // What a feature changes of the map's measuring rules (range bands, an abstract map); nothing by default.
   let measurementOver: Record<string, unknown> = {};
-  let movement: { rules: { steps: Array<{ name: string; multiple: number; color: string }>; countPerTurn: boolean }; speeds: Record<string, number> } | null = null;
+  let movement: { rules: { steps: Array<{ name: string; multiple: number; color: string }>; countPerTurn: boolean }; speeds: Record<string, number>; late?: Record<string, number> } | null = null;
+  // A statblock speed Atlas has not read yet: `late[id]` ms after it is first asked for, it is there (the ask is Atlas's `prepare`).
+  const asked: Record<string, number> = {};
+  const askedFor: string[] = [];
   let dragDistance: 'always' | 'combat' | 'never' = 'always';
   // Atlas 0.21's "Show toolbar on hover", as a feature sets it (off by default).
   let toolbarAutoHide = false;
@@ -678,7 +681,8 @@ async function main(): Promise<void> {
     gmGrey: () => gmGrey.on,
     setGmGrey: (on) => { gmGrey.on = on; },
     setWallEdges: (edges) => { (board as unknown as { quality: { edges: string } }).quality.edges = edges; },
-    setMovement: (value: typeof movement) => { movement = value; },
+    setMovement: (value: typeof movement) => { movement = value; for (const id of Object.keys(asked)) delete asked[id]; askedFor.length = 0; },
+    speedAsks: () => [...askedFor],
     setSnap: (kind, on) => { snapping[kind] = on; if (kind === 'tokens') ((board as unknown as { map: BoardMap }).map.grid as { snap: boolean }).snap = on; },
     addProp: (glb, x, y, look) => { record.added.push([glb, x, y, look]); },
     openNote: (path) => { record.notes.push(path); },
@@ -732,7 +736,11 @@ async function main(): Promise<void> {
     wallThickness: () => wallThickness,
     setWallThickness: (thickness) => { wallThickness = thickness; record.thicknesses.push(thickness); board.refresh(); },
     measurement: () => ({ mode: 'metric', unitType: 'feet', unitDistance: 5, diagonalRule: 'equidistant', bands: [], ...measurementOver }),
-    movement: () => (movement ? { rules: movement.rules, speedOf: (id: string) => movement?.speeds[id] ?? null } : null),
+    movement: () => (movement ? { rules: movement.rules, speedOf: (id: string) => {
+      const wait = movement?.late?.[id];
+      if (wait !== undefined) { askedFor.push(id); asked[id] ??= performance.now(); return performance.now() - asked[id]! >= wait ? movement?.speeds[id] ?? null : null; }
+      return movement?.speeds[id] ?? null;
+    } } : null),
     dragDistance: () => dragDistance,
     toolbarAutoHide: () => toolbarAutoHide,
     setDragDistance: (value) => { dragDistance = value; board.refreshToolbar(); },
