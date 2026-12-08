@@ -626,6 +626,9 @@ function showing(object: THREE.Object3D): boolean {
 export type BoardAudience = 'gm' | 'player';
 
 const FOV = 35;
+/** A press on a token whose statblock Atlas has not read yet asks again this often, this many times, for its speed. */
+const RANGE_WAIT_MS = 150;
+const RANGE_WAIT_TRIES = 20;
 /** The orbit camera's near plane as a share of its distance, once that is past the map's own near plane (`fitNear`): the camera only looks down steeply from that far, so nothing comes this close. */
 const NEAR_SHARE = 0.03;
 /** A press that moves less than this is a click (TacticalEngine). */
@@ -5566,6 +5569,7 @@ ${imagePath ?? ''}`;
   }
 
   private dropRanges(): void {
+    this.stopAwaiting();
     if (!this.ranges.shown) return;
     this.ranges.clearRings();
     this.ranges.clearCheck();
@@ -5602,8 +5606,13 @@ ${imagePath ?? ''}`;
       origin = { x: token.x, y: token.y, size: token.size || 1 };
       tokenIds = [token.id];
     }
-    // Without any ring nothing stays, and the next press starts anew.
-    if (rings.length === 0) { this.rangeTarget = null; this.drawRangeRings(); return; }
+    // Without any ring nothing stays, and the next press starts anew; but a statblock Atlas has not read yet is still being asked for: its rings come when its speed does.
+    if (rings.length === 0) {
+      if ('token' in target && this.speedAwaited(target.token)) { this.awaitSpeed(); return; }
+      this.rangeTarget = null;
+      this.drawRangeRings();
+      return;
+    }
     const color = this.rangeColor();
     const key = JSON.stringify([origin, grid, settings, rings, color]);
     if (key === this.rangeKeys.rings && this.ranges.ringsShown) return;
@@ -5655,13 +5664,56 @@ ${imagePath ?? ''}`;
     if (!id && !at) return;
     this.rangeTarget = id ? { token: id } : { point: { x: at!.x, y: at!.y } };
     this.rangeKeys.rings = '';
+    this.stopAwaiting();
     this.syncRanges();
+  }
+
+  /** The token whose speed was last asked for as the pointer passed it, and the timer of a press waiting for a speed (`awaitSpeed`). */
+  private rangeAsked: string | null = null;
+  private rangeWait = 0;
+  private rangeWaits = 0;
+
+  /**
+   * Atlas asks for a token's statblock speed as the pointer passes it (`RangeMarks.hover`: its speed is read by the time of a press);
+   * the board does the same, once for each token the pointer comes to. The answer is Atlas's, read when the rings are worked out.
+   */
+  private askSpeed(id: string | null): void {
+    if (id === this.rangeAsked) return;
+    this.rangeAsked = id;
+    if (id !== null) this.host.movement?.()?.speedOf(id);
+  }
+
+  /** Whether the token has a statblock whose speed is not read yet (it states none of its own, and the answer was asked for). */
+  private speedAwaited(id: string): boolean {
+    const token = this.tokens.get(id)?.token;
+    return !!token && token.speed === null && token.statblockPath !== null && this.rangeWaits < RANGE_WAIT_TRIES;
+  }
+
+  /** Shows the rings of a pressed token once its statblock speed arrives, without a second press: asked for again a few times a second. */
+  private awaitSpeed(): void {
+    if (this.rangeWait !== 0) return;
+    const win = this.container.ownerDocument.defaultView ?? window;
+    this.rangeWait = win.setTimeout(() => {
+      this.rangeWait = 0;
+      if (this.disposed || !this.rangeTarget) return;
+      this.rangeWaits++;
+      this.syncRanges();
+    }, RANGE_WAIT_MS);
+  }
+
+  private stopAwaiting(): void {
+    if (this.rangeWait !== 0) (this.container.ownerDocument.defaultView ?? window).clearTimeout(this.rangeWait);
+    this.rangeWait = 0;
+    this.rangeWaits = 0;
   }
 
   /** The pointer is over the token `id` (or none): the check runs to it where one token is selected. Nothing is hovered while a measurement is dragged. */
   private hoverRanges(clientX: number, clientY: number, measuring: boolean): void {
     if (!this.rangesActive()) return;
-    const id = !measuring && this.selectedTokenIds().length === 1 ? this.tokenAt(clientX, clientY) : null;
+    const asking = !measuring && this.rangesOffered();
+    const over = !measuring && (asking || this.selectedTokenIds().length === 1) ? this.tokenAt(clientX, clientY) : null;
+    if (asking) this.askSpeed(over);
+    const id = over !== null && this.selectedTokenIds().length === 1 ? over : null;
     if (id === this.rangeHovered) return;
     this.rangeHovered = id;
     this.drawRangeCheck();
@@ -11609,6 +11661,7 @@ ${imagePath ?? ''}`;
     this.rulePanel?.dispose();
     this.impacts.dispose();
     if (this.spellTimer !== 0) (this.container.ownerDocument.defaultView ?? window).clearTimeout(this.spellTimer);
+    this.stopAwaiting();
     for (const kept of this.floorTextures.values()) void kept.then((texture) => texture?.dispose());
     this.floorTextures.clear();
     this.disposed = true;
