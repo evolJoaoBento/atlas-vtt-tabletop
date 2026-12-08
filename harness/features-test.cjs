@@ -2933,6 +2933,8 @@ feature('tracker rest number typed in place', async ({ page, shot }) => {
 
 feature('tracker rest floating header', async ({ page, shot }) => {
   await polishTracker(page, { count: 4, art: 'red.png', fight: true });
+  // Atlas's 0.2 s fade can stall in a headless page; the check is about which state the CSS selects, so read it without the fade.
+  await page.addStyleTag({ content: '.atlas-initiative-tracker__float, .atlas-initiative-card__initiative { transition: none !important; }' });
   const bars = () => page.evaluate(() => {
     const read = (selector) => { const bar = document.querySelector(selector); return bar ? { opacity: Number(getComputedStyle(bar).opacity), events: getComputedStyle(bar).pointerEvents } : null; };
     return { top: read('.atlas-initiative-tracker__float--top'), bottom: read('.atlas-initiative-tracker__float--bottom'), number: Number(getComputedStyle(document.querySelector('.atlas-initiative-card__initiative')).opacity) };
