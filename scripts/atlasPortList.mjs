@@ -289,6 +289,8 @@ export const NEWER_ENTRIES = [
   'initiative/followTurn.ts',
   // The card menu's Place on Map (0.21): a combatant kept beside the map put on it, where the GM sees, through Atlas's own store action.
   'initiative/placeCombatant.ts',
+  // A number typed on a card (`totalEdit`, 0.22) and the party's entries following the roster (`partyEntryChanges`, in `party.ts`, already copied).
+  'initiative/initiativeEdit.ts',
   // The players' turn banner stage (the banners' places at the lists, and the dimming of a hidden turn) the player window shows.
   'initiative/banner/turnBannerStage.ts',
   'services/PlayerTurnBanner.ts',

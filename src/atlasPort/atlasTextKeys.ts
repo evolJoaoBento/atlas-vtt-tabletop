@@ -84,6 +84,12 @@ export const ATLAS_TEXT_KEYS = [
   // The card menu's rows Atlas 0.21 adds (Place on Map, the statblock preview, the conditions submenu) and the card's conditions label.
   'initiative.placeOnMap',
   'initiative.conditions',
+  // A card's number typed in place (Atlas 0.22's `InitiativeNumber`) and the card dealt in a fight by cards (`DealtCard`).
+  'initiative.typeNumber',
+  'initiative.editNumber',
+  'initiative.total',
+  'initRules.noCard',
+  'initRules.cardLabel',
   'menu.conditions',
   'menu.unnamedCondition',
   'preview.show',

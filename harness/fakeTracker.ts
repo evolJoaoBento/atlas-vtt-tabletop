@@ -225,12 +225,13 @@ export function applyInitiative(given: InitiativeState, action: InitiativeAction
       const entry = entries[find(action.id)];
       if (!entry) break;
       const changed = action.changes.initiative !== undefined && action.changes.initiative !== entry.initiative;
+      const modifierChanged = action.changes.initiativeModifier !== undefined && action.changes.initiativeModifier !== entry.initiativeModifier;
       Object.assign(entry, action.changes);
       // `undefined` clears a field, as Atlas's store drops it when saving.
       for (const [key, value] of Object.entries(action.changes)) if (value === undefined) delete entry[key];
       // Atlas 0.9: a number of its own fills the empty slot; a new number or modifier ends Act Now's tie-break.
       if (action.changes.initiative !== undefined) delete entry.awaitingInitiative;
-      delete entry.tieBreak;
+      if (changed || modifierChanged) delete entry.tieBreak;
       if (changed && state.config.autoSort) byInitiative(state);
       break;
     }

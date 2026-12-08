@@ -34,6 +34,9 @@ import { DRAG_GROUP_ATTRIBUTE, RowDrag, SidePile } from './rowDrag';
 import { videoPortrait } from './videoPortrait';
 import { isVideoPath } from './textures';
 import { SHOWN_CARD_CONDITIONS } from '../atlasPort/app/initiative/combatantConditions';
+import type { PartyMember } from '../atlasPort/app/types/collectionSettingsTypes';
+import { nextInRun, typedNumber, type NumberStep } from './numberEditing';
+import { partySyncActions } from './partySync';
 
 /** Diameter of a condition badge on a card, in CSS pixels (Atlas's `CARD_CONDITION_SIZE`). */
 const CARD_CONDITION_SIZE = 18;
@@ -86,6 +89,12 @@ export interface InitiativePanelHost {
   placeOnMap?(tokenId: string): void;
   /** Shows the statblock of the combatant beside its card until a press outside it (Atlas's `previewEntry`); absent where the board cannot. */
   preview?(entry: InitiativeEntry, card: HTMLElement): void;
+  /**
+   * The collection's party as its roster has it now (Atlas's `useMapParty`), for the party's entries to follow (`usePartyEntrySync`);
+   * null where the roster cannot be written to the tracker (Atlas does not hold the map) or the map is in no collection. Asked only
+   * while an entry is a party member.
+   */
+  roster?(): readonly PartyMember[] | null;
   /** Opens Atlas's context menu at the pointer. */
   menu(entries: () => MenuEntry[], at: { x: number; y: number }): void;
 }
@@ -127,6 +136,17 @@ export class InitiativePanel {
   private flashedAt: number | null = null;
   /** Called when the tracker opens or closes: the players' list in the player window follows it. */
   onOpenChange: (() => void) | null = null;
+  /**
+   * The card whose number is being typed in place (Atlas's `useNumberEditing`), and the order of the cards when the run of typing began
+   * (Tab goes on down it). `fresh`: the field just opened, so it is selected; else a redraw puts it back as it was typed.
+   */
+  private numberEdit: { id: string; run: readonly string[]; fresh: boolean } | null = null;
+  /** The field being typed in as drawn now: `drop` makes its going away (a redraw) answer nothing. */
+  private typing: { input: HTMLInputElement; drop: () => void } | null = null;
+  /** What was typed in the field when the list was drawn anew, to be put back. */
+  private typed: { value: string; start: number | null; end: number | null } | null = null;
+  /** The party's entries are being brought in step: the changes drawn meanwhile do not start it again. */
+  private syncing = false;
 
   constructor(container: HTMLElement, private readonly host: InitiativePanelHost) {
     this.doc = container.ownerDocument;
@@ -194,6 +214,7 @@ export class InitiativePanel {
       this.cardDrag.cancel();
       this.sideDrag.cancel();
       this.closePopup();
+      this.endNumberEdit();
       // A closed tracker plays nothing
       for (const video of this.root.querySelectorAll('video')) video.pause();
     }
@@ -210,6 +231,7 @@ export class InitiativePanel {
   }
 
   dispose(): void {
+    this.endNumberEdit();
     this.cardDrag.cancel();
     this.sideDrag.cancel();
     if (this.pressTimer !== null) window.clearTimeout(this.pressTimer);
@@ -219,6 +241,8 @@ export class InitiativePanel {
 
   /** Draws the tracker again as the host has it now. */
   render(): void {
+    // The party's entries follow the roster, shown or not (Atlas's `usePartyEntrySync` runs in its tracker whether drawn or not)
+    this.syncParty();
     if (!this.open) return;
     // A card held is not taken from under the pointer: the drawing waits for the drop
     if (this.cardDrag.holding || this.sideDrag.holding) { this.renderLater = true; return; }
@@ -237,6 +261,14 @@ export class InitiativePanel {
     const scrollLeft = before?.scrollLeft ?? 0;
     const stood = snapshotTurn(before);
     const ghosts = ghostsOf(before);
+    // A number being typed stays as typed across the drawing; the field that goes away answers nothing
+    this.typed = null;
+    if (this.typing) {
+      const { input } = this.typing;
+      if (this.numberEdit && !this.numberEdit.fresh) this.typed = { value: input.value, start: input.selectionStart, end: input.selectionEnd };
+      this.typing.drop();
+      this.typing = null;
+    }
     this.panel.replaceChildren();
     const compact = this.host.compact?.() === true;
     this.panel.className = [
@@ -268,7 +300,7 @@ export class InitiativePanel {
     // `index` is the card's place among all combatants, which is what a drag reorders.
     const sides = fightSides(state, rules);
     const card = (entry: InitiativeEntry, index: number, parent: HTMLElement): void => {
-      if (this.listed(entry)) this.card(entry, index, parent, tokens, bySides, compact, sides);
+      if (this.listed(entry)) this.card(entry, index, parent, tokens, bySides, compact, sides, state);
     };
     if (shown.length > 0 && bySides) {
       // Atlas 0.9 may name sides of its own and order them: the sections follow the fight's order.
@@ -318,6 +350,7 @@ export class InitiativePanel {
     this.sideDrag.drawn();
     if (settling) (this.doc.defaultView ?? window).requestAnimationFrame(() => content.classList.remove('atlas-initiative-tracker__list--settling'));
 
+    this.focusNumber(content);
     // The turn stays in view in a row wider than the panel: its card, or the start of its side.
     if (turnMoved && turn) {
       const target = content.querySelector<HTMLElement>('.atlas-initiative-side--active') ?? content.querySelector<HTMLElement>('.atlas-initiative-card--active');
@@ -369,7 +402,7 @@ export class InitiativePanel {
   }
 
   /** A combatant's card (Atlas's `InitiativeCard`): a tile filled with its token's art, or the compact list's line. */
-  private card(entry: InitiativeEntry, index: number, parent: HTMLElement, tokens: Map<string, BoardToken>, bySides: boolean, compact: boolean, sides: readonly string[]): void {
+  private card(entry: InitiativeEntry, index: number, parent: HTMLElement, tokens: Map<string, BoardToken>, bySides: boolean, compact: boolean, sides: readonly string[], state: InitiativeState): void {
     const token = entry.tokenId === undefined ? undefined : tokens.get(entry.tokenId);
     const definitions = this.host.definitions();
     const defeated = token !== undefined && token.kind === 'character' && isDefeated(token, definitions);
@@ -443,14 +476,11 @@ export class InitiativePanel {
     }
     if (compact) this.el('span', 'atlas-initiative-card__name', card, name).setAttribute('aria-hidden', 'true');
 
-    // A combatant added and not yet rolled (Atlas 0.9's `awaitingInitiative`) shows an empty slot; by cards, its card.
+    // A combatant added and not yet rolled (Atlas 0.9's `awaitingInitiative`) shows an empty slot; by cards, the card dealt, which nothing edits.
     const dealt = typeof entry.card === 'number' ? entry.card : null;
     if (!bySides) {
-      const empty = dealt === null && entry.awaitingInitiative === true;
-      const number = this.el('button', `atlas-initiative-card__initiative${empty ? ' atlas-initiative-card__initiative--empty' : ''}`, card, dealt !== null ? String(dealt) : empty ? '–' : String(entry.initiative));
-      number.type = 'button';
-      number.setAttribute('aria-label', empty ? 'Type a number' : `Edit initiative ${entry.initiative}`);
-      number.addEventListener('click', (event) => { event.stopPropagation(); this.openPopup(entry, card); });
+      if (state.cards !== undefined) this.dealtCard(card, dealt);
+      else this.number(entry, card);
     }
 
     this.cardConditions(entry, token, card);
@@ -459,11 +489,121 @@ export class InitiativePanel {
     if (entry.tokenId !== undefined) {
       const tokenId = entry.tokenId;
       card.addEventListener('click', () => this.host.showToken(tokenId));
+    } else if (!bySides && state.cards === undefined) {
+      // A player at the table has no token: a click on their card types in the number they rolled (Atlas's `handleClick`)
+      card.addEventListener('click', () => this.startNumberEdit(entry));
     }
     card.addEventListener('contextmenu', (event) => {
       event.preventDefault();
       this.host.menu(() => this.cardMenu(entry.id, card), { x: event.clientX, y: event.clientY });
     });
+  }
+
+  /** The number on a card (Atlas's `InitiativeNumber`): a button that types it in place on a click, or the field while it is typed. */
+  private number(entry: InitiativeEntry, card: HTMLElement): void {
+    const empty = typeof entry.card !== 'number' && entry.awaitingInitiative === true;
+    if (this.numberEdit?.id !== entry.id) {
+      const number = this.el('button', `atlas-initiative-card__initiative${empty ? ' atlas-initiative-card__initiative--empty' : ''}`, card, empty ? '–' : String(entry.initiative));
+      number.type = 'button';
+      number.setAttribute('aria-label', empty ? at('initiative.typeNumber') : at('initiative.editNumber', { value: entry.initiative }));
+      number.addEventListener('click', (event) => { event.stopPropagation(); this.startNumberEdit(entry); });
+      return;
+    }
+    // A field being typed in keeps its pointer to itself: the card is not dragged from it
+    const input = this.el('input', `atlas-initiative-card__initiative-input${empty ? ' atlas-initiative-card__initiative-input--empty' : ''}`, card);
+    input.type = 'text';
+    input.inputMode = 'numeric';
+    input.autocomplete = 'off';
+    input.setAttribute('aria-label', at('initiative.total'));
+    input.value = this.typed?.value ?? (empty ? '' : String(entry.initiative));
+    // Set once the field has given its answer, so the blur of a field going away answers nothing more
+    let answered = false;
+    const answer = (respond: () => void): void => {
+      if (answered) return;
+      answered = true;
+      respond();
+    };
+    input.addEventListener('keydown', (event) => {
+      event.stopPropagation();
+      if (event.key === 'Enter') { event.preventDefault(); answer(() => this.commitNumber(entry, input.value, 0)); }
+      else if (event.key === 'Escape') { event.preventDefault(); answer(() => this.cancelNumberEdit()); }
+      else if (event.key === 'Tab') { event.preventDefault(); const text = input.value; answer(() => this.commitNumber(entry, text, event.shiftKey ? -1 : 1)); }
+    });
+    input.addEventListener('keyup', (event) => event.stopPropagation());
+    input.addEventListener('click', (event) => event.stopPropagation());
+    for (const type of ['pointerdown', 'pointermove', 'pointerup']) input.addEventListener(type, (event) => event.stopPropagation());
+    input.addEventListener('blur', () => { const text = input.value; answer(() => this.commitNumber(entry, text, 0)); });
+    this.typing = { input, drop: () => { answered = true; } };
+  }
+
+  /** The card dealt in a fight by cards, where a combatant's number stands otherwise; a dash before it has one (Atlas's `DealtCard`). */
+  private dealtCard(card: HTMLElement, dealt: number | null): void {
+    const span = this.el('span', `atlas-initiative-card__dealt${dealt === null ? ' atlas-initiative-card__dealt--none' : ''}`, card);
+    this.el('span', '', span, dealt === null ? '–' : String(dealt)).setAttribute('aria-hidden', 'true');
+    this.el('span', 'atlas-initiative-card__dealt-label', span, dealt === null ? at('initRules.noCard') : at('initRules.cardLabel', { card: dealt }));
+  }
+
+  /** The number of the card is typed in place; Tab goes on down the cards as the list shows them now. */
+  private startNumberEdit(entry: InitiativeEntry): void {
+    const run = sortedEntries(this.host.state()).filter((candidate) => this.listed(candidate)).map((candidate) => candidate.id);
+    this.numberEdit = { id: entry.id, run, fresh: true };
+    this.render();
+  }
+
+  /** A typed number is kept (as the popup keeps it, one write of Atlas's own `updateInitiativeEntry`), and the typing goes on to `step`'s card. */
+  private commitNumber(entry: InitiativeEntry, text: string, step: NumberStep): void {
+    const edit = this.numberEdit;
+    if (!edit) return;
+    const listed = new Set(this.host.state().entries.filter((candidate) => this.listed(candidate)).map((candidate) => candidate.id));
+    const next = nextInRun(edit.run, listed, entry.id, step);
+    this.numberEdit = next === undefined ? null : { id: next, run: edit.run, fresh: true };
+    const changes = typedNumber(text);
+    if (changes) this.host.act({ type: 'edit', id: entry.id, changes });
+    this.render();
+  }
+
+  private cancelNumberEdit(): void {
+    this.numberEdit = null;
+    this.render();
+  }
+
+  /** Ends the typing without an answer: the tracker closes, or is gone. */
+  private endNumberEdit(): void {
+    this.typing?.drop();
+    this.typing = null;
+    this.numberEdit = null;
+    this.typed = null;
+  }
+
+  /** The field just drawn takes the keys: selected where it opened, as it was where a redraw only brought it back; its card in view. */
+  private focusNumber(list: HTMLElement): void {
+    const typing = this.typing;
+    const edit = this.numberEdit;
+    if (!typing || !edit) return;
+    typing.input.focus({ preventScroll: true });
+    if (edit.fresh) {
+      typing.input.select();
+      edit.fresh = false;
+      const card = typing.input.closest('.atlas-initiative-card');
+      if (card) scrollWithin(list, card, 'nearest', 0, 'x');
+    } else if (this.typed && this.typed.start !== null && this.typed.end !== null) {
+      typing.input.setSelectionRange(this.typed.start, this.typed.end);
+    }
+  }
+
+  /** The party's entries show the name and picture the collection's roster has now (Atlas's `usePartyEntrySync`), through Atlas's own edit. */
+  private syncParty(): void {
+    if (this.syncing || !this.host.roster) return;
+    const entries = this.host.state().entries;
+    if (!entries.some((entry) => entry.partyMemberId !== undefined)) return;
+    const roster = this.host.roster();
+    if (roster === null) return;
+    this.syncing = true;
+    try {
+      for (const action of partySyncActions(entries, roster)) this.host.act(action);
+    } finally {
+      this.syncing = false;
+    }
   }
 
   /** A drawing asked while a card was held is made once it is put down. */
