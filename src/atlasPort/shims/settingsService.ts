@@ -63,21 +63,42 @@ export const SettingsService = {
   },
 };
 
+/** The layout the board's player window draws the players' list by: edges at the window's top and bottom, never down a side. */
+export interface WindowListLayout {
+  fromTurn: boolean;
+  dock: 'top' | 'bottom';
+  edges: readonly ('top' | 'bottom')[];
+  facesPlayers: boolean;
+}
+
 /**
- * How the board's player window lays out Atlas's players' initiative list: a row across the top edge, whatever the GM's
- * Horizontal and Mirrored initiative switches say (Atlas follows them in its own player window), read the right way up. The
- * widgets read it too: with a row across the top they stand as a column down the right edge (`PlayerWidgetBar`).
+ * How the board's player window lays out Atlas's players' initiative list, from the GM's What players see (Horizontal and
+ * Mirrored initiative, `initiativeLayout`), followed as it changes. A window has no room for a column down a side (the
+ * widgets stand there), so the list is always a row: the right column reads as the Baldur's Gate row across the top (the
+ * board's own look from the first); Horizontal initiative as Atlas's row across the bottom; Mirrored initiative adds the
+ * row for the far side of the table, across the top turned around (180 degrees: each copy faces the players at its edge,
+ * as Atlas's player window does). The widgets read it too: with a row they stand as a column down the right edge.
  */
-const TOP_ROW_LAYOUT = { fromTurn: true, dock: 'top', edges: ['top'], facesPlayers: false } as const;
+export function windowListLayout(layout: Partial<{ fromTurn: boolean; edges: readonly string[]; facesPlayers: boolean }> | undefined): WindowListLayout {
+  const fromTurn = layout?.fromTurn !== false;
+  const edges = Array.isArray(layout?.edges) ? layout.edges : ['right'];
+  const row = edges.some((edge) => edge === 'top' || edge === 'bottom');
+  const mirrored = edges.length > 1;
+  if (!row) return mirrored ? { fromTurn, dock: 'top', edges: ['top', 'bottom'], facesPlayers: true } : { fromTurn, dock: 'top', edges: ['top'], facesPlayers: false };
+  // Atlas's own row layouts: bottom alone, or top and bottom, each turned to face its players
+  const listed = (['top', 'bottom'] as const).filter((edge) => edges.includes(edge));
+  return { fromTurn, dock: listed[0], edges: listed, facesPlayers: layout?.facesPlayers !== false };
+}
 
 export function playerWindowSettings(app: App | undefined): SettingsService | undefined {
   const settings = SettingsService.forApp(app);
   if (!settings) return settings;
+  const layout = (): WindowListLayout => windowListLayout((settings as any).get('initiativeLayout'));
   return new Proxy(settings, {
     get(target, key) {
-      if (key === 'initiativeLayout') return () => TOP_ROW_LAYOUT;
+      if (key === 'initiativeLayout') return layout;
       // Atlas 0.22 reads a preference by name: the same layout.
-      if (key === 'get') return (name: string) => (name === 'initiativeLayout' ? TOP_ROW_LAYOUT : (Reflect.get(target, 'get') as (name: string) => unknown)(name));
+      if (key === 'get') return (name: string) => (name === 'initiativeLayout' ? layout() : (Reflect.get(target, 'get') as (name: string) => unknown)(name));
       return Reflect.get(target, key);
     },
   });
