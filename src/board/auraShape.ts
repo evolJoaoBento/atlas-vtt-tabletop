@@ -22,6 +22,15 @@ export interface AuraSetting {
   rules: AuraRules;
 }
 
+/** What auras are placed from on the map a board shows: its tokens, its grid (Snap decides whether tokens stand on cells) and the map's rules. */
+export function auraSettingOfMap(map: { tokens: ReadonlyArray<{ id: string; x: number; y: number; size: number }>; grid: { type: TokenGrid['type']; size: number; offsetX: number; offsetY: number; snap: boolean } }, rules: AuraRules): AuraSetting {
+  return {
+    tokens: new Map(map.tokens.map((token) => [token.id, { x: token.x, y: token.y, size: token.size }] as const)),
+    grid: { type: map.grid.type, size: map.grid.size, offsetX: map.grid.offsetX, offsetY: map.grid.offsetY, snapToGrid: map.grid.snap },
+    rules,
+  };
+}
+
 /** An aura as a mark draws it. */
 export interface AuraMark {
   /** The token's middle. */

@@ -30,7 +30,7 @@ import type { MaterialLibrary } from '../materials';
 import { Board, GM_SPELL_OWNER, type BoardHost } from './board';
 import { isInstantaneous, readCastSpells, type CastSpell, type SpellAsk } from './spells';
 import { areaLightsOf, NO_AREA_LIGHTS } from './areaLights';
-import { AuraShapes } from './auraShape';
+import { AuraShapes, auraSettingOfMap } from './auraShape';
 import { castsOfMeasures, marksOfMeasures, measureWrite, spellWrite, type MeasureChange, type MeasureWrite } from './boardMeasures';
 import { readAtlasMeasureTool, writeAtlasMeasureTool } from './atlasMeasureTool';
 import type { MeasureToolOptions } from './measureOptions';
@@ -1363,11 +1363,7 @@ export class BoardView extends ItemView {
     };
     // An aura lies as Atlas places it around its token (`placeAura`), as large as its token is now.
     const measured = readMeasurement(this.rules.gridDefaults, map.rawGrid);
-    const auraSetting = {
-      tokens: new Map(map.tokens.map((token) => [token.id, { x: token.x, y: token.y, size: token.size }] as const)),
-      grid: { type: map.grid.type, size: map.grid.size, offsetX: map.grid.offsetX, offsetY: map.grid.offsetY, snapToGrid: map.grid.snap },
-      rules: { unitDistance: measured.unitDistance, diagonalRule: measured.diagonalRule },
-    };
+    const auraSetting = auraSettingOfMap(map, { unitDistance: measured.unitDistance, diagonalRule: measured.diagonalRule });
     this.auraShapes.keep(new Set(map.measures.map(({ id }) => id)));
     board.receiveTemplates(marksOfMeasures(map.measures, { cell: map.grid.size, accent: MEASURE_ACCENT, ...look, aura: (id, record) => this.auraShapes.mark(id, record, auraSetting) }));
     const casts = castsOfMeasures(map.measures, look);
