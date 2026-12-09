@@ -26,6 +26,11 @@
  * fades towards the veil's colour by Atlas's own `fadeOf(inside / coneFade)`, worked per pixel from the cones' origins and angles (a few uniforms) at
  * the cells a small picture marks. It lies before the memory's chunk, so remembered ground fades to its remembered look and not to the veil's colour.
  * Its own flag (`coneLit`) comes with the first cone and goes with the last.
+ *
+ * The seventh is the GM's veil of magical darkness (`gmDarkness.ts` owns its mask): where a darkness lies on the map the pixel keeps less of its
+ * own colour and takes Atlas's violet veil, by the share the mask holds at the pixel's place, so a wall, a raised shape's top, a prop or a token
+ * standing in a darkness is veiled as the ground is. Its own flag (`darkLit`) comes with the first darkness and goes with the last; the GM's
+ * look and the players' are told apart by a uniform, with no recompile.
  */
 import * as THREE from 'three';
 import { GM_HIDDEN_GLSL } from '../atlasPort/app/fog/gmHiddenLook';
@@ -94,6 +99,18 @@ export interface ConeUniforms {
   uConeB: { value: THREE.Vector4[] };
 }
 
+/** What the GM's darkness chunk reads, shared by reference with every shader it is added to (`gmDarkness.ts` owns it). */
+export interface DarkUniforms {
+  /** Where darkness lies (red: its share, 0 to 1) over the map's corner, and the map's size in map pixels. */
+  uDarkTex: { value: THREE.Texture | null };
+  uDarkMap: { value: THREE.Vector2 };
+  /** 1 where this picture shows the GM's veil, else 0: no recompile to switch it. */
+  uDarkOn: { value: number };
+  /** What full darkness adds, sRGB, and the share of the pixel's colour it takes away. */
+  uDarkAdd: { value: THREE.Vector3 };
+  uDarkKeep: { value: number };
+}
+
 type Before = (shader: THREE.WebGLProgramParametersWithUniforms, renderer: THREE.WebGLRenderer) => void;
 type Key = () => string;
 
@@ -130,6 +147,9 @@ const greyLit = new Set<THREE.WebGLRenderer>();
 /** The boards' renderers that can fade a vision cone's sides, the uniforms each reads, and those whose board holds a cone's fade now. */
 const coneShown = new Map<THREE.WebGLRenderer, ConeUniforms>();
 const coneLit = new Set<THREE.WebGLRenderer>();
+/** The boards' renderers that can show the GM's veil of darkness, the uniforms each reads, and those whose board has a darkness now. */
+const darkShown = new Map<THREE.WebGLRenderer, DarkUniforms>();
+const darkLit = new Set<THREE.WebGLRenderer>();
 const refs = new WeakMap<THREE.Material, WeakRef<THREE.Material>>();
 const own = new WeakMap<THREE.Material, { before?: Before; key?: Key }>();
 let installed = false;
@@ -150,7 +170,9 @@ export const cloudHookOn = (): boolean => cloudLit.size > 0;
 export const greyHookOn = (): boolean => greyLit.size > 0;
 /** Whether the cone fade chunk is on the materials now. */
 export const coneHookOn = (): boolean => coneLit.size > 0;
-const anyOn = (): boolean => lit.size > 0 || memoryLit.size > 0 || liftLit.size > 0 || cloudLit.size > 0 || greyLit.size > 0 || coneLit.size > 0;
+/** Whether the GM's darkness chunk is on the materials now. */
+export const darkHookOn = (): boolean => darkLit.size > 0;
+const anyOn = (): boolean => darkLit.size > 0 || lit.size > 0 || memoryLit.size > 0 || liftLit.size > 0 || cloudLit.size > 0 || greyLit.size > 0 || coneLit.size > 0;
 /**
  * Whether any chunk has ever been on. three keeps each material's programs by key and, on going back to one it compiled before, does not
  * give the material that program's uniforms again: the ones of the last compile stay (a program with the chunk, seen again after one without,
@@ -159,7 +181,7 @@ const anyOn = (): boolean => lit.size > 0 || memoryLit.size > 0 || liftLit.size 
  */
 let everOn = false;
 const carry = (shader: THREE.WebGLProgramParametersWithUniforms, renderer: THREE.WebGLRenderer): void => {
-  for (const uniforms of [shown.get(renderer), memoryShown.get(renderer), liftShown.get(renderer), cloudShown.get(renderer), greyShown.get(renderer), coneShown.get(renderer)]) {
+  for (const uniforms of [shown.get(renderer), memoryShown.get(renderer), liftShown.get(renderer), cloudShown.get(renderer), greyShown.get(renderer), coneShown.get(renderer), darkShown.get(renderer)]) {
     if (uniforms) Object.assign(shader.uniforms, uniforms);
   }
 };
@@ -186,6 +208,13 @@ function greyEligible(material: THREE.Material): boolean {
   const m = material as THREE.Material & { isMeshBasicMaterial?: boolean; isLineBasicMaterial?: boolean };
   if (material.userData.memorySkip) return false;
   return memoryEligible(material) || !!((m.isMeshBasicMaterial || m.isLineBasicMaterial) && material.userData.greyLit) || !!material.userData.greyWorld || !!material.userData.greyLabel;
+}
+
+/** A material the GM's veil of darkness reaches: every lit one, and the grid's lines (which are drawn lit by the same rule as the grey). */
+function darkEligible(material: THREE.Material): boolean {
+  const m = material as THREE.Material & { isMeshBasicMaterial?: boolean; isLineBasicMaterial?: boolean };
+  if (material.userData.memorySkip) return false;
+  return memoryEligible(material) || !!((m.isMeshBasicMaterial || m.isLineBasicMaterial) && material.userData.greyLit);
 }
 
 /** A material the cone fade reaches: what the zones' light or the memory's look reaches (the pixel fades to what the veil would leave of it). */
@@ -306,6 +335,34 @@ const cloudSet = `
       float cloudCover = mix(0.62, 0.42, uCloudInfo.y);
       float cloudShade = uCloudInfo.z * smoothstep(cloudCover - 0.09, cloudCover + 0.13, cloudN);
       gl_FragColor.rgb *= 1.0 - cloudShade;
+    }
+  }`;
+
+const DARK_HEAD = `uniform sampler2D uDarkTex;
+uniform vec2 uDarkMap;
+uniform float uDarkOn;
+uniform vec3 uDarkAdd;
+uniform float uDarkKeep;
+// The veil is Atlas's, worked in the colour as shown (sRGB); this pixel is in the output's own encoding, which is linear while the board draws into the effects' target.
+vec3 darkEncode(vec3 c) { return mix(c * 12.92, 1.055 * pow(max(c, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c)); }
+vec3 darkDecode(vec3 c) { return mix(c / 12.92, pow((max(c, vec3(0.0)) + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c)); }
+`;
+/**
+ * Atlas's GM veil (compositeShader.ts): where the darkness swallows the light (the mask's share, the greater of the darknesses that meet), the pixel keeps
+ * 1 - keep * share of its colour and gains add * share, the veil's violet. Worked per pixel by where it lies on the map, so whatever stands in the darkness takes it.
+ */
+const darkSet = `
+  if (uDarkOn > 0.5) {
+    vec2 darkUv = vZoneAt / uDarkMap;
+    if (darkUv.x >= 0.0 && darkUv.y >= 0.0 && darkUv.x <= 1.0 && darkUv.y <= 1.0) {
+      float darkShare = texture2D(uDarkTex, darkUv).r;
+      if (darkShare > 0.004) {
+        bool darkLinear = linearToOutputTexel(vec4(0.5)).r < 0.6;
+        vec3 darkNow = darkLinear ? darkEncode(gl_FragColor.rgb) : gl_FragColor.rgb;
+        vec3 darkOut = darkNow * (1.0 - uDarkKeep * darkShare) + uDarkAdd * darkShare;
+        vec3 darkLitColor = darkLinear ? darkDecode(darkOut) : darkOut;
+${THROUGH_MIX('gl_FragColor.rgb', 'darkLitColor')}
+      }
     }
   }`;
 
@@ -473,12 +530,14 @@ function addChunk(material: THREE.Material, shader: THREE.WebGLProgramParameters
   const addCone = !!cone && !shader.fragmentShader.includes('uConeMask');
   const ring = coneLit.size > 0 && ringEligible(material) ? coneShown.get(renderer) : undefined;
   const addRing = !!ring && !shader.fragmentShader.includes('uConeMask');
+  const dark = darkLit.size > 0 && darkEligible(material) ? darkShown.get(renderer) : undefined;
+  const addDark = !!dark && !shader.fragmentShader.includes('uDarkTex');
   const addGrey = !!grey && !shader.fragmentShader.includes('uGreyFog');
   const addCloud = !!cloud && !shader.fragmentShader.includes('uCloudNoise');
   const addZone = !!zone && !shader.fragmentShader.includes('uZoneFrame');
   const addMemory = !!memory && !shader.fragmentShader.includes('uMemTex');
   const addLift = !!lift && !shader.fragmentShader.includes('uLiftTex');
-  if (!addZone && !addMemory && !addLift && !addCloud && !addGrey && !addCone && !addRing) return;
+  if (!addZone && !addMemory && !addLift && !addCloud && !addGrey && !addCone && !addRing && !addDark) return;
   // A shader material that gives its pixel's place (`vWorld`): the test goes first in its main.
   if (addRing && !shader.vertexShader.includes('#include <project_vertex>')) {
     if (/varying vec3 vWorld;/.test(shader.vertexShader) && /varying vec3 vWorld;/.test(shader.fragmentShader) && shader.fragmentShader.includes('void main() {')) {
@@ -527,6 +586,12 @@ function addChunk(material: THREE.Material, shader: THREE.WebGLProgramParameters
     Object.assign(shader.uniforms, grey);
     head += GREY_HEAD;
     set += greySet;
+  }
+  // The GM's veil of darkness over the pixel as lit (and as the grey marked it).
+  if (addDark) {
+    Object.assign(shader.uniforms, dark);
+    head += DARK_HEAD;
+    set += darkSet;
   }
   // The clouds' shadows come last: over the light, and over the memory's grey (a shadow darkens whatever is shown).
   if (addCloud) {
@@ -583,7 +648,7 @@ function install(): void {
         let ref = refs.get(material);
         if (!ref) { ref = new WeakRef(material); refs.set(material, ref); known.add(ref); }
         const key = mine.call(material);
-        return `${key}${zoneHookOn() && eligible(material) ? `|zone${material.userData.zoneWall ? '-wall' : ''}` : ''}${liftHookOn() && eligible(material) ? '|lift' : ''}${memoryHookOn() && memoryEligible(material) ? '|mem' : ''}${cloudHookOn() && eligible(material) ? '|cloud' : ''}${greyHookOn() && greyEligible(material) ? '|grey' : ''}${coneHookOn() && coneEligible(material) ? '|cone' : ''}${coneHookOn() && ringEligible(material) ? '|ring' : ''}`;
+        return `${key}${zoneHookOn() && eligible(material) ? `|zone${material.userData.zoneWall ? '-wall' : ''}` : ''}${liftHookOn() && eligible(material) ? '|lift' : ''}${memoryHookOn() && memoryEligible(material) ? '|mem' : ''}${cloudHookOn() && eligible(material) ? '|cloud' : ''}${greyHookOn() && greyEligible(material) ? '|grey' : ''}${coneHookOn() && coneEligible(material) ? '|cone' : ''}${coneHookOn() && ringEligible(material) ? '|ring' : ''}${darkHookOn() && darkEligible(material) ? '|dark' : ''}`;
       };
     },
     set(this: THREE.Material, fn: Key) {
@@ -744,5 +809,29 @@ export function setZoneLit(renderer: THREE.WebGLRenderer, on: boolean): void {
   } else {
     lit.delete(renderer);
     if (lit.size === 0) recompile();
+  }
+}
+
+/** A board's renderer can show the GM's veil of darkness read from `uniforms`. */
+export function attachDarkRenderer(renderer: THREE.WebGLRenderer, uniforms: DarkUniforms): void {
+  install();
+  darkShown.set(renderer, uniforms);
+}
+
+export function detachDarkRenderer(renderer: THREE.WebGLRenderer): void {
+  darkShown.delete(renderer);
+  if (darkLit.delete(renderer) && darkLit.size === 0) recompile();
+}
+
+/** The board of this renderer has a darkness on its map (or has none now): the chunk goes onto every lit material (or off), once. */
+export function setDarkLit(renderer: THREE.WebGLRenderer, on: boolean): void {
+  if (on === darkLit.has(renderer)) return;
+  if (on) {
+    everOn = true;
+    darkLit.add(renderer);
+    if (darkLit.size === 1) recompile();
+  } else {
+    darkLit.delete(renderer);
+    if (darkLit.size === 0) recompile();
   }
 }

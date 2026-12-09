@@ -6,15 +6,19 @@
  * reach's polygon). The players' picture has a fainter veil (`DARKNESS.veil`), shown only where something is swallowed, and
  * Atlas's players' view preview never shows the GM's.
  *
- * The board draws the same on the ground: one sheet over the map for every darkness that lies on it (a placed light with darkness
- * on, a kept area's magical darkness, a cast spell's), cut by the walls through Atlas's own `computeVisibility` as its lights'
- * reach is, in one draw call, and nothing at all while no darkness lies on the map. It is the GM's alone: nothing here is sent
- * to Connect, and `LightRig` keeps giving a darkness no lamp. Pure but for `GmDarkness`, which owns the sheet.
+ * Atlas's veil is a picture over everything under it, so the board applies it to every lit surface by where the surface lies on the
+ * map: the darknesses' reach (each cut by the walls through Atlas's own `computeVisibility`, as its lights' reach is, with its soft
+ * rim, overlaps taking the greater share and never the sum) is painted once into a small mask over the map, and the board's material
+ * hook (`zoneHook.ts`, the dark chunk) reads it in every lit material's shader. A wall, a raised shape's top, a prop and a token
+ * standing in a darkness take the veil as the ground does. Nothing is made, and no shader carries the chunk, while no darkness lies
+ * on the map. It is the GM's alone: nothing here is sent to Connect, and `LightRig` keeps giving a darkness no lamp. Pure but for
+ * `GmDarkness`, which owns the mask.
  */
 import * as THREE from 'three';
 import { DARKNESS, GM_FLOOR } from '../atlasPort/app/lighting/lightingConstants';
 import { computeVisibility } from '../atlasPort/app/vision/visibility';
 import { fogWalls } from './fogWalls';
+import { attachDarkRenderer, darkHookOn, detachDarkRenderer, setDarkLit, type DarkUniforms } from './zoneHook';
 import { unitsToPx, type BoardLight, type BoardWall } from './walls';
 
 interface Point { x: number; y: number }
@@ -33,9 +37,10 @@ export const softEdge = (radius: number): number => Math.min(DARKNESS.rim, DARKN
 const linearToSrgb = (v: number): number => (v <= 0.0031308 ? v * 12.92 : 1.055 * Math.max(v, 0) ** (1 / 2.4) - 0.055);
 
 /**
- * The veil as a layer over the board's ground: Atlas leaves `GM_FLOOR.shown * GM_FLOOR.inDarkness` of the map's colours under the
- * darkness and adds `gmVeil` in linear light, so over the map (`opacity` covers it) the veil's colour is what it adds, in sRGB,
- * divided by what the layer covers. `color` is in sRGB, each channel 0 to 1.
+ * The veil as a layer over a lit surface: Atlas leaves `GM_FLOOR.shown * GM_FLOOR.inDarkness` of the map's colours under the
+ * darkness and adds `gmVeil` in linear light, so over the surface (`opacity` covers it) the veil's colour is what it adds, in sRGB,
+ * divided by what the layer covers. `color` is in sRGB, each channel 0 to 1. Where the darkness's share is 1 the pixel becomes
+ * `pixel * (1 - opacity) + color * opacity`.
  */
 export function gmVeilLook(): { color: [number, number, number]; opacity: number } {
   const opacity = 1 - GM_FLOOR.shown * GM_FLOOR.inDarkness;
@@ -64,112 +69,125 @@ export function darkReach(source: DarkSource, walls: readonly BoardWall[]): Poin
   return computeVisibility({ x: source.x, y: source.y }, source.radius, fogWalls(walls) as never, undefined, 'light');
 }
 
+/** The mask's longest side in texels at most: a bigger map is painted smaller (the edge is soft, and the surface samples it bilinearly). */
+export const MASK_MAX = 2048;
+
+/** How much of a map pixel a mask texel is: 1, or less for a map longer than `MASK_MAX`. Pure. */
+export function maskScale(width: number, height: number): number {
+  const longest = Math.max(width, height);
+  return longest > MASK_MAX ? MASK_MAX / longest : 1;
+}
+
+/** The gradient of a darkness: whole to this share of its radius, giving the light back over the rest (`softEdge`). Pure. */
+export function solidShare(radius: number): number {
+  return radius > 0 ? Math.max(0, (radius - softEdge(radius)) / radius) : 0;
+}
+
+/** The part of a 2D canvas context the mask is painted with. */
+export interface MaskContext {
+  save(): void;
+  restore(): void;
+  setTransform(a: number, b: number, c: number, d: number, e: number, f: number): void;
+  beginPath(): void;
+  moveTo(x: number, y: number): void;
+  lineTo(x: number, y: number): void;
+  closePath(): void;
+  clip(): void;
+  fillRect(x: number, y: number, w: number, h: number): void;
+  createRadialGradient(x0: number, y0: number, r0: number, x1: number, y1: number, r1: number): { addColorStop(offset: number, color: string): void };
+  fillStyle: unknown;
+  globalCompositeOperation: string;
+}
+
 /**
- * The sheet's triangles: a fan from each darkness's middle over its reach. Three numbers a vertex: the position, then the
- * darkness's middle and radius, and its soft edge, which the shader fades the edge by (`softEdge`).
+ * Paints the darknesses' share into a context (red is what is read): black, then each darkness's reach filled with its radial share, white
+ * to its soft edge and black at its radius, by `lighten` so two darknesses that meet leave the greater share (Atlas's `dark.r`), never the sum.
  */
-export interface DarkGeometry {
-  /** Map x, map y of every vertex. */
-  position: Float32Array;
-  /** The vertex's darkness: middle x, middle y, radius, soft edge. */
-  source: Float32Array;
-  count: number;
-}
-
-export function darkGeometry(shapes: ReadonlyArray<{ source: DarkSource; reach: readonly Point[] }>): DarkGeometry {
-  let triangles = 0;
-  for (const { reach } of shapes) if (reach.length >= 3) triangles += reach.length;
-  const position = new Float32Array(triangles * 6);
-  const source = new Float32Array(triangles * 12);
-  let at = 0;
-  for (const { source: dark, reach } of shapes) {
+export function paintMask(ctx: MaskContext, width: number, height: number, scale: number, shapes: ReadonlyArray<{ source: DarkSource; reach: readonly Point[] }>): void {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, width, height);
+  ctx.globalCompositeOperation = 'lighten';
+  for (const { source, reach } of shapes) {
     if (reach.length < 3) continue;
-    const soft = softEdge(dark.radius);
-    const vertex = (x: number, y: number): void => {
-      position[at * 2] = x; position[at * 2 + 1] = y;
-      source[at * 4] = dark.x; source[at * 4 + 1] = dark.y; source[at * 4 + 2] = dark.radius; source[at * 4 + 3] = soft;
-      at += 1;
-    };
-    for (let i = 0; i < reach.length; i++) {
-      const a = reach[i]!, b = reach[(i + 1) % reach.length]!;
-      vertex(dark.x, dark.y); vertex(a.x, a.y); vertex(b.x, b.y);
-    }
+    ctx.save();
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    ctx.beginPath();
+    reach.forEach((p, i) => { if (i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y); });
+    ctx.closePath();
+    ctx.clip();
+    const gradient = ctx.createRadialGradient(source.x, source.y, 0, source.x, source.y, source.radius);
+    gradient.addColorStop(0, '#fff');
+    gradient.addColorStop(solidShare(source.radius), '#fff');
+    gradient.addColorStop(1, '#000');
+    ctx.fillStyle = gradient;
+    ctx.fillRect(source.x - source.radius, source.y - source.radius, source.radius * 2, source.radius * 2);
+    ctx.restore();
   }
-  return { position, source, count: at };
 }
 
-/** Just over the map and its grid, under the marks, the range marks and everything standing on it. */
-const LIFT = 0.5;
-/** The stencil value a sheet fragment leaves: two darknesses that meet are one darkness, drawn once (Atlas takes the greater share, never the sum). */
-const STENCIL_REF = 2;
+/** What the map is for the mask: its size, and whether darkness is wanted at all. */
+interface Layout { ambient: number; unitDistance: number; cell: number; enabled: boolean; width: number; height: number }
 
-const VERTEX = /* glsl */ `
-attribute vec4 aSource;
-varying vec2 vAt;
-varying vec4 vSource;
-void main() {
-  vAt = position.xz;
-  vSource = aSource;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-}`;
-
-const FRAGMENT = /* glsl */ `
-uniform vec3 uColor;
-uniform float uOpacity;
-varying vec2 vAt;
-varying vec4 vSource;
-void main() {
-  // Atlas: the darkness is whole to its radius and gives the light back over its last soft edge.
-  float share = clamp((vSource.z - distance(vAt, vSource.xy)) / max(vSource.w, 1e-3), 0.0, 1.0);
-  gl_FragColor = vec4(uColor, uOpacity * share);
-}`;
-
-/** The GM's sheet of magical darkness over the ground. */
+/** The GM's veil of magical darkness: the mask the lit materials' shaders read. */
 export class GmDarkness {
-  readonly object3d = new THREE.Group();
-  private readonly material = new THREE.ShaderMaterial({
-    vertexShader: VERTEX,
-    fragmentShader: FRAGMENT,
-    uniforms: { uColor: { value: new THREE.Color() }, uOpacity: { value: 1 } },
-    transparent: true,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-    stencilWrite: true,
-    stencilRef: STENCIL_REF,
-    stencilFunc: THREE.NotEqualStencilFunc,
-    stencilZPass: THREE.ReplaceStencilOp,
-  });
-  private mesh: THREE.Mesh | null = null;
+  private readonly renderers = new Set<THREE.WebGLRenderer>();
+  private readonly blank = new THREE.DataTexture(new Uint8Array([0]), 1, 1, THREE.RedFormat, THREE.UnsignedByteType);
+  private canvas: HTMLCanvasElement | null = null;
+  private texture: THREE.CanvasTexture | null = null;
   private key = '';
   private walls: readonly BoardWall[] | null = null;
   private sources: DarkSource[] = [];
+  private size = { width: 0, height: 0 };
   /** The light each darkness a token carries is on, to follow it (`place`). */
   private carried = new Set<string>();
-  /** What the sheet was last made of, for a look in tests. */
+  /** What the mask was last made of, for a look in tests. */
   private shapes = 0;
+  private bounds: { x0: number; x1: number; y0: number; y1: number } | null = null;
   /** Whether the view being drawn is the GM's own (`show`). */
   private gmLook = true;
+  /** Shared by reference with every shader that reads the veil. */
+  readonly uniforms: DarkUniforms = {
+    uDarkTex: { value: this.blank },
+    uDarkMap: { value: new THREE.Vector2(1, 1) },
+    uDarkOn: { value: 0 },
+    uDarkAdd: { value: new THREE.Vector3() },
+    uDarkKeep: { value: 0 },
+  };
 
   constructor() {
-    this.object3d.name = 'gm-darkness';
-    this.object3d.visible = false;
+    this.blank.unpackAlignment = 1;
+    this.blank.needsUpdate = true;
     const { color, opacity } = gmVeilLook();
-    // Straight sRGB values: the sheet's shader writes them as they are.
-    this.material.uniforms.uColor!.value.setRGB(color[0], color[1], color[2], THREE.LinearSRGBColorSpace);
-    this.material.uniforms.uOpacity!.value = opacity;
+    this.uniforms.uDarkAdd.value.set(color[0] * opacity, color[1] * opacity, color[2] * opacity);
+    this.uniforms.uDarkKeep.value = opacity;
+  }
+
+  /** The renderer of the board's picture: its lit materials take the chunk while a darkness lies on the map. */
+  attach(renderer: THREE.WebGLRenderer): void {
+    this.renderers.add(renderer);
+    attachDarkRenderer(renderer, this.uniforms);
+    setDarkLit(renderer, this.texture !== null);
+  }
+
+  detach(renderer: THREE.WebGLRenderer): void {
+    this.renderers.delete(renderer);
+    detachDarkRenderer(renderer);
   }
 
   /**
-   * Lays the sheet for the darknesses these lamps are (made again only when one, or the walls, changed): nothing, no mesh and no
+   * Paints the mask for the darknesses these lamps are (made again only when one, or the walls, changed): nothing, no texture and no
    * work, while there is none. A darkness a token carries follows it (`place`).
    */
-  update(lights: readonly BoardLight[], walls: readonly BoardWall[], layout: { ambient: number; unitDistance: number; cell: number; enabled: boolean }): void {
-    const sources = layout.enabled ? darkSources(lights, layout.ambient, layout.unitDistance, layout.cell) : [];
-    const key = sources.length === 0 ? '' : JSON.stringify(sources);
+  update(lights: readonly BoardLight[], walls: readonly BoardWall[], layout: Layout): void {
+    const sources = layout.enabled && layout.width > 0 && layout.height > 0 ? darkSources(lights, layout.ambient, layout.unitDistance, layout.cell) : [];
+    const key = sources.length === 0 ? '' : `${layout.width}x${layout.height}${JSON.stringify(sources)}`;
     if (key === this.key && (key === '' || walls === this.walls)) return;
     this.key = key;
     this.walls = walls;
     this.sources = sources;
+    this.size = { width: layout.width, height: layout.height };
     this.carried = new Set(lights.filter((light) => light.tokenId !== null && light.darkness).map((light) => light.id));
     this.build();
   }
@@ -188,60 +206,86 @@ export class GmDarkness {
     if (!source || (Math.abs(source.x - x) < 0.25 && Math.abs(source.y - y) < 0.25)) return;
     source.x = x;
     source.y = y;
-    this.key = JSON.stringify(this.sources);
+    this.key = `${this.size.width}x${this.size.height}${JSON.stringify(this.sources)}`;
     this.build();
   }
 
   private build(): void {
-    this.clear();
     this.shapes = this.sources.length;
-    if (this.sources.length === 0 || !this.walls) { this.object3d.visible = false; return; }
+    this.bounds = null;
+    if (this.sources.length === 0 || !this.walls || typeof document === 'undefined') { this.clear(); return; }
     const walls = this.walls;
-    const geometry = darkGeometry(this.sources.map((source) => ({ source, reach: darkReach(source, walls) })));
-    if (geometry.count === 0) { this.object3d.visible = false; return; }
-    const buffer = new THREE.BufferGeometry();
-    // The sheet lies flat: map x and y are the board's x and z, at the lift.
-    const position = new Float32Array(geometry.count * 3);
-    for (let i = 0; i < geometry.count; i++) { position[i * 3] = geometry.position[i * 2]!; position[i * 3 + 1] = LIFT; position[i * 3 + 2] = geometry.position[i * 2 + 1]!; }
-    buffer.setAttribute('position', new THREE.BufferAttribute(position, 3));
-    buffer.setAttribute('aSource', new THREE.BufferAttribute(geometry.source.subarray(0, geometry.count * 4), 4));
-    this.mesh = new THREE.Mesh(buffer, this.material);
-    this.mesh.frustumCulled = false;
-    this.mesh.renderOrder = 1;
-    this.mesh.name = 'gm-darkness-sheet';
-    this.object3d.add(this.mesh);
-    this.object3d.visible = this.gmLook;
+    const shapes = this.sources.map((source) => ({ source, reach: darkReach(source, walls) }));
+    if (!shapes.some((shape) => shape.reach.length >= 3)) { this.clear(); return; }
+    for (const { reach } of shapes) for (const p of reach) {
+      this.bounds = this.bounds ? { x0: Math.min(this.bounds.x0, p.x), x1: Math.max(this.bounds.x1, p.x), y0: Math.min(this.bounds.y0, p.y), y1: Math.max(this.bounds.y1, p.y) } : { x0: p.x, x1: p.x, y0: p.y, y1: p.y };
+    }
+    const scale = maskScale(this.size.width, this.size.height);
+    const width = Math.max(1, Math.ceil(this.size.width * scale)), height = Math.max(1, Math.ceil(this.size.height * scale));
+    if (!this.canvas || this.canvas.width !== width || this.canvas.height !== height) {
+      this.texture?.dispose();
+      this.texture = null;
+      this.canvas = document.createElement('canvas');
+      this.canvas.width = width;
+      this.canvas.height = height;
+    }
+    const ctx = this.canvas.getContext('2d', { willReadFrequently: false });
+    if (!ctx) { this.clear(); return; }
+    paintMask(ctx as unknown as MaskContext, width, height, scale, shapes);
+    if (!this.texture) {
+      const texture = new THREE.CanvasTexture(this.canvas);
+      texture.flipY = false;
+      texture.colorSpace = THREE.NoColorSpace;
+      texture.minFilter = THREE.LinearFilter;
+      texture.magFilter = THREE.LinearFilter;
+      texture.wrapS = texture.wrapT = THREE.ClampToEdgeWrapping;
+      texture.generateMipmaps = false;
+      this.texture = texture;
+      this.uniforms.uDarkTex.value = texture;
+    }
+    this.texture.needsUpdate = true;
+    this.uniforms.uDarkMap.value.set(this.size.width, this.size.height);
+    this.apply();
   }
 
-  /** Whether the sheet is the GM's to see now: in the GM's own look, never in the players' (the window, the session view, a point of view). */
+  /** Whether the veil is the GM's to see now: in the GM's own look, never in the players' (the window, the session view, a point of view). */
   show(viewer: 'gm' | 'player', pov: boolean): void {
     this.gmLook = viewer === 'gm' && !pov;
-    const on = this.gmLook && this.mesh !== null;
-    if (this.object3d.visible !== on) this.object3d.visible = on;
+    this.apply();
   }
 
-  /** For a look in tests: how many darknesses lie on the map, the sheet's triangles, and whether it is drawn. */
-  state(): { sources: number; triangles: number; visible: boolean; opacity: number; color: number[]; bounds: { x0: number; x1: number; y0: number; y1: number } | null } {
-    const geometry = this.mesh?.geometry.getAttribute('position');
-    const { color } = gmVeilLook();
-    let bounds: { x0: number; x1: number; y0: number; y1: number } | null = null;
-    for (let i = 0; geometry && i < geometry.count; i++) {
-      const x = geometry.getX(i), y = geometry.getZ(i);
-      bounds = bounds ? { x0: Math.min(bounds.x0, x), x1: Math.max(bounds.x1, x), y0: Math.min(bounds.y0, y), y1: Math.max(bounds.y1, y) } : { x0: x, x1: x, y0: y, y1: y };
-    }
-    return { sources: this.shapes, triangles: geometry ? geometry.count / 3 : 0, visible: this.object3d.visible && this.mesh !== null, opacity: this.material.uniforms.uOpacity!.value as number, color, bounds };
+  private apply(): void {
+    const on = this.gmLook && this.texture !== null ? 1 : 0;
+    if (this.uniforms.uDarkOn.value !== on) this.uniforms.uDarkOn.value = on;
+    for (const renderer of this.renderers) setDarkLit(renderer, this.texture !== null);
+  }
+
+  /** The mask's share (0 to 1) at a map point, read back from the painted canvas (for tests). */
+  maskAt(x: number, y: number): number {
+    if (!this.canvas) return 0;
+    const scale = maskScale(this.size.width, this.size.height);
+    const px = Math.floor(x * scale), py = Math.floor(y * scale);
+    if (px < 0 || py < 0 || px >= this.canvas.width || py >= this.canvas.height) return 0;
+    return (this.canvas.getContext('2d')!.getImageData(px, py, 1, 1).data[0] ?? 0) / 255;
+  }
+
+  /** For a look in tests: how many darknesses lie on the map, whether the mask is made and read now, the veil's look and the reach's bounds. */
+  state(): { sources: number; mask: { width: number; height: number } | null; visible: boolean; hooked: boolean; opacity: number; color: number[]; bounds: { x0: number; x1: number; y0: number; y1: number } | null } {
+    const { color, opacity } = gmVeilLook();
+    return { sources: this.shapes, mask: this.canvas && this.texture ? { width: this.canvas.width, height: this.canvas.height } : null, visible: this.uniforms.uDarkOn.value > 0.5, hooked: darkHookOn(), opacity, color, bounds: this.bounds };
   }
 
   private clear(): void {
-    if (!this.mesh) return;
-    this.mesh.geometry.dispose();
-    this.mesh.removeFromParent();
-    this.mesh = null;
+    this.texture?.dispose();
+    this.texture = null;
+    this.canvas = null;
+    this.uniforms.uDarkTex.value = this.blank;
+    this.apply();
   }
 
   dispose(): void {
+    for (const renderer of [...this.renderers]) this.detach(renderer);
     this.clear();
-    this.material.dispose();
-    this.object3d.removeFromParent();
+    this.blank.dispose();
   }
 }

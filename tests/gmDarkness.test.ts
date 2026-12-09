@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { darkGeometry, darkReach, darkSources, gmVeilLook, softEdge, type DarkSource } from '../src/board/gmDarkness';
+import { darkReach, darkSources, gmVeilLook, maskScale, paintMask, softEdge, solidShare, type DarkSource } from '../src/board/gmDarkness';
 import type { BoardLight, BoardWall } from '../src/board/walls';
 
 const light = (extra: Partial<BoardLight>): BoardLight => ({ id: 'l', x: 500, y: 500, bright: 0, dim: 15, color: '#8f7cf0', intensity: 1, animation: 'none', angle: null, rotation: 0, hidden: false, darkness: true, activeBelowAmbient: null, tokenId: null, ...extra });
@@ -53,14 +53,39 @@ test("a darkness's reach is its circle, cut by the walls that block light as a l
   assert.ok(darkReach(source, [wall(600, 100, 600, 900, { type: 'door', closed: false })]).some((p) => p.x > 650));
 });
 
-test("the sheet is a fan of triangles from each darkness's middle, each vertex telling its darkness's middle, radius and soft edge", () => {
-  const source: DarkSource = { id: 'a', x: 500, y: 500, radius: 210 };
+test('the mask is painted at most MASK_MAX across: a small map whole, a large one smaller', () => {
+  assert.equal(maskScale(1200, 800), 1);
+  assert.equal(maskScale(2048, 100), 1);
+  assert.equal(maskScale(8192, 4096), 0.25);
+  assert.equal(maskScale(100, 4096), 0.5);
+});
+
+test("a darkness's gradient is whole to its soft edge, as Atlas's rim: the rim, and no more than its share of a small radius", () => {
+  assert.ok(Math.abs(solidShare(1000) - 0.994) < 1e-9);
+  assert.ok(Math.abs(solidShare(50) - 46 / 50) < 1e-9);
+  assert.equal(solidShare(0), 0);
+});
+
+test('the mask paints each reach with its gradient by lighten (the greater share where darknesses meet, never the sum), and skips a reach with no area', () => {
+  const calls: string[] = [];
+  const stops: Array<[number, string]> = [];
+  const ctx = {
+    fillStyle: null as unknown,
+    globalCompositeOperation: 'source-over',
+    save: () => calls.push('save'), restore: () => calls.push('restore'),
+    setTransform: (...a: number[]) => calls.push(`transform ${a.join(',')}`),
+    beginPath: () => calls.push('begin'), moveTo: () => calls.push('move'), lineTo: () => calls.push('line'), closePath: () => calls.push('close'), clip: () => calls.push('clip'),
+    fillRect: (...a: number[]) => calls.push(`fill ${a.join(',')}`),
+    createRadialGradient: (...a: number[]) => { calls.push(`gradient ${a.join(',')}`); return { addColorStop: (o: number, c: string) => stops.push([o, c]) }; },
+  };
+  const source: DarkSource = { id: 'a', x: 500, y: 500, radius: 100 };
   const reach = darkReach(source, []);
-  const geometry = darkGeometry([{ source, reach }, { source: { id: 'b', x: 0, y: 0, radius: 50 }, reach: [] }]);
-  assert.equal(geometry.count, reach.length * 3);
-  assert.equal(geometry.position.length, geometry.count * 2);
-  assert.equal(geometry.source.length, geometry.count * 4);
-  assert.deepEqual([geometry.position[0], geometry.position[1]], [500, 500]);
-  assert.deepEqual([...geometry.source.slice(0, 4)], [500, 500, 210, 6]);
-  assert.equal(darkGeometry([]).count, 0);
+  paintMask(ctx, 1000, 800, 0.5, [{ source, reach }, { source: { id: 'b', x: 0, y: 0, radius: 50 }, reach: [] }]);
+  assert.equal(ctx.globalCompositeOperation, 'lighten');
+  assert.equal(calls.filter((c) => c.startsWith('gradient')).length, 1, 'the reach with no area is skipped');
+  assert.ok(calls.includes('transform 0.5,0,0,0.5,0,0') && calls.includes('clip'));
+  assert.ok(calls.includes('fill 400,400,200,200'));
+  assert.deepEqual(stops.map(([o]) => o), [0, solidShare(100), 1]);
+  assert.deepEqual(stops.map(([, c]) => c), ['#fff', '#fff', '#000']);
+  assert.ok(calls.indexOf('fill 0,0,1000,800') === 0 || calls[1] === 'fill 0,0,1000,800', 'the black ground is first');
 });

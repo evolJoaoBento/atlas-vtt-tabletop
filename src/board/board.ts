@@ -1267,7 +1267,7 @@ export class Board {
   readonly audience: BoardAudience;
   /** The darkness of a lit scene, on a player's board (Connect sends it). */
   private readonly darkness = new DarknessLayer();
-  /** The GM's look of magical darkness (`gmDarkness.ts`): a sheet over the ground, none while no darkness lies on the map. */
+  /** The GM's look of magical darkness (`gmDarkness.ts`): a mask the lit materials' shaders read, none while no darkness lies on the map. */
   private readonly gmDark = new GmDarkness();
   /** The map's walls with the spells' (what blocks a darkness's reach), kept while neither changes. */
   private darkWalls: { walls: readonly BoardWall[]; rules: readonly BoardWall[]; all: readonly BoardWall[] } | null = null;
@@ -1534,7 +1534,7 @@ export class Board {
     });
     this.toolbar.setHidden(this.audience === 'player');
     this.tools.eraseAny = this.audience === 'gm';
-    this.scene.add(this.darkness.object3d, this.gmDark.object3d, this.marks.object3d, this.ranges.object3d, this.areas.object3d, this.measureHandles.object3d, this.groupMarks.object3d, this.activeMarks.object3d, this.viewers.object3d, this.tableOutlines);
+    this.scene.add(this.darkness.object3d, this.marks.object3d, this.ranges.object3d, this.areas.object3d, this.measureHandles.object3d, this.groupMarks.object3d, this.activeMarks.object3d, this.viewers.object3d, this.tableOutlines);
     this.tableOutlines.name = 'ar-table';
     this.groupBar = new GroupBar(container, { rotate: (delta) => this.rotateGroup(delta), hp: (delta) => this.changeGroupHp(delta), clear: () => this.clearGroup() });
     this.controls = new ResourceControls(container, {
@@ -1553,6 +1553,7 @@ export class Board {
     this.explored.attach(this.renderer);
     this.coneFade.attach(this.renderer);
     this.grey.attach(this.renderer);
+    this.gmDark.attach(this.renderer);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     setLook(this.renderer, this.quality.painted);
     this.renderer.shadowMap.enabled = true;
@@ -4318,7 +4319,7 @@ ${imagePath ?? ''}`;
       heightOf: (light) => (this.heightDrag?.target === 'light' && this.heightDrag.id === light.id ? this.heightDrag.value : this.host.lightHeight(light)) * map.grid.size,
     });
     // The GM's look of magical darkness, cut by the walls (the spells' too) as the lamps' light is.
-    this.gmDark.update(lamps, this.darkWallList(map.walls), { ambient, unitDistance: measurement.unitDistance > 0 ? measurement.unitDistance : 5, cell: map.grid.size, enabled: map.lighting.enabled });
+    this.gmDark.update(lamps, this.darkWallList(map.walls), { ambient, unitDistance: measurement.unitDistance > 0 ? measurement.unitDistance : 5, cell: map.grid.size, enabled: map.lighting.enabled && this.audience === 'gm', width: this.size.width, height: this.size.height });
     // Token lights stand where their tokens are drawn now.
     for (const entry of this.tokens.values()) { this.rig.place(entry.token.id, entry.at.x, entry.at.y); this.gmDark.place(entry.token.id, entry.at.x, entry.at.y); }
     const target = this.camera.goal.target;
