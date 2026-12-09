@@ -3359,6 +3359,64 @@ feature('player window initiative row', async ({ page, shot }) => {
   check('player window: the board\'s tracker opening brings the list back', (await look()) !== null);
 }, '/playerInitiative.html');
 
+// ── The player window's list follows What players see: right column (top row here), bottom row, mirrored for the far side ──
+feature('player layouts', async ({ page, shot }) => {
+  const set = (layout) => page.evaluate((layout) => window.listTest.setLayout(layout), layout);
+  const look = () => page.evaluate(() => {
+    const win = { width: innerWidth, height: innerHeight };
+    const panels = [...document.querySelectorAll('.atlas-player-initiative')].map((panel) => {
+      const rect = panel.getBoundingClientRect();
+      const cards = [...panel.querySelectorAll('.atlas-initiative-card')].map((card) => card.getAttribute('data-turn-key'));
+      // How far the panel is turned, in degrees, the way the window sees it
+      let turn = 0;
+      for (let el = panel; el; el = el.parentElement) { const t = getComputedStyle(el).transform; if (t && t !== 'none') { const m = new DOMMatrix(t); turn += Math.atan2(m.b, m.a) * 180 / Math.PI; } }
+      const first = panel.querySelector('.atlas-initiative-card')?.getBoundingClientRect();
+      const round = panel.querySelector('.atlas-initiative-panel__round')?.getBoundingClientRect();
+      return { edge: panel.dataset.edge, faces: [...panel.classList].filter((c) => c.includes('faces')).join(), rect: rect.toJSON(), turn: Math.round(((turn % 360) + 360) % 360), cards: cards.join(), first: first?.toJSON(), round: round?.toJSON(), row: panel.classList.contains('atlas-initiative-panel--row') };
+    });
+    return { win, panels };
+  });
+  await wait(1200);
+  const right = await look();
+  check('player layouts: the right column (the default) stays the row across the top, upright', right.panels.length === 1 && right.panels[0].edge === 'top' && right.panels[0].turn === 0 && right.panels[0].rect.top < 40 && right.panels[0].rect.width > right.panels[0].rect.height, JSON.stringify(right.panels[0]));
+
+  await set({ fromTurn: true, dock: 'bottom', edges: ['bottom'], facesPlayers: true });
+  await wait(1500);
+  const bottom = await look();
+  const b = bottom.panels[0];
+  check('player layouts: Horizontal initiative puts one row across the bottom, upright, centred', bottom.panels.length === 1 && b.edge === 'bottom' && b.row && b.turn === 0 && Math.abs((b.rect.left + b.rect.right) / 2 - bottom.win.width / 2) < 2 && bottom.win.height - b.rect.bottom >= 4 && bottom.win.height - b.rect.bottom <= 40 && b.rect.width > b.rect.height, JSON.stringify({ b, win: bottom.win }));
+  check('player layouts: the bottom row holds the same cards, side by side', b.cards === 'hero,gob,bat,mira', b.cards);
+  await shot('player-layout-bottom');
+
+  await set({ fromTurn: true, dock: 'top', edges: ['top', 'bottom'], facesPlayers: true });
+  await wait(1500);
+  const mirrored = await look();
+  const top = mirrored.panels.find((p) => p.edge === 'top');
+  const bot = mirrored.panels.find((p) => p.edge === 'bottom');
+  check('player layouts: Mirrored initiative adds the row for the far side across the top, turned 180 degrees, the bottom one upright', mirrored.panels.length === 2 && !!top && !!bot && top.turn === 180 && bot.turn === 0 && top.rect.top < 40 && mirrored.win.height - bot.rect.bottom < 40 && top.rect.bottom < bot.rect.top, JSON.stringify(mirrored.panels));
+  check('player layouts: both rows hold the list, the turned one reading from its own side', top.cards === 'hero,gob,bat,mira' && bot.cards === 'hero,gob,bat,mira', JSON.stringify([top.cards, bot.cards]));
+  check('player layouts: the first card of the turned row stands at its right end on screen, of the upright one at its left', top.first.left > (top.rect.left + top.rect.right) / 2 && bot.first.left < (bot.rect.left + bot.rect.right) / 2, JSON.stringify([top.first, bot.first]));
+  await shot('player-layout-mirrored');
+
+  // A column mirrored for the far side has no column here: the same two rows
+  await set({ fromTurn: true, dock: 'right', edges: ['right', 'left'], facesPlayers: false });
+  await wait(1500);
+  const column = await look();
+  check('player layouts: the mirrored column becomes the same two rows', column.panels.length === 2 && column.panels.map((p) => p.edge).sort().join() === 'bottom,top' && column.panels.find((p) => p.edge === 'top').turn === 180, JSON.stringify(column.panels.map((p) => [p.edge, p.turn])));
+
+  // Mirrored from the top alone: one turned row at the top
+  await set({ fromTurn: true, dock: 'top', edges: ['top'], facesPlayers: true });
+  await wait(1500);
+  const topAlone = await look();
+  check('player layouts: a row across the top alone is turned for the far side', topAlone.panels.length === 1 && topAlone.panels[0].edge === 'top' && topAlone.panels[0].turn === 180, JSON.stringify(topAlone.panels.map((p) => [p.edge, p.turn])));
+
+  // Back to the right column: the board's own top row
+  await set({ fromTurn: true, dock: 'right', edges: ['right'], facesPlayers: false });
+  await wait(1500);
+  const back = await look();
+  check('player layouts: back to the right column the row stands across the top again', back.panels.length === 1 && back.panels[0].edge === 'top' && back.panels[0].turn === 0, JSON.stringify(back.panels.map((p) => [p.edge, p.turn])));
+}, '/playerInitiative.html');
+
 feature('command palette', async ({ page, shot }) => {
   await page.evaluate(() => window.boardTest.palette.open());
   const win = page.locator('.atlas-tabletop-atlas-ui .atlas-command-palette-window');

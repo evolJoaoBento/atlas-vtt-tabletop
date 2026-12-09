@@ -69,8 +69,10 @@ const state = () => ({
 const settings = {
   localPlayerView: { showInitiative: true, showTokenNameplates: true, initiativePulse: true, initiativeMaxCards: 0, initiativeScale: 1, showWidgets: true },
   getLocalPlayerViewSettings() { return this.localPlayerView; },
-  onChange: () => () => undefined,
-  initiativeLayout: () => ({ fromTurn: true, dock: 'right', edges: ['right'], facesPlayers: false }),
+  listeners: new Set<() => void>(),
+  onChange(listener: () => void) { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; },
+  layout: { fromTurn: true, dock: 'right', edges: ['right'], facesPlayers: false } as Record<string, unknown>,
+  initiativeLayout() { return this.layout; },
   initiativeTurnOptions: () => ({ banner: true, movesOnTurn: false }),
 };
 
@@ -90,6 +92,8 @@ list.setView({ atlasStore: store } as never);
 Object.assign(window, {
   listTest: {
     ready: true, store, list, stage, settings,
+    /** The GM's What players see changed: Atlas's service tells its listeners. */
+    setLayout: (layout: Record<string, unknown>) => { settings.layout = layout; for (const listener of [...settings.listeners]) listener(); },
     reset: () => store.setState(state(), true),
     /** The Atlas tracker closed, the board's own open (or not): the list is drawn while either is open. */
     tracker: (open: boolean) => { tracker = open; list.trackerChanged(); },
