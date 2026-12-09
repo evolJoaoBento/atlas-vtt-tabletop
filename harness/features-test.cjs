@@ -19330,6 +19330,71 @@ feature('card badges pip', async ({ page, shot }) => {
   await cardMenuRestore(page);
 });
 
+const tipState = (page) => page.evaluate(() => {
+  const tip = document.querySelector('.atlas-tabletop-conditions-tip');
+  if (!tip || tip.hidden) return null;
+  const rect = tip.getBoundingClientRect();
+  return { rows: [...tip.querySelectorAll('.atlas-initiative-conditions-tip__row')].map((row) => ({ name: row.querySelector('.atlas-initiative-conditions-tip__name').textContent, pip: row.querySelector('.atlas-condition-badge__value')?.textContent ?? null, badge: row.querySelector('.atlas-condition-badge')?.style.getPropertyValue('--atlas-condition-size') })), top: rect.top, left: rect.left, width: rect.width, state: tip.dataset.state };
+});
+const hoverCard = async (page, id) => { const box = await page.locator(`.atlas-initiative-card[data-entry="${id}"]`).boundingBox(); await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); return box; };
+
+feature('card badges tooltip', async ({ page, shot }) => {
+  await cardBadgesTracker(page);
+  await page.mouse.move(5, 300);
+  const box = await hoverCard(page, 'C5');
+  await wait(120);
+  check('card badges tooltip: it waits (Radix\'s 300 ms) before opening', (await tipState(page)) === null);
+  await wait(450);
+  const open = await tipState(page);
+  check('card badges tooltip: hovering a card names every condition it is under, a row each: badge (with its pip) and name', open && open.rows.map((r) => `${r.name}|${r.pip}`).join() === 'Exhaustion 3|3,Poisoned|null' && open.rows.every((r) => r.badge === '18px'), JSON.stringify(open));
+  check('card badges tooltip: it opens below the card (the tracker is a row at the top: away from its edge), 16 px from it, centred on it', open && Math.abs(open.top - (box.y + box.height + 16)) <= 3 && Math.abs(open.left + open.width / 2 - (box.x + box.width / 2)) <= 3, JSON.stringify({ open, box }));
+  await shot('card-badges-tooltip');
+  await page.mouse.move(5, 300);
+  await wait(350);
+  check('card badges tooltip: leaving the card closes it', (await tipState(page)) === null);
+  // Moving on to another card within the skip delay opens at once
+  await hoverCard(page, 'C5');
+  await wait(450);
+  await hoverCard(page, 'C6');
+  await wait(60);
+  const next = await tipState(page);
+  check('card badges tooltip: moving from a card with a tooltip to another opens the next at once, naming its conditions', next && next.rows.map((r) => r.name).join() === 'Exhaustion 1', JSON.stringify(next));
+  await page.keyboard.press('Escape');
+  await wait(50);
+  check('card badges tooltip: Escape closes it', (await tipState(page)) === null);
+  await page.mouse.move(5, 300);
+  await wait(400);
+  // A token on the map: its card draws no badges, but its tooltip still names them all
+  await hoverCard(page, 'Hero');
+  await wait(450);
+  const hero = await tipState(page);
+  check('card badges tooltip: a token on the map has no badges on its card, yet its tooltip names every condition (the ones its token holds)', hero && hero.rows.map((r) => r.name).join() === 'Poisoned,Frightened' && await page.locator('.atlas-initiative-card[data-entry="Hero"] .atlas-initiative-card__conditions').count() === 0, JSON.stringify(hero));
+  // A press closes it
+  await page.mouse.down(); await page.mouse.up();
+  await wait(50);
+  check('card badges tooltip: a press on the card closes it', (await tipState(page)) === null);
+  await page.mouse.move(5, 300);
+  await wait(400);
+  // No conditions, no tooltip
+  await hoverCard(page, 'C2');
+  await wait(450);
+  check('card badges tooltip: a combatant without conditions has none', (await tipState(page)) === null);
+  // A drawing while it shows keeps it on the card, reading the conditions anew
+  await page.mouse.move(5, 300);
+  await wait(400);
+  await hoverCard(page, 'C6');
+  await wait(450);
+  await page.evaluate(() => { const { board, panel } = window.boardTest; const c6 = board.map.initiative.entries.find((e) => e.id === 'C6'); c6.conditions = ['c-exhaustion', 'c-frightened']; c6.conditionValues = { 'c-exhaustion': 2 }; panel.render(); });
+  await wait(100);
+  const redrawn = await tipState(page);
+  check('card badges tooltip: the tracker drawn anew while it shows keeps it, with the new conditions', redrawn && redrawn.rows.map((r) => `${r.name}|${r.pip}`).join() === 'Exhaustion 2|2,Frightened|null', JSON.stringify(redrawn));
+  await page.evaluate(() => { const { board, panel } = window.boardTest; board.map.initiative.entries.find((e) => e.id === 'C6').conditions = []; panel.render(); });
+  await wait(100);
+  check('card badges tooltip: it goes when the combatant loses its last condition', (await tipState(page)) === null);
+  await page.mouse.move(5, 300);
+  await cardMenuRestore(page);
+});
+
 // ── The light a kept area gives (Atlas 0.19's `measureLights`): the areas' own lamps on the board, from the measures' `light` ──
 const areaLightHelpers = (page) => {
   const { tool, luma, lit } = zoneHelpers(page);

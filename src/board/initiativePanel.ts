@@ -22,6 +22,7 @@ import type { TrackerOffer } from './tokenWriter';
 import type { ConditionDefinition } from './conditions';
 import { conditionBadge } from './tokenMenu';
 import { cardConditionsOf, type ActiveCondition } from './cardConditions';
+import { CardConditionsTip } from './cardConditionsTip';
 import { createConditionBadge } from '../atlasPort/app/packages/components/shared/conditionBadgeElement';
 import type { BoardToken, TokenSettings } from './mapModel';
 import { at } from '../atlasPort/atlasText';
@@ -117,6 +118,10 @@ export class InitiativePanel {
   private readonly cardDrag: RowDrag;
   private readonly sideDrag: RowDrag;
   private readonly pile = new SidePile();
+  /** Hovering a card names every condition it is under (Atlas's `CardConditionsTooltip`). */
+  private readonly conditionsTip: CardConditionsTip;
+  /** What each drawn card's tooltip reads: every condition of the combatant, as its card was last drawn. */
+  private readonly tipSources = new Map<string, { conditions: readonly ActiveCondition[]; suppressed: () => boolean }>();
   /** Whether the side being put down was recorded piled: it spreads out again where nothing changed. */
   private piled = false;
   /** The list as it is drawn now, and the combatants' ids in the order Atlas holds them (a drag reorders by that place). */
@@ -154,6 +159,7 @@ export class InitiativePanel {
     this.doc = container.ownerDocument;
     this.root = this.el('div', 'atlas-tabletop-atlas atlas-vtt-plugin atlas-tabletop-initiative', container);
     this.panel = this.el('div', 'tabletop-initiative-tracker', this.root);
+    this.conditionsTip = new CardConditionsTip(container);
     // The board under the panel must not take its clicks, drags or wheel.
     for (const type of ['pointerdown', 'pointerup', 'wheel', 'contextmenu', 'dblclick']) {
       this.panel.addEventListener(type, (event) => event.stopPropagation());
@@ -233,6 +239,7 @@ export class InitiativePanel {
   }
 
   dispose(): void {
+    this.conditionsTip.dispose();
     this.endNumberEdit();
     this.cardDrag.cancel();
     this.sideDrag.cancel();
@@ -297,6 +304,7 @@ export class InitiativePanel {
     const content = this.el('div', ['atlas-initiative-panel__list', settling && 'atlas-initiative-tracker__list--settling', arrangesSides && 'atlas-initiative-tracker__list--arranges-sides'].filter(Boolean).join(' '), this.panel);
     content.setAttribute('role', 'list');
     this.list = content;
+    this.tipSources.clear();
     this.order = entries.map((entry) => entry.id);
     if (shown.length === 0) this.el('p', 'tabletop-initiative-tracker__empty', content, 'Right-click a token to add it');
     // `index` is the card's place among all combatants, which is what a drag reorders.
@@ -324,6 +332,11 @@ export class InitiativePanel {
     } else if (shown.length > 0) {
       entries.forEach((entry, index) => card(entry, index, content));
     }
+    // A tooltip that shows stays on its combatant's new card
+    this.conditionsTip.refresh(
+      (id) => content.querySelector<HTMLElement>(`.atlas-initiative-card[data-entry="${CSS.escape(id)}"]`),
+      (id) => { const held = this.tipSources.get(id); return held ? { conditions: () => held.conditions, suppressed: held.suppressed } : null; },
+    );
     // The turn's holder lights up once, taken up where it was when the list is drawn again meanwhile
     const flashing = this.flashedAt === null ? null : performance.now() - this.flashedAt;
     if (state.isActive && flashing !== null && flashing < TURN_FLASH_MS) {
@@ -489,6 +502,10 @@ export class InitiativePanel {
     }
 
     this.cardConditions(conditions.shown, card);
+    // Its hover names every condition it is under, kept shut while the card is dragged or its number typed
+    const source = { conditions: conditions.all, suppressed: () => this.cardDrag.held !== null || this.numberEdit?.id === entry.id };
+    this.tipSources.set(entry.id, source);
+    this.conditionsTip.attach(card, entry.id, { conditions: () => source.conditions, suppressed: source.suppressed });
 
     // A combatant without a token has none to show.
     if (entry.tokenId !== undefined) {
