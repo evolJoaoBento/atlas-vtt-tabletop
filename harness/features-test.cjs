@@ -17906,6 +17906,51 @@ feature('animated tokens pictures', async ({ page, shot }) => {
   await shot('animated-tokens-pictures');
 });
 
+feature('animated tokens coin', async ({ page, shot }) => {
+  await animatedArtSetup(page);
+  /** The pixels (RGB) of the drawn board at world points on the disc of the token at (600, 800), beside the same points with no token there. */
+  const at = (list, offsets) => page.evaluate(async ({ list, offsets }) => {
+    const t = window.boardTest;
+    const { board } = t;
+    const base = t.map.tokens.find((one) => one.id === 'hero');
+    const extra = list.map((one) => ({ ...base, id: one.id, imagePath: one.imagePath, rotation: 0, x: 600, y: 800, name: null, hidden: false, resources: {}, conditions: [], showNameplate: false, size: 2 }));
+    const others = t.map.tokens.filter((one) => one.id !== 'hero');
+    const read = async (tokens) => {
+      board.load({ ...t.map, tokens });
+      board.camera.goal.target.x = 600; board.camera.goal.target.z = 800; board.camera.goal.distance = 420; board.camera.goal.pitch = 1.45; board.camera.goal.yaw = 0; board.camera.snap(); board.wake(true);
+      await new Promise((done) => setTimeout(done, 1800));
+      const piece = tokens.length && board.tokens.get(list[0].id)?.piece;
+      const d = piece ? piece.diameter : 140, top = piece ? piece.top + 0.05 : 0;
+      board.renderer.render(board.scene, board.view);
+      const canvas = board.renderer.domElement, rect = canvas.getBoundingClientRect(), gl = board.renderer.getContext();
+      return offsets.map(([ox, oz]) => {
+        const p = t.project(600 + ox * d, 800 + oz * d, top);
+        const px = new Uint8Array(4);
+        gl.readPixels(Math.round((p.x - rect.left) * canvas.width / rect.width), Math.round(canvas.height - (p.y - rect.top) * canvas.height / rect.height), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        return [...px].slice(0, 3);
+      });
+    };
+    const without = await read(others);
+    const withToken = await read(extra);
+    return { withToken, without };
+  }, { list, offsets });
+  const near = (a, b, tolerance) => a.every((v, i) => Math.abs(v - b[i]) <= tolerance);
+  // A still PNG: a red disc in its left part, clear everywhere else: the right part and the corners of the disc show the ground.
+  const still = await at([{ id: 'coin', imagePath: 'flat.png' }], [[0.33, 0], [0.4, 0.2], [-0.21, 0]]);
+  check('animated tokens coin: behind the clear part of a still PNG the ground shows, not the dark coin', near(still.withToken[0], still.without[0], 14) && near(still.withToken[1], still.without[1], 14), JSON.stringify(still));
+  check('animated tokens coin: the opaque part of the art still covers the disc (red over it)', still.withToken[2][0] > still.withToken[2][1] + 60 && !near(still.withToken[2], still.without[2], 40), JSON.stringify(still));
+  await shot('animated-tokens-coin-still');
+  // The animated ones follow the same rule: a disc of art that moves, with the clear top and bottom of every frame over the ground.
+  const gif = await at([{ id: 'coin', imagePath: 'walk.gif' }], [[0, -0.42], [0, 0.42]]);
+  check('animated tokens coin: behind the clear part of an animated GIF the ground shows', near(gif.withToken[0], gif.without[0], 14) && near(gif.withToken[1], gif.without[1], 14), JSON.stringify(gif));
+  const apng = await at([{ id: 'coin', imagePath: 'pulse.png' }], [[0, -0.42], [0, 0.42]]);
+  check('animated tokens coin: behind the clear part of an animated PNG the ground shows', near(apng.withToken[0], apng.without[0], 14) && near(apng.withToken[1], apng.without[1], 14), JSON.stringify(apng));
+  await shot('animated-tokens-coin-animated');
+  // A video has no clear part: its whole disc is picture, so nothing of the ground shows through it (a video of the colour sweep).
+  const clip = await at([{ id: 'coin', imagePath: 'clip.webm' }], [[0, -0.42], [0, 0.42]]);
+  check('animated tokens coin: a video with no clear part covers its whole disc', !near(clip.withToken[0], clip.without[0], 20) && !near(clip.withToken[1], clip.without[1], 20), JSON.stringify(clip));
+});
+
 feature('animated tokens seen', async ({ page }) => {
   await animatedArtSetup(page);
   await animatedArtTokens(page, [{ id: 'clip', imagePath: 'clip.webm', x: 200, y: 800 }, { id: 'gif', imagePath: 'walk.gif', x: 400, y: 800 }]);

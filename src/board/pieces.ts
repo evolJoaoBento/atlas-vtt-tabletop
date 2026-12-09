@@ -80,6 +80,8 @@ const TITLE_PX = 22;
 export const PIN_LIFT = 0.6;
 
 const EDGE_COLOR = 0x2b2118;
+/** Where art is clearer than this the disc shows what lies under it, as Atlas draws its art on no coin (the standee is cut the same). */
+const ART_CUT = 0.5;
 /**
  * A mini's blob shadow: its radius as a share of the token's diameter, how far it falls away from the sun (which
  * shines from the map's top left), and how dark it is.
@@ -423,7 +425,7 @@ export class TokenPiece {
       base.castShadow = true;
       base.receiveShadow = true;
       const height = this.standeeHeight();
-      const card = new THREE.Mesh(new THREE.PlaneGeometry(d, height), this.material({ map: this.art, color: artColor, side: THREE.DoubleSide, alphaTest: 0.5 }));
+      const card = new THREE.Mesh(new THREE.PlaneGeometry(d, height), this.material({ map: this.art, color: artColor, side: THREE.DoubleSide, alphaTest: ART_CUT }));
       card.position.y = d * STANDEE_BASE_THICKNESS + height / 2;
       card.castShadow = true;
       this.standee = new THREE.Group();
@@ -432,15 +434,17 @@ export class TokenPiece {
     } else {
       if (!this.model) {
         const { thickness } = this;
-        const coin = new THREE.Mesh(new THREE.CylinderGeometry(d / 2, d / 2, thickness, 64), this.material({ color: EDGE_COLOR }));
+        const coin = new THREE.Mesh(new THREE.CylinderGeometry(d / 2, d / 2, thickness, 64, 1, true), this.material({ color: EDGE_COLOR }));
         coin.position.y = this.lift + thickness / 2;
         coin.castShadow = true;
         coin.receiveShadow = true;
-        const face = new THREE.Mesh(new THREE.CircleGeometry(d / 2, 64).rotateX(-Math.PI / 2), this.material({ map: this.art, color: artColor, polygonOffset: true, polygonOffsetFactor: -1 }));
+        const face = new THREE.Mesh(new THREE.CircleGeometry(d / 2, 64).rotateX(-Math.PI / 2), this.material({ map: this.art, color: artColor, polygonOffset: true, polygonOffsetFactor: -1, alphaTest: this.art ? ART_CUT : 0 }));
         face.position.y = this.top + 0.05;
         // Atlas turns the art clockwise on screen: about +y that is a negative turn.
         face.rotation.y = -THREE.MathUtils.degToRad(this.token.rotation);
         face.receiveShadow = true;
+        // The face, cut out where the art is clear, throws the disc's shadow (the coin is only its edge).
+        face.castShadow = true;
         this.body.add(coin, face);
       }
       if (this.model && this.hasBase) {
