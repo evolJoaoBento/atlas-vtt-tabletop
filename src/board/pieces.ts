@@ -387,7 +387,10 @@ export class TokenPiece {
 
   private material(options: THREE.MeshStandardMaterialParameters): THREE.MeshStandardMaterial {
     const hidden = this.token.hidden;
-    const material = new THREE.MeshStandardMaterial({ roughness: 0.7, metalness: 0.05, ...options, transparent: hidden || options.transparent === true, opacity: hidden ? HIDDEN_OPACITY : 1 });
+    const opacity = hidden ? HIDDEN_OPACITY : 1;
+    // three tests the alpha after the opacity is applied: scale the cut by it, so a hidden token's art is cut where a shown one's is.
+    const alphaTest = options.alphaTest ? options.alphaTest * opacity : options.alphaTest;
+    const material = new THREE.MeshStandardMaterial({ roughness: 0.7, metalness: 0.05, ...options, alphaTest, transparent: hidden || options.transparent === true, opacity });
     this.materials.push(material);
     return material;
   }

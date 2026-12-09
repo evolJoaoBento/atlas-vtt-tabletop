@@ -17913,7 +17913,7 @@ feature('animated tokens coin', async ({ page, shot }) => {
     const t = window.boardTest;
     const { board } = t;
     const base = t.map.tokens.find((one) => one.id === 'hero');
-    const extra = list.map((one) => ({ ...base, id: one.id, imagePath: one.imagePath, rotation: 0, x: 600, y: 800, name: null, hidden: false, resources: {}, conditions: [], showNameplate: false, size: 2 }));
+    const extra = list.map((one) => ({ ...base, id: one.id, imagePath: one.imagePath, rotation: 0, x: 600, y: 800, name: null, hidden: one.hidden === true, resources: {}, conditions: [], showNameplate: false, size: 2 }));
     const others = t.map.tokens.filter((one) => one.id !== 'hero');
     const read = async (tokens) => {
       board.load({ ...t.map, tokens });
@@ -17940,6 +17940,9 @@ feature('animated tokens coin', async ({ page, shot }) => {
   check('animated tokens coin: behind the clear part of a still PNG the ground shows, not the dark coin', near(still.withToken[0], still.without[0], 14) && near(still.withToken[1], still.without[1], 14), JSON.stringify(still));
   check('animated tokens coin: the opaque part of the art still covers the disc (red over it)', still.withToken[2][0] > still.withToken[2][1] + 60 && !near(still.withToken[2], still.without[2], 40), JSON.stringify(still));
   await shot('animated-tokens-coin-still');
+  // A hidden token is drawn half transparent: its art is cut at the same place, not cut away whole (three tests alpha after opacity).
+  const ghost = await at([{ id: 'coin', imagePath: 'flat.png', hidden: true }], [[0.33, 0], [-0.21, 0]]);
+  check('animated tokens coin: a hidden token keeps its opaque art (faint red over the ground) and still shows the ground behind the clear part', ghost.withToken[1][0] > ghost.withToken[1][1] + 25 && !near(ghost.withToken[1], ghost.without[1], 20) && near(ghost.withToken[0], ghost.without[0], 14), JSON.stringify(ghost));
   // The animated ones follow the same rule: a disc of art that moves, with the clear top and bottom of every frame over the ground.
   const gif = await at([{ id: 'coin', imagePath: 'walk.gif' }], [[0, -0.42], [0, 0.42]]);
   check('animated tokens coin: behind the clear part of an animated GIF the ground shows', near(gif.withToken[0], gif.without[0], 14) && near(gif.withToken[1], gif.without[1], 14), JSON.stringify(gif));
