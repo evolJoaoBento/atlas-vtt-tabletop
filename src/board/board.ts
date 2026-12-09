@@ -150,6 +150,7 @@ import { widgetTakes } from './widgetKeys';
 import { WallSet, wallRise } from './wallPieces';
 import { LightRig } from './lightRig';
 import { DarknessLayer } from './darkness';
+import { GmDarkness } from './gmDarkness';
 import { ZoneLight } from './zoneLight';
 import { ambientLiftOf, thresholdsOf } from './zoneMap';
 import { drawLiftMask } from './liftMask';
@@ -1266,6 +1267,10 @@ export class Board {
   readonly audience: BoardAudience;
   /** The darkness of a lit scene, on a player's board (Connect sends it). */
   private readonly darkness = new DarknessLayer();
+  /** The GM's look of magical darkness (`gmDarkness.ts`): a sheet over the ground, none while no darkness lies on the map. */
+  private readonly gmDark = new GmDarkness();
+  /** The map's walls with the spells' (what blocks a darkness's reach), kept while neither changes. */
+  private darkWalls: { walls: readonly BoardWall[]; rules: readonly BoardWall[]; all: readonly BoardWall[] } | null = null;
   /** A Connect player's tools, and what people mark on the board in a session (templates, pings, lasers). */
   readonly tools = new PlayerToolState();
   readonly marks = new BoardMarks();
@@ -1529,7 +1534,7 @@ export class Board {
     });
     this.toolbar.setHidden(this.audience === 'player');
     this.tools.eraseAny = this.audience === 'gm';
-    this.scene.add(this.darkness.object3d, this.marks.object3d, this.ranges.object3d, this.areas.object3d, this.measureHandles.object3d, this.groupMarks.object3d, this.activeMarks.object3d, this.viewers.object3d, this.tableOutlines);
+    this.scene.add(this.darkness.object3d, this.gmDark.object3d, this.marks.object3d, this.ranges.object3d, this.areas.object3d, this.measureHandles.object3d, this.groupMarks.object3d, this.activeMarks.object3d, this.viewers.object3d, this.tableOutlines);
     this.tableOutlines.name = 'ar-table';
     this.groupBar = new GroupBar(container, { rotate: (delta) => this.rotateGroup(delta), hp: (delta) => this.changeGroupHp(delta), clear: () => this.clearGroup() });
     this.controls = new ResourceControls(container, {
@@ -3408,7 +3413,7 @@ ${imagePath ?? ''}`;
     // The Wall tool's marks follow the camera.
     if (this.wallMarks) { this.host.wallTool?.frame(); this.drawWallMarks(); }
     // The walls changed since the last frame (a chain's corner, a dragged end, an undo): stood again once.
-    if (this.wallsDirty) { this.wallsDirty = false; this.updateWalls(); }
+    if (this.wallsDirty) { this.wallsDirty = false; this.updateWalls(); if (this.map) this.gmDark.rewall(this.darkWallList(this.map.walls)); }
     if (this.wallRings && this.stepReveal()) busy = true;
     if (this.lightsDirty) { this.lightsDirty = false; this.zonesDirty = false; this.applyLighting(); }
     else if (this.zonesDirty) { this.zonesDirty = false; this.applyZones(); }
@@ -3472,6 +3477,7 @@ ${imagePath ?? ''}`;
       entry.piece.setDrop(entry.lift - floor);
       // A light the token carries goes with it.
       this.rig.place(entry.token.id, entry.at.x, entry.at.y);
+      this.gmDark.place(entry.token.id, entry.at.x, entry.at.y);
       entry.labels.place(entry.piece.figureHeight(), ringDiameter(this.map!.grid, entry.token.size) / 2, entry.piece.top);
       entry.labels.pose(context);
       if (this.audience === 'player' || this.sessionView) entry.playerLabels.pose(context);
@@ -4311,8 +4317,10 @@ ${imagePath ?? ''}`;
       litThreshold: LIT_THRESHOLD,
       heightOf: (light) => (this.heightDrag?.target === 'light' && this.heightDrag.id === light.id ? this.heightDrag.value : this.host.lightHeight(light)) * map.grid.size,
     });
+    // The GM's look of magical darkness, cut by the walls (the spells' too) as the lamps' light is.
+    this.gmDark.update(lamps, this.darkWallList(map.walls), { ambient, unitDistance: measurement.unitDistance > 0 ? measurement.unitDistance : 5, cell: map.grid.size, enabled: map.lighting.enabled });
     // Token lights stand where their tokens are drawn now.
-    for (const entry of this.tokens.values()) this.rig.place(entry.token.id, entry.at.x, entry.at.y);
+    for (const entry of this.tokens.values()) { this.rig.place(entry.token.id, entry.at.x, entry.at.y); this.gmDark.place(entry.token.id, entry.at.x, entry.at.y); }
     const target = this.camera.goal.target;
     this.castersAt = { x: target.x, z: target.z };
     if (this.rig.castShadows(this.quality.lightShadows, this.castersAt)) this.shadowsDirty = true;
@@ -6209,6 +6217,11 @@ ${imagePath ?? ''}`;
   }
 
   /** The lamps the kept areas give now: for a look in tests. */
+  /** The GM's look of magical darkness now (the harness). */
+  gmDarknessState(): ReturnType<GmDarkness['state']> {
+    return this.gmDark.state();
+  }
+
   areaLightState(): Array<{ id: string; x: number; y: number; bright: number; dim: number; darkness: boolean; color: string; animation: string; angle: number | null; area: boolean }> {
     return this.areaLights.map((light) => ({ id: light.id, x: light.x, y: light.y, bright: light.bright, dim: light.dim, darkness: light.darkness, color: light.color, animation: light.animation, angle: light.angle, area: light.area !== undefined }));
   }
@@ -9149,6 +9162,7 @@ ${imagePath ?? ''}`;
     this.fog.show(viewer);
     this.walls.show(viewer);
     this.rig.show(viewer);
+    this.gmDark.show(viewer, this.povSight !== null);
     // What Atlas keeps from its players (a hidden area, a spell on a token they do not see) is not in their picture.
     this.marks.show(viewer);
     this.showRanges(viewer);
@@ -10624,6 +10638,13 @@ ${imagePath ?? ''}`;
     return (this.container.ownerDocument.defaultView ?? window).performance.now() / 1000;
   }
 
+  /** What blocks a darkness's reach: the map's walls and the spells', one list while neither changes. */
+  private darkWallList(walls: readonly BoardWall[]): readonly BoardWall[] {
+    if (this.ruleWalls.length === 0) return walls;
+    if (this.darkWalls?.walls !== walls || this.darkWalls.rules !== this.ruleWalls) this.darkWalls = { walls, rules: this.ruleWalls, all: [...walls, ...this.ruleWalls] };
+    return this.darkWalls.all;
+  }
+
   /** The walls, lights and darkness the cast spells' rules make, worked out again when the spells or the scale change. */
   private applyRules(): void {
     const map = this.map;
@@ -11803,6 +11824,7 @@ ${imagePath ?? ''}`;
     // A step that throws must not skip freeing the GPU context and removing the canvas.
     try {
     this.rig.dispose();
+    this.gmDark.dispose();
     for (const view of this.layerViews.values()) view.dispose();
     this.layerViews.clear();
     for (const view of this.parked.values()) view.dispose();

@@ -19604,6 +19604,78 @@ feature('area light darkness', async ({ page, shot }) => {
   await keep([]);
 });
 
+// ── Magical darkness has a look of its own on the GM's board (Atlas's GM veil, `gmDarkness.ts`): a violet sheet over the ground ──
+feature('gm darkness look', async ({ page, shot }) => {
+  const { tool, dark, keep, area } = areaLightHelpers(page);
+  await dark(0.1);
+  await keep([]);
+  const sheet = () => tool(() => JSON.parse(JSON.stringify(window.boardTest.board.gmDarknessState())));
+  /** Red, green and blue of the screen's ground at a map point (a 6 x 6 patch). */
+  const colour = async ([x, y]) => {
+    const p = await tool(([x, y]) => window.boardTest.project(x, y, 0), [x, y]);
+    const buf = await page.screenshot({ clip: { x: Math.round(p.x) - 3, y: Math.round(p.y) - 3, width: 6, height: 6 } });
+    return tool(async (b64) => { const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode(); const c = document.createElement('canvas'); c.width = 6; c.height = 6; const g = c.getContext('2d'); g.drawImage(img, 0, 0); const d = g.getImageData(0, 0, 6, 6).data; let r = 0, gr = 0, b = 0; for (let i = 0; i < d.length; i += 4) { r += d[i]; gr += d[i + 1]; b += d[i + 2]; } return [r / 36, gr / 36, b / 36]; }, buf.toString('base64'));
+  };
+  const lights = (list) => tool((list) => { const { board } = window.boardTest; board.map.lights = list; board.lightsChanged(); board.wake(true); }, list);
+  const lamp = (extra) => ({ id: 'L', x: 1000, y: 300, bright: 0, dim: 10, color: '#8f7cf0', intensity: 1, animation: 'none', angle: null, rotation: 0, hidden: false, darkness: true, activeBelowAmbient: null, tokenId: null, ...extra });
+  const inside = [1000, 340], outside = [600, 300];
+  await lights([]);
+  await wait(900);
+  const calls = () => tool(() => { const { board } = window.boardTest; board.wake(true); return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(board.renderer.info.render.calls)))); });
+  const none = await sheet();
+  check('gm darkness look: with no darkness there is no sheet, no geometry and nothing drawn', none.sources === 0 && none.triangles === 0 && none.visible === false, JSON.stringify(none));
+  // A normal light: lit, and no veil.
+  await lights([lamp({ id: 'torch', darkness: false, bright: 5, dim: 10, color: '#ff9a3c' })]);
+  await wait(1200);
+  const torch = await sheet();
+  const torchColour = await colour(inside);
+  check('gm darkness look: a normal light has no GM look of darkness (no sheet), and its ground is not violet', torch.sources === 0 && torch.visible === false && torchColour[2] < torchColour[0] + 8, JSON.stringify({ torch, torchColour }));
+  // A placed light with darkness on.
+  // The same light switched off still stands its bulb: the ground and the draw calls to compare with.
+  await lights([lamp({ hidden: true })]);
+  await wait(1200);
+  const before = await colour(inside), beforeOut = await colour(outside);
+  const bulbCalls = await calls();
+  await lights([lamp({})]);
+  await wait(1200);
+  const placed = await sheet();
+  const veiled = await colour(inside), beyond = await colour(outside);
+  await shot('gm-darkness-placed');
+  check('gm darkness look: a placed darkness lays the GM\'s sheet (one darkness, a fan over its circle), drawn, with Atlas\'s veil look', placed.sources === 1 && placed.triangles >= 8 && placed.visible === true && Math.abs(placed.opacity - 0.8) < 1e-6 && placed.color[2] > placed.color[0], JSON.stringify(placed));
+  check('gm darkness look: its circle is cast violet (blue clearly over red) and brighter than the dark ground, while ground past it is as before', veiled[2] > veiled[0] + 20 && veiled[2] > before[2] + 15 && Math.abs(beyond[2] - beforeOut[2]) < 8, JSON.stringify({ before, veiled, beyond, beforeOut }));
+  const drawn = await calls();
+  check('gm darkness look: the whole darkness is one more draw call', drawn === bulbCalls + 1, JSON.stringify({ bulbCalls, drawn }));
+  // Walls cut it as they cut light: a wall 1 cell east of the middle, and the sheet stops there.
+  await tool(() => { const { board } = window.boardTest; board.map.walls = [...board.map.walls, { id: 'dk', type: 'solid', p1: { x: 1070, y: 100 }, p2: { x: 1070, y: 500 }, direction: null, closed: true, locked: false, blocks: null, limited: false, chain: null }]; board.wallsChanged(); board.wake(true); });
+  await wait(900);
+  const cut = await sheet();
+  check('gm darkness look: a wall cuts the darkness as it cuts a light: nothing of the sheet lies past it, its other side is whole', cut.bounds && cut.bounds.x1 <= 1070.5 && cut.bounds.x0 < 900, JSON.stringify(cut));
+  await tool(() => { const { board } = window.boardTest; board.map.walls = board.map.walls.filter((wall) => wall.id !== 'dk'); board.wallsChanged(); board.wake(true); });
+  await wait(700);
+  check('gm darkness look: taking the wall away lets the darkness spread again', (await sheet()).bounds.x1 > 1100);
+  // The players' look never has it: the players' window, the session view, a point of view.
+  const players = await tool(() => { const { board } = window.boardTest; board.showFor('player'); const s = board.gmDarknessState(); board.showFor('gm'); return { players: s.visible, back: board.gmDarknessState().visible }; });
+  check('gm darkness look: it is the GM\'s alone: hidden in the players\' look, back in the GM\'s own', players.players === false && players.back === true, JSON.stringify(players));
+  // A light that is switched off, or kept for a darker scene than this one, is no darkness here.
+  await lights([lamp({ hidden: true })]);
+  await wait(700);
+  check('gm darkness look: a darkness switched off lays none', (await sheet()).sources === 0);
+  await lights([]);
+  await wait(500);
+  // A kept area with Magical darkness on.
+  const shadow = { bright: 0, dim: 10, color: '#000000', intensity: 1, animation: 'none', darkness: true };
+  await keep([area('d', 'circle', [{ x: 900, y: 300 }, { x: 1040, y: 300 }], { effect: 'shadow', light: shadow })]);
+  await wait(1400);
+  const kept = await sheet();
+  const keptColour = await colour([900, 340]);
+  await shot('gm-darkness-area');
+  check('gm darkness look: a kept area\'s magical darkness has the same look', kept.sources === 1 && kept.visible === true && keptColour[2] > keptColour[0] + 20, JSON.stringify({ kept, keptColour }));
+  await keep([]);
+  await wait(900);
+  const gone = await sheet();
+  check('gm darkness look: taking the area away takes the sheet away', gone.sources === 0 && gone.visible === false && gone.triangles === 0, JSON.stringify(gone));
+});
+
 feature('area light flicker and unlit', async ({ page }) => {
   const { tool, dark, keep, area, lamps, luma } = areaLightHelpers(page);
   await dark(0.1);
