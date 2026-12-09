@@ -19,6 +19,18 @@ export type PlayerTool = 'move' | 'measure' | 'template' | 'laser' | 'ping';
 export type MeasureShape = MeasureShapeKind;
 export type TemplateShape = 'line' | 'circle' | 'square' | 'cone';
 
+/**
+ * An area that lies as it was worked out, not as its two points say (an aura: Atlas's `placeAura` shape, the stepped square on
+ * a square grid, the ring of hexes on a hex grid): its outline rings, where a wall sweep starts, which way it lies and how far
+ * it reaches from there (Atlas's `ShapedArea` without its `contains`, which the rings give).
+ */
+export interface TemplateOutline {
+  origin: Point;
+  towards: Point;
+  reach: number;
+  rings: Point[][];
+}
+
 export interface TemplateMark {
   id: string;
   owner: string;
@@ -38,6 +50,8 @@ export interface TemplateMark {
   effect?: MeasureEffect;
   /** The measure lets the area pass walls (Atlas 0.19's `walls: false`); without it walls stop it. */
   uncut?: true;
+  /** The shape the area lies in where it is not the one its points say (an aura's: `auraShape.ts`); `start` is then its token's middle, `end` the spot of its far handle. */
+  outline?: TemplateOutline;
 }
 
 export type TemplateChange = { add: { shape: TemplateShape; start: Point; end: Point } } | { remove: string } | { clear: true };
@@ -57,10 +71,38 @@ export const LASER_FLUSH_MS = 50;
 /** How far from a template's edge a tap still hits it, in map pixels. */
 const TAP_SLACK = 6;
 
-type Shaped = Pick<TemplateMark, 'shape' | 'start' | 'end'> & Partial<Pick<TemplateMark, 'width' | 'ruler'>>;
+type Shaped = Pick<TemplateMark, 'shape' | 'start' | 'end'> & Partial<Pick<TemplateMark, 'width' | 'ruler' | 'outline'>>;
+
+/** Whether `point` lies in the area `rings` bound, by the even-odd rule (a hole is outside). */
+export function inRings(rings: ReadonlyArray<ReadonlyArray<Point>>, point: Point): boolean {
+  let inside = false;
+  for (const ring of rings) {
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const a = ring[i];
+      const b = ring[j];
+      if ((a.y > point.y) !== (b.y > point.y) && point.x < ((b.x - a.x) * (point.y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+    }
+  }
+  return inside;
+}
+
+/** An area that lies as its outline says, as Atlas's `ShapedArea`. */
+function outlineArea(outline: TemplateOutline): ShapedArea {
+  const bounds = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+  for (const ring of outline.rings) {
+    for (const { x, y } of ring) {
+      bounds.minX = Math.min(bounds.minX, x);
+      bounds.maxX = Math.max(bounds.maxX, x);
+      bounds.minY = Math.min(bounds.minY, y);
+      bounds.maxY = Math.max(bounds.maxY, y);
+    }
+  }
+  return { origin: outline.origin, towards: outline.towards, reach: outline.reach, rings: outline.rings, bounds, contains: (point) => inRings(outline.rings, point) } as ShapedArea;
+}
 
 /** A template's area as Atlas shapes it (`coneAngle` in radians); null for a thin line (a ruler's leg, a line without a width) and for one without a size. */
 export function templateArea(template: Shaped, coneAngle: number): ShapedArea | null {
+  if (template.outline && template.outline.rings.some((ring) => ring.length > 2)) return outlineArea(template.outline);
   if (template.ruler || (template.shape === 'line' && !(template.width !== undefined && template.width > 0))) return null;
   return shapedArea(
     { shape: template.shape, points: [template.start, template.end], ...(template.width !== undefined ? { width: template.width } : {}) },
@@ -82,7 +124,7 @@ export function templateHit(template: Shaped, point: Point, slack: number, coneA
   if (!area) return toSegment(point, template.start, template.end) <= slack;
   if (area.contains(point)) return true;
   if (!(slack > 0)) return false;
-  if (template.shape === 'circle') return Math.hypot(point.x - template.start.x, point.y - template.start.y) <= area.reach + slack;
+  if (template.shape === 'circle' && !template.outline) return Math.hypot(point.x - template.start.x, point.y - template.start.y) <= area.reach + slack;
   // Atlas's own points are untyped in the shared copy.
   const rings = area.rings as ReadonlyArray<readonly Point[]>;
   return rings.some((ring) => ring.some((corner, index) => toSegment(point, corner, ring[(index + 1) % ring.length]) <= slack));

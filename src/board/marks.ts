@@ -74,7 +74,7 @@ export class BoardMarks {
     clear(this.templates);
     this.gmLines = [];
     for (const template of list) {
-      const drawn = this.shape(template.shape, template.start, template.end, template.color, coneAngle, template.effect ? 0 : 0.18, template.ruler ? undefined : template.width, cuts.get(template.id), true);
+      const drawn = this.shape(template.shape, template.start, template.end, template.color, coneAngle, template.effect ? 0 : 0.18, template.ruler ? undefined : template.width, cuts.get(template.id) ?? template.outline?.rings, true);
       drawn.userData.gmOnly = template.gmOnly === true;
       this.templates.add(drawn);
       for (const child of drawn.children) if (child.userData.gmLine === true) this.gmLines.push(child);

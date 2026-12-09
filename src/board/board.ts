@@ -5765,7 +5765,7 @@ ${imagePath ?? ''}`;
   private measurePopoverView: MeasurePopover | null = null;
   /** The press that closed the popover, which the Measure tool then starts no measurement with. */
   private measureClosedBy: Event | null = null;
-  private measureSeen: { map: BoardMap; measures: unknown; tokens: unknown; preview: unknown; open: string | null } | null = null;
+  private measureSeen: { map: BoardMap; measures: unknown; tokens: unknown; marks: unknown; preview: unknown; open: string | null } | null = null;
   private stopMeasurePresses: (() => void) | null = null;
 
   /** Whether kept measurements take handles now (Atlas's `mayEditMeasure` for the board): the GM's board of a loaded map, in GM view, with Atlas able to delete. */
@@ -5793,8 +5793,8 @@ ${imagePath ?? ''}`;
     const preview = this.measurePreview;
     if (preview?.settled && (map.measures !== preview.settled.measures || performance.now() > preview.settled.until)) this.measurePreview = null;
     const seen = this.measureSeen;
-    if (!seen || seen.map !== map || seen.measures !== map.measures || seen.tokens !== map.tokens || seen.preview !== this.measurePreview || seen.open !== this.measureOpen) {
-      this.measureSeen = { map, measures: map.measures, tokens: map.tokens, preview: this.measurePreview, open: this.measureOpen };
+    if (!seen || seen.map !== map || seen.measures !== map.measures || seen.tokens !== map.tokens || seen.marks !== this.templateMarks || seen.preview !== this.measurePreview || seen.open !== this.measureOpen) {
+      this.measureSeen = { map, measures: map.measures, tokens: map.tokens, marks: this.templateMarks, preview: this.measurePreview, open: this.measureOpen };
       this.rebuildMeasureHandles(map);
     }
     this.measureHandles.step(pixel);
@@ -5805,7 +5805,10 @@ ${imagePath ?? ''}`;
     const preview = this.measurePreview;
     const editable = editableMeasures(map.measures).map((measure) => (preview?.id === measure.id ? { id: measure.id, record: { ...measure.record, points: preview.points } as typeof measure.record } : measure));
     const tokens = new Map(map.tokens.map((token) => [token.id, token]));
-    const spots = handleSpots(editable, map.tokens.map(({ id, x, y, size }) => ({ id, x, y, size })), map.grid.size);
+    // An aura's far handle stands on the outline it lies in (`auraShape.ts`), until its own drag shows it elsewhere.
+    const ends = new Map<string, { x: number; y: number }>();
+    for (const mark of this.templateMarks) if (mark.outline && preview?.id !== mark.id) ends.set(mark.id, mark.end);
+    const spots = handleSpots(editable, map.tokens.map(({ id, x, y, size }) => ({ id, x, y, size })), map.grid.size, ends);
     const items: HandleItem[] = [];
     for (const { id, record } of editable) {
       const spot = spots.get(id);

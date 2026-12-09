@@ -69,9 +69,10 @@ function tokenHolding(point: Place, tokens: readonly RimToken[], cell: number): 
  * Where the handles of `measures` stand (Atlas's `rimSpots` and `handlePlace`): a measurement that follows a token
  * lies around it, as the board draws it; the badge of one that lies on a token stands on the rim of the token's space,
  * the first where an aura's always stood and each further one of the same token a step along it, so that the token's
- * middle keeps the presses meant for the token. Others stand at their points.
+ * middle keeps the presses meant for the token. Others stand at their points. An aura's far handle stands in `ends`
+ * where it names one: on the outline it lies in (`auraShape.ts`), not on the circle its points say.
  */
-export function handleSpots(measures: readonly BoardMeasure[], tokens: readonly RimToken[], cell: number): Map<string, HandleSpot> {
+export function handleSpots(measures: readonly BoardMeasure[], tokens: readonly RimToken[], cell: number, ends: ReadonlyMap<string, Place> = new Map()): Map<string, HandleSpot> {
   const byId = new Map(tokens.map((token) => [token.id, token]));
   const spots = new Map<string, HandleSpot>();
   const taken = new Map<string, number>();
@@ -91,7 +92,8 @@ export function handleSpots(measures: readonly BoardMeasure[], tokens: readonly 
       origin = { x: bearer.x + (BADGE_DIRECTION.x * cos - BADGE_DIRECTION.y * sin) * rim, y: bearer.y + (BADGE_DIRECTION.x * sin + BADGE_DIRECTION.y * cos) * rim };
     }
     // An aura's far handle stands on its outline, the way its points lie: it changes how far the aura reaches (`auraReach`).
-    spots.set(id, { origin, end: placed.shape === 'ruler' || !second ? null : { x: second.x, y: second.y }, drags: aura === null });
+    const far = aura !== null ? ends.get(id) : undefined;
+    spots.set(id, { origin, end: far ? { x: far.x, y: far.y } : placed.shape === 'ruler' || !second ? null : { x: second.x, y: second.y }, drags: aura === null });
   }
   return spots;
 }

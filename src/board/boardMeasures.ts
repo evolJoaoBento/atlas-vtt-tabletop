@@ -15,6 +15,7 @@
 import { measureKind, measureToSpell, readExtra, spellToMeasure, type MeasureRecord } from '../../packages/atlas-host/src/spellMeasure';
 import { readMeasureEffect, type MeasureEffect } from '../atlasPort/app/measure/measureEffects';
 import type { MeasureShapeKind } from '../atlasPort/app/measure/measureTypes';
+import type { AuraMark } from './auraShape';
 import type { SpellChange, TemplateMark } from './playerTools';
 import { readSpellRules } from './spellRules';
 import { readSpell, readSpellAbout, type CastSpell } from './spells';
@@ -35,6 +36,8 @@ export interface MeasureLook {
   tokenAt?(tokenId: string): Place | null;
   /** Whether players do not see the token (hidden, or not on the map). Without it, every token is taken as seen. */
   unseen?(tokenId: string): boolean;
+  /** An aura (a measure that follows a token) as Atlas places it around its token (`auraShape.ts`); null where it has no place. Without it an aura is the circle its points hold, carried to its token. */
+  aura?(id: string, record: MeasureRecord): AuraMark | null;
 }
 
 const SHAPES: readonly string[] = ['ruler', 'circle', 'cone', 'square', 'line'];
@@ -125,7 +128,8 @@ export function marksOfMeasures(measures: readonly BoardMeasure[], look: Measure
     const kind = measureKind(kept);
     // A spell is drawn in 3D (`castsOfMeasures`).
     if (kind === 'spell') continue;
-    const record = placedMeasure(kept, look.tokenAt);
+    const aura = look.aura && followedToken(kept) !== null ? look.aura(id, kept) : null;
+    const record = aura ? kept : placedMeasure(kept, look.tokenAt);
     if (!record) continue;
     const effect = record.shape === 'ruler' ? undefined : readMeasureEffect(record.effect);
     const shared = {
@@ -138,6 +142,10 @@ export function marksOfMeasures(measures: readonly BoardMeasure[], look: Measure
       for (let leg = 0; leg + 1 < record.points.length; leg++) {
         marks.push({ id: `${id}:${leg}`, shape: 'line', start: { x: record.points[leg].x, y: record.points[leg].y }, end: { x: record.points[leg + 1].x, y: record.points[leg + 1].y }, ruler: true, ...shared });
       }
+      continue;
+    }
+    if (aura) {
+      marks.push({ id, shape: 'circle', start: aura.start, end: aura.end, outline: aura.outline, ...shared });
       continue;
     }
     const [start, end] = record.points;

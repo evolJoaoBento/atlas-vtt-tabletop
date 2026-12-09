@@ -11,11 +11,13 @@ import { DIE_COLOURS } from './dice/diceLook';
 import { parseMini, type LoadedMini } from './library';
 import { Board, type BoardHost } from './board/board';
 import type { AugmentedView, RoomPlace } from './board/augmented';
-import { boardFromScene, paintedRef, type PlayerSceneLike, type SceneBoard } from './board/sceneAdapter';
+import { boardFromScene, gridOf, paintedRef, type PlayerSceneLike, type SceneBoard } from './board/sceneAdapter';
 import { leaner, QUALITY, withLooks, type LayerLook, type MemoryMode, type Quality, type QualityPreset, type WallEdges } from './board/quality';
 import type { Sky } from './board/look';
 import { NO_FLIP } from './board/walls';
 import { readMeasureEffect } from './atlasPort/app/measure/measureEffects';
+import type { KeptAura } from './atlasPort/app/measure/measureTypes';
+import { AuraShapes, type AuraSetting } from './board/auraShape';
 import { framesAnew } from './board/playerView';
 import type { CameraKeep } from './board/camera';
 import { materialFromUrls, type LoadedMaterial } from './materials';
@@ -243,15 +245,35 @@ const clamp01 = (n: number): number => Math.min(1, Math.max(0, n));
  * The templates Connect sends as the board draws them: a look the board does not know is drawn plain and `uncut` counts only as
  * `true` (an area that passes walls), so a mark with a malformed field still reads and the rest beside it do too.
  */
-function readMarks(templates: readonly unknown[]): TemplateMark[] {
+function readMarks(templates: readonly unknown[], scene: PlayerSceneLike | null = null, auras: AuraShapes | null = null): TemplateMark[] {
+  const setting = scene && auras ? auraSettingOf(scene) : null;
+  const measures = (scene as { measures?: Record<string, { aura?: { token?: unknown; reach?: unknown }; points?: unknown } | undefined> } | null)?.measures;
   return (templates as Array<TemplateMark & { effect?: unknown; uncut?: unknown }>).map(({ effect, uncut, ...mark }) => {
     const look = readMeasureEffect(effect);
-    return { ...mark, ...(look ? { effect: look } : {}), ...(uncut === true ? { uncut: true as const } : {}) };
+    const told = setting && auras && measures && Object.hasOwn(measures, mark.id) ? measures[mark.id] : undefined;
+    // An aura lies as Atlas places it around its token (`auraShape.ts`), as the GM's board draws it, not as the circle Connect sent.
+    const aura = told && setting && auras && mark.shape === 'circle' && typeof told.aura?.token === 'string' && typeof told.aura.reach === 'number' && Array.isArray(told.points)
+      ? auras.mark(mark.id, { shape: 'circle', points: told.points, follows: told.aura.token, aura: told.aura.reach } as KeptAura, setting) : null;
+    return { ...mark, ...(look ? { effect: look } : {}), ...(uncut === true ? { uncut: true as const } : {}), ...(aura ? { start: aura.start, end: aura.end, outline: aura.outline } : {}) };
   });
+}
+
+/** What auras are placed from on a player's scene: its tokens, the grid they stand on (hidden or not) and the map's rules. */
+function auraSettingOf(scene: PlayerSceneLike): AuraSetting | null {
+  const measurement = (scene as { measurement?: { unitDistance?: unknown; diagonalRule?: unknown } }).measurement;
+  if (!measurement || typeof measurement.unitDistance !== 'number' || typeof measurement.diagonalRule !== 'string') return null;
+  const grid = gridOf(scene);
+  return {
+    tokens: new Map(Object.entries(scene.tokens).map(([id, token]) => [id, { x: token.x, y: token.y, size: token.size }] as const)),
+    grid: { type: grid.type, size: grid.size, offsetX: grid.offsetX, offsetY: grid.offsetY, snapToGrid: grid.enabled && grid.snap },
+    rules: { unitDistance: measurement.unitDistance, diagonalRule: measurement.diagonalRule as AuraSetting['rules']['diagonalRule'] },
+  };
 }
 
 class PlayerBoard implements PlayerBoardHandle {
   private readonly board: Board;
+  /** Where the scene's auras were placed last (`auraShape.ts`). */
+  private readonly auras = new AuraShapes();
   private scene: PlayerSceneLike | null = null;
   private extras: BoardExtras | null = null;
   private shown: SceneBoard | null = null;
@@ -330,6 +352,9 @@ class PlayerBoard implements PlayerBoardHandle {
     this.reload();
     // The GM's range marks the scene tells (Ranges rings, the range check), drawn by this reader's grid and rules.
     this.board.setToldRanges((this.scene as { ranges?: unknown } | null)?.ranges);
+    // A token that moved or grew takes its aura's shape with it, whichever of the scene and the marks came first.
+    const measures = (this.scene as { measures?: Record<string, { aura?: unknown }> } | null)?.measures;
+    if (!this.run && this.marks.templates && measures && Object.values(measures).some((measure) => measure?.aura)) this.board.receiveTemplates(readMarks(this.marks.templates, this.scene, this.auras));
   }
 
   setExtras(extras: BoardExtras | null): void {
@@ -450,7 +475,7 @@ class PlayerBoard implements PlayerBoardHandle {
     if (sceneId !== this.scene?.sceneId) return;
     this.marks.templates = templates;
     // The marks belong to the player's own scene: during a run they wait, and are drawn on it when it is back.
-    if (!this.run) this.board.receiveTemplates(readMarks(templates));
+    if (!this.run) this.board.receiveTemplates(readMarks(templates, this.scene, this.auras));
   }
 
   /** The latest templates and spells of the own scene, drawn again once the run is over (a run's scene shows none of them). */
@@ -478,7 +503,7 @@ class PlayerBoard implements PlayerBoardHandle {
   private drawMarks(): void {
     const id = this.scene?.sceneId;
     if (id === undefined) return;
-    if (this.marks.templates) this.board.receiveTemplates(readMarks(this.marks.templates));
+    if (this.marks.templates) this.board.receiveTemplates(readMarks(this.marks.templates, this.scene, this.auras));
     if (this.marks.spells) this.board.receiveSpells(id, this.marks.spells.list, this.marks.spells.asks);
   }
 

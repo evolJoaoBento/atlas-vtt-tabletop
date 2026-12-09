@@ -34,22 +34,25 @@ export interface MarkShape {
 }
 
 /** The mark's shape and what the walls leave of it; null for a ruler, a thin line and an area without a size. */
-export function markShape(mark: Pick<TemplateMark, 'shape' | 'start' | 'end' | 'width' | 'ruler' | 'uncut'>, coneAngle: number, walls: readonly BoardWall[], look: WallsLook): MarkShape | null {
+export function markShape(mark: Pick<TemplateMark, 'shape' | 'start' | 'end' | 'width' | 'ruler' | 'uncut' | 'outline'>, coneAngle: number, walls: readonly BoardWall[], look: WallsLook): MarkShape | null {
   const shaped = templateArea(mark, coneAngle);
   if (!shaped) return null;
   if (mark.uncut === true || walls.length === 0) return { shaped, cut: null };
-  const cut = cutArea(shaped, walls, look);
+  // An area that lies as its outline says is an aura: it lies where its token stands, and Atlas gives it no slack.
+  const cut = cutArea(shaped, walls, mark.outline ? { ...look, slack: 0 } : look);
   return { shaped, cut: cut === shaped ? null : cut };
 }
 
 /** The spell that stands for an area's shape: a column for a circle, a slab along its run for the rest. */
 function standIn(mark: TemplateMark, height: number, effect: Spell['effect'], coneAngle: number): Spell | null {
-  const run = Math.hypot(mark.end.x - mark.start.x, mark.end.y - mark.start.y);
+  // An area that lies as its outline says stands as a column about the middle of the outline, as far as it reaches; the footprint cuts it to the shape.
+  const around = mark.outline?.origin ?? mark.start;
+  const run = mark.outline ? mark.outline.reach : Math.hypot(mark.end.x - mark.start.x, mark.end.y - mark.start.y);
   if (!(run > 1e-3)) return null;
   const own = { yaw: 0, pitch: 0, roll: 0, angle: Math.PI / 2, ...(effect ? { effect } : {}) };
   if (mark.shape === 'circle') {
     // Stood up: a cylinder at a point whose own -z is the world's up, its middle half way up.
-    return { ...own, shape: 'cylinder', from: 'point', at: { x: mark.start.x, y: mark.start.y, h: height / 2 }, pitch: Math.PI / 2, size: run, length: height };
+    return { ...own, shape: 'cylinder', from: 'point', at: { x: around.x, y: around.y, h: height / 2 }, pitch: Math.PI / 2, size: run, length: height };
   }
   // A square is as thick as it is long, a cone as wide as it opens at its end, a line as wide as it says.
   const thick = mark.shape === 'square' ? run : mark.shape === 'cone' ? 2 * run * Math.tan(Math.min(coneAngle / 2, Math.PI / 2 - 0.05)) : mark.width ?? run / 4;

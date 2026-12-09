@@ -16,6 +16,8 @@ import type { BoardWall, Point } from './walls';
 export interface WallsLook {
   size?: { width: number; height: number } | null;
   cell?: number;
+  /** How near a wall an origin counts as on it, where not the usual (Atlas gives an area that lies where its token stands, an aura, none). */
+  slack?: number;
 }
 
 /** A twelfth of a cell and four pixels at least: how near a wall an origin counts as on it (Atlas's `wallSlack`, cells counted). */
@@ -38,7 +40,7 @@ export function stoppingWalls(walls: readonly BoardWall[], size?: WallsLook['siz
 /** `shaped` as the map's walls leave it: the area itself where no wall stands in its reach (`cutArea(...) === shaped`). */
 export function cutArea(shaped: ShapedArea, walls: readonly BoardWall[], look: WallsLook = {}): MeasureArea {
   if (walls.length === 0) return shaped;
-  return areaWithinWalls(shaped, stoppingWalls(walls, look.size) as never, wallSlack(look.cell));
+  return areaWithinWalls(shaped, stoppingWalls(walls, look.size) as never, look.slack ?? wallSlack(look.cell));
 }
 
 /** The rings of an area as plain floor points. */

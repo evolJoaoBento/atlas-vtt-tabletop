@@ -30,6 +30,7 @@ import type { MaterialLibrary } from '../materials';
 import { Board, GM_SPELL_OWNER, type BoardHost } from './board';
 import { isInstantaneous, readCastSpells, type CastSpell, type SpellAsk } from './spells';
 import { areaLightsOf, NO_AREA_LIGHTS } from './areaLights';
+import { AuraShapes } from './auraShape';
 import { castsOfMeasures, marksOfMeasures, measureWrite, spellWrite, type MeasureChange, type MeasureWrite } from './boardMeasures';
 import { readAtlasMeasureTool, writeAtlasMeasureTool } from './atlasMeasureTool';
 import type { MeasureToolOptions } from './measureOptions';
@@ -1333,6 +1334,9 @@ export class BoardView extends ItemView {
     }
   }
 
+  /** Where the map's auras were placed last (`auraShape.ts`). */
+  private readonly auraShapes = new AuraShapes();
+
   /**
    * The map's measures as the board shows them (`boardMeasures.ts`): Atlas's areas, kept rulers and templates flat on
    * the map, its spells in 3D, with the instantaneous ones going off. Read from the map alone, hosting or not; the
@@ -1357,7 +1361,15 @@ export class BoardView extends ItemView {
       tokenAt: (id: string) => { const token = tokens.get(id); return token ? { x: token.x, y: token.y } : null; },
       unseen: (id: string) => tokens.get(id)?.hidden !== false,
     };
-    board.receiveTemplates(marksOfMeasures(map.measures, { cell: map.grid.size, accent: MEASURE_ACCENT, ...look }));
+    // An aura lies as Atlas places it around its token (`placeAura`), as large as its token is now.
+    const measured = readMeasurement(this.rules.gridDefaults, map.rawGrid);
+    const auraSetting = {
+      tokens: new Map(map.tokens.map((token) => [token.id, { x: token.x, y: token.y, size: token.size }] as const)),
+      grid: { type: map.grid.type, size: map.grid.size, offsetX: map.grid.offsetX, offsetY: map.grid.offsetY, snapToGrid: map.grid.snap },
+      rules: { unitDistance: measured.unitDistance, diagonalRule: measured.diagonalRule },
+    };
+    this.auraShapes.keep(new Set(map.measures.map(({ id }) => id)));
+    board.receiveTemplates(marksOfMeasures(map.measures, { cell: map.grid.size, accent: MEASURE_ACCENT, ...look, aura: (id, record) => this.auraShapes.mark(id, record, auraSetting) }));
     const casts = castsOfMeasures(map.measures, look);
     board.receiveSpells(map.path, [...casts, ...this.flashes.map(({ cast }) => cast)], [], map.measuresElsewhere);
     // The light the areas give (Atlas's `measureLights`), on a lit map: none while no area is given one, and a cast spell's own stands as its rules' light.

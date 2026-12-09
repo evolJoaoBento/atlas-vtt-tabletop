@@ -471,7 +471,7 @@ export function boardFromScene(scene: PlayerSceneLike, given: BoardExtras | null
 }
 
 /** The grid players see; a hidden one still snaps (`measurement.snapGrid`), as the map's own does. */
-function gridOf(scene: PlayerSceneLike): BoardGrid {
+export function gridOf(scene: PlayerSceneLike): BoardGrid {
   const grid = scene.grid;
   const snap = scene.measurement.snapGrid ?? null;
   const numbers = grid?.cellNumbers ?? grid?.hexNumbers ?? null;
