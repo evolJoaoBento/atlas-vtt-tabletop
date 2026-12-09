@@ -21,6 +21,8 @@ import {
 import type { TrackerOffer } from './tokenWriter';
 import type { ConditionDefinition } from './conditions';
 import { conditionBadge } from './tokenMenu';
+import { cardConditionsOf, type ActiveCondition } from './cardConditions';
+import { createConditionBadge } from '../atlasPort/app/packages/components/shared/conditionBadgeElement';
 import type { BoardToken, TokenSettings } from './mapModel';
 import { at } from '../atlasPort/atlasText';
 import { t } from '../atlasPort/shims/i18n';
@@ -409,6 +411,8 @@ export class InitiativePanel {
     // A hidden token's entry, or one the GM hid, is left out of the players' list
     const hidden = token?.hidden === true || entry.hiddenFromPlayers === true;
     const name = token?.name || entry.name;
+    // Where no token on the map shows them (and, at true scale, on every card): the badges; all of them are the tooltip's rows
+    const conditions = cardConditionsOf(entry, token, this.host.conditions?.(), false);
     const classes = [
       'atlas-initiative-card',
       !compact && 'atlas-initiative-card--tile',
@@ -419,6 +423,7 @@ export class InitiativePanel {
       token?.offMap === true && 'atlas-initiative-card--off-map',
       entry.sitsOut && 'atlas-initiative-card--sitting-out',
       entry.delayed && 'atlas-initiative-card--delayed',
+      conditions.shown.length > 0 && 'atlas-initiative-card--conditions',
     ].filter(Boolean).join(' ');
     const card = this.el('div', classes, parent);
     card.setAttribute('role', 'listitem');
@@ -483,7 +488,7 @@ export class InitiativePanel {
       else this.number(entry, card);
     }
 
-    this.cardConditions(entry, token, card);
+    this.cardConditions(conditions.shown, card);
 
     // A combatant without a token has none to show.
     if (entry.tokenId !== undefined) {
@@ -619,29 +624,26 @@ export class InitiativePanel {
   }
 
   /**
-   * The conditions a card shows (Atlas's `CardConditions`, by `cardConditions`'s rule): where no token on the map shows them, a
-   * player at the table, an enemy added by name, a token kept beside the map. Three badges, then the rest as a count.
+   * The conditions a card shows (Atlas's `CardConditions`; which ones, by `cardConditions`'s rule): where no token on the map shows
+   * them, a player at the table, an enemy added by name, a token kept beside the map. Three badges, a valued condition's number in
+   * a pip on its badge, then the rest as a count.
    */
-  private cardConditions(entry: InitiativeEntry, token: BoardToken | undefined, parent: HTMLElement): void {
-    if (token !== undefined && token.offMap !== true) return;
-    const definitions = this.host.conditions?.();
-    if (!definitions || definitions.size === 0) return;
-    const shown = this.heldConditions(entry).flatMap((id) => { const condition = definitions.get(id); return condition ? [{ id, condition }] : []; });
-    if (shown.length === 0) return;
+  private cardConditions(conditions: readonly ActiveCondition[], parent: HTMLElement): void {
+    if (conditions.length === 0) return;
     const list = this.el('div', 'atlas-initiative-card__conditions', parent);
     list.setAttribute('role', 'list');
     list.setAttribute('aria-label', at('initiative.conditions'));
-    for (const { condition } of shown.slice(0, SHOWN_CARD_CONDITIONS)) {
+    for (const condition of conditions.slice(0, SHOWN_CARD_CONDITIONS)) {
       const slot = this.el('span', 'atlas-initiative-card__condition', list);
       slot.setAttribute('role', 'listitem');
       slot.setAttribute('aria-label', condition.name);
-      slot.appendChild(conditionBadge(this.doc, condition, CARD_CONDITION_SIZE));
+      createConditionBadge(slot, condition, CARD_CONDITION_SIZE);
     }
-    if (shown.length > SHOWN_CARD_CONDITIONS) {
-      const rest = shown.slice(SHOWN_CARD_CONDITIONS);
+    if (conditions.length > SHOWN_CARD_CONDITIONS) {
+      const rest = conditions.slice(SHOWN_CARD_CONDITIONS);
       const more = this.el('span', 'atlas-initiative-card__condition-more', list, `+${rest.length}`);
       more.setAttribute('role', 'listitem');
-      more.setAttribute('aria-label', rest.map(({ condition }) => condition.name).join(', '));
+      more.setAttribute('aria-label', rest.map(({ name }) => name).join(', '));
     }
   }
 

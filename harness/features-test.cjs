@@ -19295,6 +19295,41 @@ feature('card menu conditions', async ({ page, shot }) => {
   await cardMenuRestore(page);
 });
 
+// ---- Card badges (Atlas's CardConditions, ConditionBadge pip, CardConditionsTooltip, cardShowsConditions) ----
+/** The card-menu tracker plus C5 (no token, Exhaustion 3 and Poisoned) and C6 (no token, Exhaustion with no number kept: 1). */
+const cardBadgesTracker = async (page) => {
+  await cardMenuTracker(page);
+  await page.evaluate(() => {
+    const { board, panel } = window.boardTest;
+    const at = (id, n, fields) => ({ id, name: id, initiative: 10 - n, initiativeModifier: 0, imagePath: 'red.png', isActive: false, isNPC: true, order: 5 + n, ...fields });
+    board.map.initiative.entries.push(at('C5', 0, { conditions: ['c-exhaustion', 'c-poisoned'], conditionValues: { 'c-exhaustion': 3 } }), at('C6', 1, { conditions: ['c-exhaustion'] }));
+    panel.render();
+  });
+  await wait(300);
+};
+const badgeOf = (page, entry, index = 0) => page.evaluate(([entry, index]) => {
+  const badge = document.querySelectorAll(`.atlas-initiative-card[data-entry="${entry}"] .atlas-initiative-card__condition`)[index];
+  if (!badge) return null;
+  const pip = badge.querySelector('.atlas-condition-badge__value');
+  const box = badge.querySelector('.atlas-condition-badge').getBoundingClientRect();
+  const pipBox = pip?.getBoundingClientRect() ?? null;
+  return { label: badge.getAttribute('aria-label'), pip: pip ? pip.textContent : null, size: Math.round(box.width * 100) / 100, css: getComputedStyle(badge.querySelector('.atlas-condition-badge')).width, pipInside: pipBox ? pipBox.right > box.left && pipBox.left > box.left && pipBox.width > 4 : null };
+}, [entry, index]);
+
+feature('card badges pip', async ({ page, shot }) => {
+  await cardBadgesTracker(page);
+  const valued = await badgeOf(page, 'C5', 0);
+  check('card badges pip: a valued condition\'s badge carries its number in a pip, and its card names it "Exhaustion 3"', valued && valued.pip === '3' && valued.label === 'Exhaustion 3' && valued.pipInside === true, JSON.stringify(valued));
+  const plain = await badgeOf(page, 'C5', 1);
+  check('card badges pip: a condition without a number has no pip', plain && plain.pip === null && plain.label === 'Poisoned', JSON.stringify(plain));
+  const unset = await badgeOf(page, 'C6', 0);
+  check('card badges pip: a valued condition whose number was never set shows 1 (Atlas\'s conditionValue)', unset && unset.pip === '1' && unset.label === 'Exhaustion 1', JSON.stringify(unset));
+  check('card badges pip: the badges are 18 px, as Atlas draws them on a card', valued && valued.css === '18px', JSON.stringify(valued));
+  check('card badges pip: a card with badges is marked --conditions (its marks move to the free corner, as Atlas)', await page.locator('.atlas-initiative-card[data-entry="C5"].atlas-initiative-card--conditions').count() === 1 && await page.locator('.atlas-initiative-card[data-entry="C3"].atlas-initiative-card--conditions').count() === 0);
+  await shot('card-badges-pip');
+  await cardMenuRestore(page);
+});
+
 // ── The light a kept area gives (Atlas 0.19's `measureLights`): the areas' own lamps on the board, from the measures' `light` ──
 const areaLightHelpers = (page) => {
   const { tool, luma, lit } = zoneHelpers(page);
