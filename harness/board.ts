@@ -89,6 +89,7 @@ import type { PaletteHost } from '../src/palette/paletteHost';
 import { tabletopCommands } from '../src/palette/tabletopCommands';
 import { boardKey } from '../src/board/atlasTools';
 import { areaLightsOf, NO_AREA_LIGHTS } from '../src/board/areaLights';
+import { AuraShapes, auraSettingOfMap } from '../src/board/auraShape';
 import { marksOfMeasures, measureWrite, type BoardMeasure, type MeasureChange } from '../src/board/boardMeasures';
 import { DEFAULT_MEASURE_TOOL, readMeasureToolOptions, type MeasureToolOptions } from '../src/board/measureOptions';
 import { placeOnBoard, type BoardSpawnHost } from '../src/assets/boardTarget';
@@ -359,12 +360,17 @@ async function main(): Promise<void> {
   // Whether the pointer is a finger (Atlas's coarse pointer): the lighting peek's button is there only then.
   const pointer = { coarse: false };
   let keptMeasures: BoardMeasure[] = [];
+  const auraShapes = new AuraShapes();
   let nextMeasureId = 1;
   const syncKeptMeasures = (): void => {
     const shown = (board as unknown as { map: BoardMap }).map;
     shown.measures = keptMeasures;
     const tokens = new Map(shown.tokens.map((entry) => [entry.id, entry]));
+    const measured = host.measurement() as { unitDistance: number; diagonalRule: never };
+    const auraSetting = auraSettingOfMap(shown, { unitDistance: measured.unitDistance, diagonalRule: measured.diagonalRule });
+    auraShapes.keep(new Set(keptMeasures.map(({ id }) => id)));
     board.receiveTemplates(marksOfMeasures(keptMeasures, {
+      aura: (id, record) => auraShapes.mark(id, record, auraSetting),
       cell: shown.grid.size,
       accent: '#7c5cff',
       tokenAt: (id) => { const found = tokens.get(id); return found ? { x: found.x, y: found.y } : null; },

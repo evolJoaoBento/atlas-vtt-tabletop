@@ -19697,3 +19697,161 @@ feature('area light cost', async ({ page }) => {
   check('area light cost: telling the board the same lamps again costs next to nothing (under 0.05 ms)', built < 0.05, JSON.stringify(built));
   check('area light cost: one lit area among 300 costs within 2 ms of none per frame', one.median - none.median <= 2, JSON.stringify({ none, one }));
 });
+
+// An aura is drawn as Atlas places it (`placeAura`): on a square grid its token's cells grown by its reach (a stepped square under equidistant diagonals, which the
+// circle through its two points is not), recomputed from the token. Where the shapes are worked out is `tests/auraShape.test.ts`.
+const auraShapeHelpers = (page) => {
+  const { tool, luma, dark, keep, area } = areaLightHelpers(page);
+  const info = () => tool(() => { const { board } = window.boardTest; const token = board.map.tokens.find((one) => !one.hidden && !one.offMap) ?? board.map.tokens[0]; return { id: token.id, x: token.x, y: token.y, size: token.size, cell: board.map.grid.size }; });
+  /** The mean colour of 6 x 6 screen pixels at a map point on the ground. */
+  const rgb = async ([x, y]) => {
+    const p = await tool(([x, y]) => window.boardTest.project(x, y, 0), [x, y]);
+    const buf = await page.screenshot({ clip: { x: Math.round(p.x) - 3, y: Math.round(p.y) - 3, width: 6, height: 6 } });
+    return tool(async (b64) => { const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode(); const c = document.createElement('canvas'); c.width = 6; c.height = 6; const g = c.getContext('2d'); g.drawImage(img, 0, 0); const d = g.getImageData(0, 0, 6, 6).data; const m = [0, 0, 0]; for (let i = 0; i < d.length; i += 4) for (let k = 0; k < 3; k++) m[k] += d[i + k] / 36; return m; }, buf.toString('base64'));
+  };
+  const apart = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]);
+  const edit = () => tool(() => { const { modes, board, measureEdit } = window.boardTest; modes.on = true; modes.mode = 'play'; measureEdit.update = true; board.tools.select('move'); board.toolsChanged(); board.closeMeasurePopover(); });
+  /** The mark of an aura as the board holds it, and where its far handle stands. */
+  const markOf = (id) => tool((id) => {
+    const { board } = window.boardTest;
+    const mark = board.templateMarks.find((one) => one.id === id);
+    const end = board.measureHandles.places().find((place) => place.id === id && place.part === 'end');
+    if (!mark?.outline) return null;
+    const xs = mark.outline.rings.flat().map((p) => p.x), ys = mark.outline.rings.flat().map((p) => p.y);
+    const near = (p) => Math.min(...mark.outline.rings.flatMap((ring) => ring.map((a, i) => { const b = ring[(i + 1) % ring.length]; const run = (b.x - a.x) ** 2 + (b.y - a.y) ** 2; const t = run === 0 ? 0 : Math.max(0, Math.min(1, ((p.x - a.x) * (b.x - a.x) + (p.y - a.y) * (b.y - a.y)) / run)); return Math.hypot(p.x - (a.x + t * (b.x - a.x)), p.y - (a.y + t * (b.y - a.y))); })));
+    return { x: [Math.min(...xs), Math.max(...xs)], y: [Math.min(...ys), Math.max(...ys)], corners: mark.outline.rings[0].length, start: mark.start, end: mark.end, reach: mark.outline.reach, handle: end ? { x: end.x, y: end.y, off: near(end) } : null };
+  }, id);
+  const move = (id, over) => tool(([id, over]) => { const { board } = window.boardTest; const token = board.map.tokens.find((one) => one.id === id); board.changeToken(id, { ...token, ...over }); window.boardTest.setKeptMeasures(window.boardTest.keptMeasures()); window.boardTest.board.wake(true); }, [id, over]);
+  return { tool, luma, dark, keep, area, info, rgb, apart, edit, markOf, move };
+};
+
+feature('aura shape square', async ({ page, shot }) => {
+  const { tool, keep, area, info, rgb, apart, edit, markOf, move } = auraShapeHelpers(page);
+  await tool(() => { const { board } = window.boardTest; board.map.grid.snap = true; board.map.grid.type = 'square'; board.camera.goal.yaw = 0; board.camera.goal.pitch = 1.2; board.camera.goal.distance = 900; board.wake(true); });
+  const first = await info();
+  // The token stands on the middle of its cell, so its cell is whole under the aura's reach.
+  const cx = Math.floor(first.x / first.cell) * first.cell + first.cell / 2, cy = Math.floor(first.y / first.cell) * first.cell + first.cell / 2;
+  await move(first.id, { x: cx, y: cy, size: 1 });
+  await tool((p) => { const { board } = window.boardTest; board.camera.goal.target.x = p.x; board.camera.goal.target.z = p.y; board.camera.snap(); board.wake(true); }, { x: cx, y: cy });
+  await edit();
+  const cell = first.cell;
+  const corner = [cx - 2 * cell, cy - 2 * cell], past = [cx - 3 * cell, cy], inside = [cx - cell, cy];
+  await keep([]);
+  await wait(800);
+  const bare = { corner: await rgb(corner), past: await rgb(past), inside: await rgb(inside) };
+  await keep([area('halo', 'circle', [{ x: cx, y: cy }, { x: cx + cell / 2 + 2 * cell, y: cy }], { follows: first.id, aura: 10, color: '#ff2200' })]);
+  await wait(1000);
+  const placed = await markOf('halo');
+  check('aura shape square: the aura is the token\'s cell grown by two cells each way (its outline spans five cells, a stepped square)', !!placed && Math.abs(placed.x[0] - (cx - 2.5 * cell)) < 1 && Math.abs(placed.x[1] - (cx + 2.5 * cell)) < 1 && placed.corners === 4, JSON.stringify(placed));
+  const on = { corner: await rgb(corner), past: await rgb(past), inside: await rgb(inside) };
+  await shot('aura-shape-square');
+  check('aura shape square: the corner cell, outside the circle through its points, is washed (pixels)', apart(on.corner, bare.corner) > 12, JSON.stringify({ bare: bare.corner, on: on.corner }));
+  check('aura shape square: a cell inside is washed too, and the ground a cell past the edge is not (pixels)', apart(on.inside, bare.inside) > 12 && apart(on.past, bare.past) < 6, JSON.stringify({ bare, on }));
+  check('aura shape square: its far handle stands on the outline, the way its points lie (to the right)', !!placed?.handle && placed.handle.off < 1.5 && placed.handle.x > cx + 2 * cell, JSON.stringify(placed?.handle));
+  // The token grows: its aura with it, as it is now and not as it was last edited.
+  await move(first.id, { size: 2 });
+  await wait(900);
+  const grown = await markOf('halo');
+  check('aura shape square: a token that grows to size 2 widens its aura (seven cells across, the handle on the new edge)', !!grown && grown.x[1] - grown.x[0] > placed.x[1] - placed.x[0] + 1.5 * cell && grown.handle.off < 1.5 && grown.handle.x > placed.handle.x, JSON.stringify({ placed, grown }));
+  await shot('aura-shape-square-grown');
+  const farther = await rgb([cx - 3 * cell, cy]);
+  check('aura shape square: the ground that was past the edge is inside it now (pixels)', apart(farther, bare.past) > 12, JSON.stringify({ farther, bare: bare.past }));
+  await move(first.id, { size: 1 });
+  await wait(600);
+  // The token steps a cell: the aura with it.
+  await move(first.id, { x: cx + cell, y: cy });
+  await wait(900);
+  const stepped = await markOf('halo');
+  check('aura shape square: a token that steps a cell takes its aura and handle a cell along', !!stepped && Math.abs(stepped.x[0] - (placed.x[0] + cell)) < 1 && Math.abs(stepped.handle.x - (placed.handle.x + cell)) < 1 && stepped.handle.off < 1.5, JSON.stringify({ placed, stepped }));
+  await move(first.id, { x: cx, y: cy });
+  await keep([]);
+});
+
+feature('aura shape cut', async ({ page, shot }) => {
+  const { tool, keep, area, info, edit, markOf, move } = auraShapeHelpers(page);
+  await tool(() => { const { board } = window.boardTest; board.map.grid.snap = true; board.map.grid.type = 'square'; board.camera.goal.yaw = 0; board.camera.goal.pitch = 1.2; board.camera.goal.distance = 900; board.wake(true); });
+  const first = await info();
+  const cell = first.cell;
+  const cx = Math.floor(first.x / cell) * cell + cell / 2, cy = Math.floor(first.y / cell) * cell + cell / 2;
+  await move(first.id, { x: cx, y: cy, size: 1 });
+  await tool((p) => { const { board } = window.boardTest; board.camera.goal.target.x = p.x; board.camera.goal.target.z = p.y; board.camera.snap(); board.wake(true); }, { x: cx, y: cy });
+  await edit();
+  const wall = { id: 'cut', type: 'solid', p1: { x: cx + 1.2 * cell, y: cy - 6 * cell }, p2: { x: cx + 1.2 * cell, y: cy + 6 * cell }, direction: null, closed: true, locked: false, blocks: null, limited: false, chain: null };
+  await page.evaluate(async (add) => { const { board } = window.boardTest; await board.load({ ...board.map, walls: board.map.walls.filter((one) => one.id !== 'cut').concat([add]) }); window.boardTest.host.cutsMoved = () => {}; }, wall);
+  await keep([area('halo', 'circle', [{ x: cx, y: cy }, { x: cx + cell / 2 + 2 * cell, y: cy }], { follows: first.id, aura: 10, color: '#ff2200', effect: 'fire' })]);
+  await wait(1200);
+  const cuts = await page.evaluate(() => JSON.parse(JSON.stringify(window.boardTest.board.playersCuts())));
+  const inRing = (flat, x, y) => { let inside = false; for (let i = 0, j = flat.length - 2; i < flat.length; j = i, i += 2) { const ax = flat[i], ay = flat[i + 1], bx = flat[j], by = flat[j + 1]; if ((ay > y) !== (by > y) && x < ((bx - ax) * (y - ay)) / (by - ay) + ax) inside = !inside; } return inside; };
+  const told = cuts?.halo ?? [];
+  const xs = told.flatMap((ring) => ring.filter((_, i) => i % 2 === 0));
+  check('aura shape cut: the wall leaves the stepped shape, told to Connect by its id, stopping at the wall', told.length >= 1 && Math.max(...xs) <= cx + 1.2 * cell + 1 && Math.min(...xs) < cx - 2 * cell, JSON.stringify(cuts));
+  check('aura shape cut: the told cut holds the corner cell the circle would not reach, and not what lies past the wall', told.some((ring) => inRing(ring, cx - 2 * cell, cy - 2 * cell)) && !told.some((ring) => inRing(ring, cx + 2 * cell, cy)), JSON.stringify(told.map((ring) => ring.length)));
+  check('aura shape cut: the told cut stays within the point cap', told.reduce((n, ring) => n + ring.length / 2, 0) <= 600);
+  const volume = await page.evaluate(() => window.boardTest.board.areaState().map((a) => [a.id, a.effect, a.x.map(Math.round)]));
+  check('aura shape cut: its fire stands in 3D within the cut, not past the wall', volume.length === 1 && volume[0][2][1] <= cx + 1.2 * cell + 2 && volume[0][2][0] < cx - 2 * cell, JSON.stringify(volume));
+  await shot('aura-shape-cut');
+  await page.evaluate(async () => { const { board } = window.boardTest; await board.load({ ...board.map, walls: board.map.walls.filter((one) => one.id !== 'cut') }); });
+  await keep([]);
+});
+
+feature('aura shape hex and free', async ({ page, shot }) => {
+  const { tool, keep, area, info, edit, markOf, move } = auraShapeHelpers(page);
+  await tool(() => { const { board } = window.boardTest; board.map.grid.snap = true; board.map.grid.type = 'hex-vertical'; board.map.grid.size = 70; board.camera.goal.yaw = 0; board.camera.goal.pitch = 1.2; board.camera.goal.distance = 900; board.wake(true); });
+  const first = await info();
+  await edit();
+  const cell = 70;
+  await keep([area('halo', 'circle', [{ x: first.x, y: first.y }, { x: first.x + cell, y: first.y }], { follows: first.id, aura: 5, color: '#ff2200' })]);
+  await wait(900);
+  const hex = await markOf('halo');
+  check('aura shape hex: on a hex grid the aura of one cell is the ring of hexes round its token (seven hexes, eighteen corners)', !!hex && hex.corners === 18, JSON.stringify(hex));
+  check('aura shape hex: its far handle stands on that outline', !!hex?.handle && hex.handle.off < 1.5, JSON.stringify(hex?.handle));
+  await shot('aura-shape-hex');
+  await keep([area('halo', 'circle', [{ x: first.x, y: first.y }, { x: first.x + cell, y: first.y }], { follows: first.id, aura: 10, color: '#ff2200' })]);
+  await wait(700);
+  const wide = await markOf('halo');
+  check('aura shape hex: two cells reach further (nineteen hexes, thirty corners)', !!wide && wide.reach > hex.reach && wide.corners === 30, JSON.stringify(wide));
+  // Tokens stand anywhere (Snap off): the circle that far from the token's edge.
+  await tool(() => { const { board } = window.boardTest; board.map.grid.type = 'square'; board.map.grid.snap = false; });
+  await move(first.id, { x: first.x + 13, y: first.y + 9 });
+  await wait(900);
+  const free = await markOf('halo');
+  const rim = (first.size * 2 - 1) * cell / 2;
+  check('aura shape free: with Snap off the aura is the circle two cells past the token\'s edge, round the token where it stands', !!free && free.corners > 12 && Math.abs(free.reach - (rim + 2 * cell)) < 2 && Math.abs(free.start.x - (first.x + 13)) < 1 && free.handle.off < 1.5, JSON.stringify(free));
+  await shot('aura-shape-free');
+  await move(first.id, { x: first.x, y: first.y });
+  await tool(() => { const { board } = window.boardTest; board.map.grid.snap = true; });
+  await keep([]);
+});
+
+// A Connect player's board places a told aura itself, from its scene's tokens, grid and rules, and again when its token moves or grows.
+playerFeature('aura shape player', async ({ page, shot }) => {
+  const read = () => page.evaluate(() => {
+    const t = window.playerTest;
+    const mark = t.board.templateMarks.find((one) => one.id === 'halo');
+    if (!mark) return null;
+    let minX = Infinity, maxX = -Infinity, loops = 0;
+    const group = t.board.marks.templates.children[0];
+    if (group) group.traverse((node) => { if (node.isLineLoop) { loops++; const at = node.geometry.getAttribute('position'); for (let i = 0; i < at.count; i++) { minX = Math.min(minX, at.getX(i)); maxX = Math.max(maxX, at.getX(i)); } } });
+    return { outline: !!mark.outline, corners: mark.outline?.rings[0].length ?? 0, start: mark.start, end: mark.end, drawn: [minX, maxX], loops };
+  });
+  const tell = (token) => page.evaluate((token) => {
+    const t = window.playerTest;
+    const scene = { ...t.scene, tokens: { ...t.scene.tokens, mine: { ...t.scene.tokens.mine, ...token } }, measures: { halo: { shape: 'circle', points: [{ x: 385, y: 385 }, { x: 385 + 175, y: 385 }], aura: { token: 'mine', reach: 10 }, color: '#ff2200' } } };
+    t.handle.setScene(scene);
+    t.handle.receiveTemplates('s1', [{ id: 'halo', owner: 'gm', shape: 'circle', start: { x: 385, y: 385 }, end: { x: 560, y: 385 }, color: '#ff2200', kind: 'area' }]);
+    return new Promise((resolve) => setTimeout(resolve, 600));
+  }, token);
+  await tell({});
+  const first = await read();
+  check('aura shape player: a told aura is the token\'s cell grown two cells (a stepped square of five cells), as the GM\'s board draws it', !!first && first.outline && first.corners === 4 && Math.abs(first.drawn[0] - 210) < 1 && Math.abs(first.drawn[1] - 560) < 1, JSON.stringify(first));
+  await shot('aura-shape-player');
+  // Its token steps a cell and then grows: the scene alone says so (the templates are not told again).
+  await page.evaluate(() => { const t = window.playerTest; t.handle.setScene({ ...t.scene, tokens: { ...t.scene.tokens, mine: { ...t.scene.tokens.mine, x: 455 } }, measures: { halo: { shape: 'circle', points: [{ x: 385, y: 385 }, { x: 560, y: 385 }], aura: { token: 'mine', reach: 10 }, color: '#ff2200' } } }); });
+  await wait(600);
+  const stepped = await read();
+  check('aura shape player: the token steps a cell and its aura goes with it', !!stepped && Math.abs(stepped.drawn[0] - 280) < 1 && Math.abs(stepped.drawn[1] - 630) < 1, JSON.stringify(stepped));
+  await tell({ size: 2 });
+  const grown = await read();
+  check('aura shape player: the token grows to size 2 and its aura widens (seven cells across)', !!grown && Math.abs((grown.drawn[1] - grown.drawn[0]) - 490) < 1, JSON.stringify(grown));
+  await page.evaluate(() => window.playerTest.handle.receiveTemplates('s1', []));
+});
