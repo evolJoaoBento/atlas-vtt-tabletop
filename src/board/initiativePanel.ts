@@ -88,6 +88,12 @@ export interface InitiativePanelHost {
   clear?(): void;
   /** The map's conditions by id (the collection's), as Atlas's `useMapConditions` gives them; none or absent: no Conditions row, no badges. */
   conditions?(): ReadonlyMap<string, ConditionDefinition>;
+  /**
+   * Whether players see the TV at true scale (Atlas's `useTrueScale`: its player window open, its table TV set to true scale and its
+   * screen fitted), when miniatures stand on the glass and cover the tokens' badges, so every card shows its conditions
+   * (`cardShowsConditions`). The board's player view is no such TV: absent, as false.
+   */
+  trueScale?(): boolean;
   /** Puts a combatant kept beside the map on it (Atlas's `placeCombatantOnMap`); absent where the board cannot. */
   placeOnMap?(tokenId: string): void;
   /** Shows the statblock of the combatant beside its card until a press outside it (Atlas's `previewEntry`); absent where the board cannot. */
@@ -425,7 +431,7 @@ export class InitiativePanel {
     const hidden = token?.hidden === true || entry.hiddenFromPlayers === true;
     const name = token?.name || entry.name;
     // Where no token on the map shows them (and, at true scale, on every card): the badges; all of them are the tooltip's rows
-    const conditions = cardConditionsOf(entry, token, this.host.conditions?.(), false);
+    const conditions = cardConditionsOf(entry, token, this.host.conditions?.(), this.host.trueScale?.() === true);
     const classes = [
       'atlas-initiative-card',
       !compact && 'atlas-initiative-card--tile',

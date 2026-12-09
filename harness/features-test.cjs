@@ -19395,6 +19395,23 @@ feature('card badges tooltip', async ({ page, shot }) => {
   await cardMenuRestore(page);
 });
 
+feature('card badges true scale', async ({ page, shot }) => {
+  await cardBadgesTracker(page);
+  const heroBadges = () => page.locator('.atlas-initiative-card[data-entry="Hero"] .atlas-initiative-card__condition').count();
+  check('card badges true scale: players not at true scale: a token on the map shows its conditions on the map, its card draws none', (await heroBadges()) === 0);
+  await page.evaluate(() => { window.boardTest.cardBadgesLook.trueScale = true; window.boardTest.panel.render(); });
+  await wait(300);
+  const on = await page.evaluate(() => [...document.querySelectorAll('.atlas-initiative-card[data-entry="Hero"] .atlas-initiative-card__condition')].map((b) => b.getAttribute('aria-label')));
+  check('card badges true scale: at true scale a token on the map has its conditions on its card too (miniatures cover the badges)', on.join() === 'Poisoned,Frightened' && await page.locator('.atlas-initiative-card[data-entry="Hero"].atlas-initiative-card--conditions').count() === 1, JSON.stringify(on));
+  check('card badges true scale: the cards of combatants with no token still show theirs', await page.locator('.atlas-initiative-card[data-entry="C5"] .atlas-initiative-card__condition').count() === 2);
+  check('card badges true scale: a card with no conditions still draws none', await page.locator('.atlas-initiative-card[data-entry="C2"] .atlas-initiative-card__conditions').count() === 0);
+  await shot('card-badges-true-scale');
+  await page.evaluate(() => { window.boardTest.cardBadgesLook.trueScale = false; window.boardTest.panel.render(); });
+  await wait(200);
+  check('card badges true scale: back off, the token\'s card draws none again', (await heroBadges()) === 0);
+  await cardMenuRestore(page);
+});
+
 // ── The light a kept area gives (Atlas 0.19's `measureLights`): the areas' own lamps on the board, from the measures' `light` ──
 const areaLightHelpers = (page) => {
   const { tool, luma, lit } = zoneHelpers(page);
