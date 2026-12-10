@@ -1,11 +1,11 @@
 {
   "connect": {
-    "commit": "46e76c83305dde7aa8ec326721cc02d71472ce35"
+    "commit": "b04f5fea533e7a1e3e2bdc8fe701661f5beebe8d"
   },
   "files": {
     "packages/atlas-shared/README.md": "4fde8a0601b6ef91d03051dbbda39e0faecf5ada86f9c7ccbad71308c6b70c5e",
-    "packages/atlas-shared/SOURCE.json": "6371b3a9abcf277e52b611097ff290b36d323b0a843e761cf1822a3ef94f456a",
-    "packages/atlas-shared/files.mjs": "4f5d82aba55449533a45e55b072cd05ecca0f040c69a9cb1cf19aad1f338b57b",
+    "packages/atlas-shared/SOURCE.json": "773a9a2347eae5275dc8d51146a559edf6f1a77d72a02d221ca20b2b08d04405",
+    "packages/atlas-shared/files.mjs": "672312c5c60db7327866ae8619bcb0d9e52749a9d8c945c97cc4ac3a58fc6e71",
     "packages/atlas-shared/src/app/annotations/annotationFit.ts": "8ea3b5221956f77a60d4d5a99f795a02ba6c8f9c7474e7767198d36b6fdc8774",
     "packages/atlas-shared/src/app/annotations/annotationList.ts": "b4157a569ba0d8fe4c98802bf34157be1b6628b811db76679d81d53c24d5cac7",
     "packages/atlas-shared/src/app/annotations/annotationTypes.ts": "12c331b49fc802011c4f9b5ecd833a87e99bb956335caf915165c4a782355666",
@@ -63,6 +63,16 @@
     "packages/atlas-shared/src/app/measure/tokenHeight.ts": "51346f074d63147c225af3e97bce009b7eaffd540f9cadbe326d0ff32d190b73",
     "packages/atlas-shared/src/app/measure/turnMoves.ts": "a319709be5726a3ad20c0ad3a8bf1bd6e7550acaa6cbf72d45bef47872287a31",
     "packages/atlas-shared/src/app/pixi/liquids/glsl/noiseGlsl.ts": "fe7ed82e3bd3d29d67c56583aa7d70ac530d396dcb1b3cb6729d2b61d2084848",
+    "packages/atlas-shared/src/app/pixi/liquids/liquidField.ts": "71e62db94d4e3cdb919297e5d89d060025e8b44980740335dcf65f6b12ccb48d",
+    "packages/atlas-shared/src/app/pixi/measure/effects/effectMotion.ts": "d504801dc44ab1ceb487a214a306bc372ffab866f5905c54db05ea6b6870298b",
+    "packages/atlas-shared/src/app/pixi/measure/effects/effectPieces.ts": "f1d4e7695c34602391b5d1322a9d1bec97e0cf72bfbd985018cbd5b26318cc79",
+    "packages/atlas-shared/src/app/pixi/measure/effects/glsl/effectGlsl.ts": "81ecf635074ebf3a6debf8a937e6c53395d84b66e6361af59e8895aa9cb72e18",
+    "packages/atlas-shared/src/app/pixi/measure/effects/glsl/fireGlsl.ts": "e777a66a730e9f81c917e49d6b3ed3a15b8c77846166b5ba530325fdbeb48a51",
+    "packages/atlas-shared/src/app/pixi/measure/effects/glsl/frostGlsl.ts": "144bbce00277f79c3d98a94c2874c37a1822717a2728ccef88ef43f819a1a6a3",
+    "packages/atlas-shared/src/app/pixi/measure/effects/glsl/lightningGlsl.ts": "504436555cfa95746dc82935dc673dc973a27eb532a342bc8f3b22e5332a958a",
+    "packages/atlas-shared/src/app/pixi/measure/effects/glsl/mistGlsl.ts": "ed55886fe54fb625f5d53017f53bfa6b9fde566646d1657b562482bbda4a491f",
+    "packages/atlas-shared/src/app/pixi/measure/effects/glsl/radianceGlsl.ts": "95ed30c0b487698c213ea9d74fd4b762f9f58c33df2f1437930a1c42cb1d5afc",
+    "packages/atlas-shared/src/app/pixi/measure/effects/glsl/shadowGlsl.ts": "7dc81126feb16bbbc3ba74c8d2168140d69a82a15363dd054e1c11bd62f1f25c",
     "packages/atlas-shared/src/app/pixi/mosaicCanvas/video/mapVideoPlayback.ts": "fc8389583d52172ea8fbcb6c7672ac8786aaad93ce681a7f52f8cc609817f29b",
     "packages/atlas-shared/src/app/pixi/token-renderer/tokenSizing.ts": "2fcc173c1f366cdfa77a8d8bdc63160b051368f508addd43cbb5a7e0f6f1a190",
     "packages/atlas-shared/src/app/pixi/tokenPlacement/placementLayout.ts": "3536a4eac95fe0caca142e30fa05a4709c5b488600a8027ce1c9d7ad332a0a27",
@@ -111,11 +121,12 @@
     "packages/atlas-shared/src/app/types/widgetTypes.ts": "f5f3f1bf858e266d7cdddc7e2a64bb46862b159e8cee19e774247ed768c42aa8",
     "packages/atlas-shared/src/app/types.ts": "6e93ceedb5f1742f6ef62c3da047b19e3e072404783d8b167807dcb7fa3dff34",
     "packages/atlas-shared/src/app/utils/guards.ts": "af78063eb349833a8a26a5fb34c8627342a914278089bc999d92a57b97df362a",
+    "packages/atlas-shared/src/app/utils/hashing.ts": "0d4d69d1d67d4cf3043bcc1332397f2148589497880d74a8343c7e099b6b1c08",
     "packages/atlas-shared/src/app/utils/hexColor.ts": "dba01c8dbf894a30193ec6e34908dfca2909e64189264e5dc40d97fdf52d5b4f",
     "packages/atlas-shared/src/app/vision/measureOrigin.ts": "5ebe282e7eccdd15d1693cafee6328a9c9d03bfb6e2599294ac88831808c774b",
     "packages/atlas-shared/src/app/vision/polygonBounds.ts": "55da528b77eee1424b754f78e632bf934a24228f58d10297e6905e325e496a93",
-    "packages/atlas-shared/src/app/vision/visibility.ts": "39641f0ed0b48a285514552ac66c2d90d7513ae2cb305da29dd1ef50c5d11ca2",
-    "packages/atlas-shared/src/index.ts": "097b317e9fd9b282a970eb1dd759a040659240a2991c35f5a4ff19fb25087df5",
+    "packages/atlas-shared/src/app/vision/visibility.ts": "46861fb3958f2b9ec76078bb772c7d5465f4e9452521bc61e243c9160d39394c",
+    "packages/atlas-shared/src/index.ts": "5b2f869c6db1aa099e52c9e529ecd37819b535c798ab776cb1d6b6402bf761d1",
     "packages/atlas-host/src/atlasFloor.ts": "405449d94ce817cec153c2e3b33e9d242bd096b518bfbf2940b2be5224aa911b",
     "packages/atlas-host/src/atlasHost.ts": "ea9e9e57b63f76411c7ff52297674a13115669c41ab05a96ec0a759a7f855488",
     "packages/atlas-host/src/hostLeaf.ts": "2aee06b918ec52d289f257b5d96f7df344c1f3d45b448dbd3350de447f19de8d",
@@ -135,6 +146,6 @@
     "packages/atlas-host/src/sheets/templateSheets.ts": "f097aaa600f5b946d89c80d4c51d0ee1d351f57a997826f1092bb181e2e00968",
     "packages/atlas-host/src/spellMeasure.ts": "38e26a2689d5712ac4232389499730a6faff6efb4fcc940cdd3490c3437bb687",
     "packages/atlas-host/src/wake.ts": "28986ec0911ac5e18b9cab496d71f8ad56f2f22c2a05edc2e4b70b8c77798cb2",
-    "src/connectWire.ts": "b8b2ac07054da262530142c591730d79de17b7b08c9c2e73765606cd6c05b229"
+    "src/connectWire.ts": "cf9c5fbae4982442c67ba640b1c1df48eff3fd59fc757602fce59cea8ca69053"
   }
 }
