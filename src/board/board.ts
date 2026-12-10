@@ -1090,6 +1090,8 @@ export class Board {
   /** What each drawing laid on the board was laid from: it, its place in the order and the ground under it. */
   private readonly inkKeys = new WeakMap<InkPiece, string>();
   private inkGroundKey = '';
+  /** The shapes' surface the range marks were last worked out on (`inkGround().key`). */
+  private rangesGroundKey = '';
   /** The grid's numbered cells, and the cell under the pointer with its highlight and label. */
   private cells: CellNumbers = { at: () => null };
   hoveredCell: string | null = null;
@@ -2425,6 +2427,8 @@ export class Board {
     // The walls stand on the shapes' surface: they are built again where the shapes changed.
     const standing = this.inkGround().key;
     if (standing !== this.wallsGroundKey) { this.wallsGroundKey = standing; this.wallsDirty = true; }
+    // The range marks lie on the shapes' tops: worked out again where the shapes changed (and the shown level, which brings its own).
+    if (standing !== this.rangesGroundKey) { this.rangesGroundKey = standing; this.syncRanges(); }
     // The tokens' stands are found again (they stand on the shapes).
     this.propsVersion += 1;
     this.shapesView.update(this.drawnShapes, {
@@ -5616,17 +5620,17 @@ ${imagePath ?? ''}`;
       if (this.ranges.shown) { this.ranges.clearRings(); this.ranges.clearCheck(); this.rangeKeys = { rings: '', check: '' }; this.wake(); }
       return;
     }
-    const key = JSON.stringify([told, grid, this.rangeSettings()]);
+    const key = JSON.stringify([told, grid, this.rangeSettings(), this.rangesGroundKey]);
     if (key === this.rangeKeys.rings && this.ranges.shown) return;
     this.rangeKeys = { rings: key, check: key };
     const settings = this.rangeSettings();
     const shaped = told.loose ? { ...grid, snapToGrid: false } : grid;
     const color = told.color ?? accent(this.container);
-    if (told.rings) this.ranges.showRings(told.rings.at, told.rings.rings.map((ring) => ({ name: ring.label, label: ring.label, reach: ring.reach, color: ring.color ?? null })), shaped, settings.diagonalRule, color, grid.size);
+    if (told.rings) this.ranges.showRings(told.rings.at, told.rings.rings.map((ring) => ({ name: ring.label, label: ring.label, reach: ring.reach, color: ring.color ?? null })), shaped, settings.diagonalRule, color, grid.size, this.rangeGround());
     else this.ranges.clearRings();
     if (told.check) {
       const place = (at: { x: number; y: number; size?: number }): PlacedToken => ({ x: at.x, y: at.y, size: at.size ?? 1, elevation: 0 });
-      this.ranges.showCheck(place(told.check.from), place(told.check.to), shaped, settings as never, color, grid.size, told.check.text);
+      this.ranges.showCheck(place(told.check.from), place(told.check.to), shaped, settings as never, color, grid.size, told.check.text, this.rangeGround());
     } else this.ranges.clearCheck();
     this.wake();
   }
@@ -5655,6 +5659,12 @@ ${imagePath ?? ''}`;
     this.rangeKeys = { rings: '', check: '' };
     this.rangeOrigins = { rings: null, check: null };
     this.wake();
+  }
+
+  /** The raised shapes' surface the range marks follow; null on flat ground (the marks are then drawn as they always were). */
+  private rangeGround(): { height: (x: number, y: number) => number; step: number } | null {
+    const ground = this.inkGround();
+    return ground.height ? { height: ground.height, step: ground.step } : null;
   }
 
   private rangeColor(): string {
@@ -5693,9 +5703,9 @@ ${imagePath ?? ''}`;
       return;
     }
     const color = this.rangeColor();
-    const key = JSON.stringify([origin, grid, settings, rings, color]);
+    const key = JSON.stringify([origin, grid, settings, rings, color, this.rangesGroundKey]);
     if (key === this.rangeKeys.rings && this.ranges.ringsShown) return;
-    if (!this.ranges.showRings(origin, rings, grid, settings.diagonalRule, color, grid.size)) { this.rangeTarget = null; this.drawRangeRings(); return; }
+    if (!this.ranges.showRings(origin, rings, grid, settings.diagonalRule, color, grid.size, this.rangeGround())) { this.rangeTarget = null; this.drawRangeRings(); return; }
     this.rangeKeys.rings = key;
     this.rangeOrigins.rings = originKept(this.rangeOrigins.rings, tokenIds, () => (id) => this.playersSeeToken(id));
     this.wake();
@@ -5721,9 +5731,9 @@ ${imagePath ?? ''}`;
     }
     const settings = this.rangeSettings();
     const color = this.rangeColor();
-    const key = JSON.stringify([pair, grid, settings, color]);
+    const key = JSON.stringify([pair, grid, settings, color, this.rangesGroundKey]);
     if (key === this.rangeKeys.check && this.ranges.checkShown) return;
-    this.ranges.showCheck(pair.from, pair.to, grid, settings as never, color, grid.size);
+    this.ranges.showCheck(pair.from, pair.to, grid, settings as never, color, grid.size, null, this.rangeGround());
     this.rangeKeys.check = key;
     this.rangeOrigins.check = originKept(this.rangeOrigins.check, [ids[0]!, this.rangeHovered!], () => (id) => this.playersSeeToken(id));
     this.wake();

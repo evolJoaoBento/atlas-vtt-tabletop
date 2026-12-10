@@ -19196,6 +19196,82 @@ feature('ranges polish check above', async ({ page, shot }) => {
   await shot('ranges-polish-check-above');
 });
 
+feature('ranges ground', async ({ page, shot }) => {
+  // The rings and the check lie on the height of what they cross: a raised shape's top, the floor off it; redrawn when a shape changes.
+  await polishStart(page, true);
+  await page.evaluate(() => { window.boardTest.host.setSnap('tokens', true); window.boardTest.board.refresh(); });
+  await page.evaluate(() => window.boardTest.board.select('hero'));
+  await polishCamera(page, 1900, 0.8, { x: 330, z: 330 });
+  await wait(200);
+  await page.mouse.move(...Object.values(await rangesAt(page, 'gob')));
+  const BOXES = [[20, 150, 130, 450], [350, 200, 450, 450]];
+  /** Every point of the marks' lines as drawn: its place and height (the lift of the mesh taken off), by kind. */
+  const lines = () => page.evaluate((boxes) => {
+    const { board } = window.boardTest;
+    const ranges = board.ranges;
+    const read = (group) => {
+      const mesh = group.children.find((child) => child.isMesh);
+      if (!mesh) return null;
+      const position = mesh.geometry.getAttribute('position');
+      const points = [];
+      for (let i = 0; i < position.count; i += 2) points.push({ x: position.getX(i), h: position.getY(i), z: position.getZ(i) });
+      return { points, own: mesh.geometry.userData.own === true, lift: mesh.position.y, dashAt: [...mesh.geometry.getAttribute('dashAt').array] };
+    };
+    const inside = (p, margin) => boxes.some(([x0, y0, x1, y1]) => p.x >= x0 + margin && p.x <= x1 - margin && p.z >= y0 + margin && p.z <= y1 - margin);
+    const outside = (p) => boxes.every(([x0, y0, x1, y1]) => p.x < x0 - 2 || p.x > x1 + 2 || p.z < y0 - 2 || p.z > y1 + 2);
+    const near = (p) => boxes.some(([x0, y0, x1, y1]) => p.x >= x0 - 2.5 && p.x <= x1 + 2.5 && p.z >= y0 - 2.5 && p.z <= y1 + 2.5);
+    const summarise = (one) => one && {
+      count: one.points.length, own: one.own, lift: one.lift,
+      // Every point above the floor stands at 70 and on a shape; every point off the shapes is at 0.
+      wrongHigh: one.points.filter((p) => p.h > 0 && (Math.abs(p.h - 70) > 0.01 || !near(p))).length,
+      wrongLow: one.points.filter((p) => outside(p) && p.h !== 0).length,
+      tops: one.points.filter((p) => p.h > 0).length,
+      // Stretches at 70 whose middle is over a shape, and risers: two points at one place at two heights.
+      spans: one.points.filter((p, i) => i > 0 && p.h === 70 && one.points[i - 1].h === 70 && inside({ x: (p.x + one.points[i - 1].x) / 2, z: (p.z + one.points[i - 1].z) / 2 }, 0)).length,
+      risers: one.points.filter((p, i) => i > 0 && p.x === one.points[i - 1].x && p.z === one.points[i - 1].z && p.h !== one.points[i - 1].h).length,
+      total: Math.max(0, ...one.dashAt.filter((_, i) => i % 2 === 1)),
+    };
+    const rings = ranges.ringGroup.children.filter((child) => child.isGroup).map((group) => summarise(read(group)));
+    const checkGroup = ranges.checkGroup.children.find((child) => child.isGroup);
+    const check = checkGroup ? summarise(read(checkGroup)) : null;
+    const sprites = [...ranges.ringGroup.children, ...ranges.checkGroup.children].filter((child) => child.isSprite).map((s) => ({ y: s.position.y, ground: board.groundAt(s.position.x, s.position.z) }));
+    return { rings, check, sprites, ground: ranges.ground !== null, memo: ranges.heights.size };
+  }, BOXES);
+  const flat = await lines();
+  check('ranges ground: on a map with no raised shape every point of the rings and the check is at 0 and none of the ground is read (as it always was)', flat.rings.length === 2 && flat.rings.every((r) => r.tops === 0) && flat.ground === false && flat.memo === 0, JSON.stringify(flat));
+  // A raised shape under the rings (their left side) and one under the check: they are drawn again.
+  await page.evaluate((boxes) => {
+    const { board, shapes } = window.boardTest;
+    shapes.length = 0;
+    boxes.forEach(([x0, y0, x1, y1], at) => shapes.push({ id: 'box' + at, outline: [{ x: x0, y: y0, h: 1 }, { x: x1, y: y0, h: 1 }, { x: x1, y: y1, h: 1 }, { x: x0, y: y1, h: 1 }], inner: [], sides: true }));
+    board.refresh();
+  }, BOXES);
+  await wait(300);
+  await page.mouse.move(60, 330);
+  await wait(100);
+  await page.mouse.move(...Object.values(await rangesAt(page, 'gob')));
+  await wait(300);
+  const raised = await lines();
+  const moveRing = raised.rings[0];
+  check('ranges ground: the ring\'s line over a raised shape runs at its top (70) and off it at the floor, redrawn when the shape was put under it', !!moveRing && moveRing.spans > 0 && moveRing.wrongHigh === 0 && moveRing.wrongLow === 0, JSON.stringify(raised.rings));
+  check('ranges ground: the height steps where the shape\'s side is, by risers (two points at one place): the line goes up the side', moveRing.risers === 2 && moveRing.tops === 2, JSON.stringify(moveRing));
+  check('ranges ground: the check, drawn over the shape between the tokens, runs at 70 on it and at 0 off it, and is dashed by its whole length', !!raised.check && raised.check.own && raised.check.spans > 0 && raised.check.risers === 2 && raised.check.wrongHigh === 0 && raised.check.wrongLow === 0 && raised.check.total > 50, JSON.stringify(raised.check));
+  check('ranges ground: the lines keep their lift over the point\'s height and the labels stand at the height under them', raised.rings.every((r) => r.lift === 1.2) && raised.sprites.length === 3 && raised.sprites.every((s) => Math.abs(s.y - 1.2 - s.ground) < 0.01) && raised.sprites.some((s) => s.ground > 60), JSON.stringify(raised.sprites));
+  await shot('ranges-ground');
+  // The line's width does not change: still the accent's stroke in screen pixels (the material's half width).
+  const widths = await page.evaluate(() => { const g = window.boardTest.board.ranges.ringGroup.children.find((c) => c.isGroup); return g.children.map((m) => m.material.uniforms.uHalf.value * 2); });
+  check('ranges ground: the three layers of a line keep their screen-pixel widths', widths.length === 3 && widths[0] > widths[1] && widths[1] > widths[2], JSON.stringify(widths));
+  // Taking the shapes away puts the marks back on the floor.
+  await page.evaluate(() => { const { board, shapes } = window.boardTest; shapes.length = 0; board.refresh(); });
+  await wait(300);
+  await page.mouse.move(60, 330);
+  await wait(100);
+  await page.mouse.move(...Object.values(await rangesAt(page, 'gob')));
+  await wait(300);
+  const back = await lines();
+  check('ranges ground: with the shapes gone the rings and the check lie at 0 again', back.rings.every((r) => r.tops === 0) && (!back.check || back.check.tops === 0) && back.ground === false, JSON.stringify(back));
+});
+
 feature('ranges polish cost', async ({ page }) => {
   await polishStart(page, true);
   await page.evaluate(() => { const { board } = window.boardTest; board.camera.goal.yaw = 0; board.camera.goal.pitch = 0.9; board.camera.snap(); board.wake(true); });

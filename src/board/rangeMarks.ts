@@ -3,7 +3,8 @@
  * of the Ranges mode (a collection's range bands, or the steps of a token's movement) and the range check (a dashed
  * line and the distance between the selected token and the one under the pointer). What a ring reaches, its outline on
  * the grid, its label and the check's line are Atlas's own (`measure/rangeRings.ts`, `rangeOutline.ts`, `rangeCheck.ts`,
- * copied); this file only lays them on the board, flat over the map as the board draws its other measures. Nothing is
+ * copied); this file only lays them on the board, over the map as the board draws its other measures: on the map's own height where the ground is flat,
+ * and following the raised shapes' tops where it is not (`groundLine.ts`, worked when the marks are built). Nothing is
  * kept or written, and nothing is drawn or done per frame while no mark is shown.
  */
 import * as THREE from 'three';
@@ -13,7 +14,8 @@ import type { RangeRing } from '../atlasPort/app/measure/rangeRings';
 import type { PlacedToken, TokenGrid } from '../atlasPort/app/measure/tokenDistance';
 import { CANVAS_INK, INK_SHADE } from '../atlasPort/app/pixi/utils/canvasInk';
 import { FIRST_LABEL, LABEL_STEP, labelHeightPx, layoutRingLabels, RING_LABEL_SCALE } from './rangeLabels';
-import { lineGeometry, lineMaterial, type LineLoop, type ViewportUniform } from './screenLine';
+import { groundLoop, type GroundFn } from './groundLine';
+import { dashAlong, lineGeometry, lineMaterial, type LineLoop, type ViewportUniform } from './screenLine';
 import { plateTexture } from './textures';
 
 export { FIRST_LABEL, LABEL_STEP };
@@ -33,6 +35,12 @@ const SHADE_ALPHA = INK_SHADE.reduce((sum, band) => sum + band.alpha, 0) / INK_S
 /** Draw orders: the rings, over the map's own marks and under the tokens' labels and bars (20); the check, over those. */
 const RINGS_ORDER = 9;
 const CHECK_ORDER = 21;
+
+/** The ground the marks lie on where it is uneven: the height of the surface at a place of the map (game units) and the finest a line is cut along it. */
+export interface RangeGround {
+  readonly height: GroundFn;
+  readonly step: number;
+}
 
 /** A ring as it is drawn: what it says, its colour and where its line runs. */
 export interface DrawnRing {
@@ -72,6 +80,7 @@ export function drawnRings(origin: RangeOrigin, rings: readonly RangeRing[], gri
 function line(loops: readonly LineLoop[], color: THREE.ColorRepresentation, viewport: ViewportUniform, order: number, dashed: boolean): THREE.Group {
   const group = new THREE.Group();
   const geometry = lineGeometry(loops);
+  const own = geometry.userData.own === true;
   const stroke = CANVAS_INK.stroke;
   const cased = stroke + 2 * CASING.width;
   const shade = cased + 2 * INK_SHADE.reduce((sum, band) => sum + band.width, 0);
@@ -81,7 +90,7 @@ function line(loops: readonly LineLoop[], color: THREE.ColorRepresentation, view
     [stroke, 1, color, order + 0.2],
   ];
   for (const [width, alpha, tint, at] of layers) {
-    const mesh = new THREE.Mesh(geometry, lineMaterial(tint, alpha, width, viewport, dashed));
+    const mesh = new THREE.Mesh(geometry, lineMaterial(tint, alpha, width, viewport, dashed, own));
     mesh.position.y = LIFT;
     mesh.renderOrder = at;
     mesh.frustumCulled = false;
@@ -92,13 +101,13 @@ function line(loops: readonly LineLoop[], color: THREE.ColorRepresentation, view
 }
 
 /** A label of `text` at `at`, as tall on screen as Atlas's measure label times `relative` whatever the distance (`pose` sets its size). */
-function label(text: string, at: Point, relative: number, order: number, anchorY = 0.5): THREE.Sprite {
+function label(text: string, at: Point, rise: number, relative: number, order: number, anchorY = 0.5): THREE.Sprite {
   const plate = plateTexture(text, 24);
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: plate.texture, sizeAttenuation: false, transparent: true, depthTest: false }));
   sprite.userData.aspect = plate.width / plate.height;
   sprite.userData.relative = relative;
   sprite.center.set(0.5, anchorY);
-  sprite.position.set(at.x, LIFT, at.y);
+  sprite.position.set(at.x, LIFT + rise, at.y);
   sprite.renderOrder = order;
   return sprite;
 }
@@ -136,6 +145,10 @@ export class RangeMarks {
   private readonly checkGroup = new THREE.Group();
   private ringLabels: THREE.Sprite[] = [];
   private checkLabel: THREE.Sprite | null = null;
+  private checkLine: THREE.Group | null = null;
+  /** The uneven ground the marks were built on (null: flat), and the heights of it already read for the labels. */
+  private ground: RangeGround | null = null;
+  private readonly heights = new Map<string, number>();
   /** The size of the picture being drawn, shared by every line (`pose`). */
   private readonly viewport: ViewportUniform = { value: new THREE.Vector2(1, 1) };
   /** What the labels were last laid out for: the picture's scale, size and camera; and the grid (map pixels) their size follows. */
@@ -190,17 +203,36 @@ export class RangeMarks {
     return this.checkDrawn;
   }
 
+  /** The height of the ground at `point` (0 on flat ground), read once for each place until the marks are built again. */
+  private riseAt(point: Point): number {
+    const ground = this.ground;
+    if (!ground) return 0;
+    const key = `${point.x},${point.y}`;
+    let value = this.heights.get(key);
+    if (value === undefined) { value = ground.height(point.x, point.y); this.heights.set(key, value); }
+    return value;
+  }
+
+  /** `points` as the line they make on the ground the marks stand on (as they are on flat ground). */
+  private lifted(points: readonly Point[], closed: boolean): LineLoop {
+    const ground = this.ground;
+    return { points: ground ? groundLoop(points, closed, ground.height, ground.step) : points, closed };
+  }
+
   /** Shows `rings` around `origin`, in place of what was shown; false (and nothing shown) where no ring has an outline. */
-  showRings(origin: RangeOrigin, rings: readonly RangeRing[], grid: TokenGrid, diagonalRule: Parameters<typeof rangeOutline>[3], accent: string, cell: number): boolean {
+  showRings(origin: RangeOrigin, rings: readonly RangeRing[], grid: TokenGrid, diagonalRule: Parameters<typeof rangeOutline>[3], accent: string, cell: number, ground: RangeGround | null = null): boolean {
     const drawn = drawnRings(origin, rings, grid, diagonalRule);
     this.clearRings();
     if (drawn.length === 0) return false;
     this.ringsDrawn = drawn;
     this.ringsAt = { ...origin };
     this.cell = cell;
+    this.ground = ground;
+    this.heights.clear();
     drawn.forEach(({ ring, outline }, index) => {
-      this.ringGroup.add(line(outlineLoops(outline).map((points) => ({ points, closed: true })), ring.color ?? accent, this.viewport, RINGS_ORDER, false));
-      const text = label(ring.label, ringLabelPoint(outline, index), RING_LABEL_SCALE, RINGS_ORDER + 2);
+      this.ringGroup.add(line(outlineLoops(outline).map((points) => this.lifted(points, true)), ring.color ?? accent, this.viewport, RINGS_ORDER, false));
+      const at = ringLabelPoint(outline, index);
+      const text = label(ring.label, at, this.riseAt(at), RING_LABEL_SCALE, RINGS_ORDER + 2);
       this.ringLabels.push(text);
       this.ringGroup.add(text);
     });
@@ -224,16 +256,21 @@ export class RangeMarks {
    * one's space to the edge of the other's, and the distance (Atlas's `rangeCheckText`, or `text` where it is told). The
    * label stands above the line, or above the place where touching tokens meet.
    */
-  showCheck(from: PlacedToken, to: PlacedToken, grid: TokenGrid, settings: Parameters<typeof rangeCheckText>[3], accent: string, cell: number, text: string | null = null): void {
+  showCheck(from: PlacedToken, to: PlacedToken, grid: TokenGrid, settings: Parameters<typeof rangeCheckText>[3], accent: string, cell: number, text: string | null = null, ground: RangeGround | null = null): void {
     this.clearCheck();
     const checkLine = rangeCheckLine(from, to, grid);
     const read = text ?? rangeCheckText(from, to, grid, settings);
     this.checkDrawn = { line: checkLine, text: read };
     this.checkBetween = { from, to };
     this.cell = cell;
-    if (checkLine) this.checkGroup.add(line([{ points: [checkLine.from, checkLine.to], closed: false }], accent, this.viewport, CHECK_ORDER, true));
+    this.ground = ground;
+    if (!this.ringsShown) this.heights.clear();
+    if (checkLine) {
+      this.checkLine = line([this.lifted([checkLine.from, checkLine.to], false)], accent, this.viewport, CHECK_ORDER, true);
+      this.checkGroup.add(this.checkLine);
+    }
     const beside = checkLine ? { x: (checkLine.from.x + checkLine.to.x) / 2, y: (checkLine.from.y + checkLine.to.y) / 2 } : { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
-    this.checkLabel = label(read, beside, 1, CHECK_ORDER + 2, -0.35);
+    this.checkLabel = label(read, beside, this.riseAt(beside), 1, CHECK_ORDER + 2, -0.35);
     this.checkGroup.add(this.checkLabel);
     this.posed = [];
   }
@@ -243,6 +280,7 @@ export class RangeMarks {
     this.checkDrawn = null;
     this.checkBetween = null;
     this.checkLabel = null;
+    this.checkLine = null;
     for (const child of [...this.checkGroup.children]) {
       this.checkGroup.remove(child);
       disposeTree(child);
@@ -277,14 +315,16 @@ export class RangeMarks {
       const { width, height } = sizes(sprite.userData.relative as number, sprite.userData.aspect as number);
       sprite.scale.set(view.pixel * width, view.pixel * height, 1);
     }
-    if (this.ringLabels.length === 0) return;
     this.toView.copy(camera.matrixWorld).invert().premultiply(camera.projectionMatrix);
+    // A check that climbs a raised shape is dashed by its whole length on this picture.
+    if (this.checkLine?.children[0]) dashAlong((this.checkLine.children[0] as THREE.Mesh).geometry, this.toView, view.width, view.height, LIFT);
+    if (this.ringLabels.length === 0) return;
     const project = (point: Point): Point | null => {
-      this.scratch.set(point.x, LIFT, point.y).applyMatrix4(this.toView);
+      this.scratch.set(point.x, LIFT + this.riseAt(point), point.y).applyMatrix4(this.toView);
       return this.scratch.z > 1 || this.scratch.z < -1 ? null : { x: (this.scratch.x * view.width) / 2, y: (this.scratch.y * view.height) / 2 };
     };
     const fits = this.ringsDrawn.map(({ outline }, index) => ({ outline, ...sizes(RING_LABEL_SCALE, this.ringLabels[index]!.userData.aspect as number) }));
-    layoutRingLabels(fits, project).forEach((at, index) => this.ringLabels[index]!.position.set(at.x, LIFT, at.y));
+    layoutRingLabels(fits, project).forEach((at, index) => this.ringLabels[index]!.position.set(at.x, LIFT + this.riseAt(at), at.y));
   }
 
   dispose(): void {
