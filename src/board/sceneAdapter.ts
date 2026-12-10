@@ -5,7 +5,7 @@
  * player board needs (conditions' names and colours, the bars' colours) come with the scene, so they are made from it.
  * The darkness Connect lays over the fog for a lit scene goes to its own layer: the board draws it as black ground.
  */
-import { unpackCells, type BoardBelow, type BoardExtras, type BoardGround, type BoardPainted, type BoardLayerRecord, type BoardMaterialRecord, type BoardPropRecord, type BoardShapeRecord } from '../connectContract';
+import { BOARD_CONE_LIMITS, unpackCells, type BoardBelow, type BoardExtras, type BoardGround, type BoardPainted, type BoardLayerRecord, type BoardMaterialRecord, type BoardPropRecord, type BoardShapeRecord } from '../connectContract';
 import type { ShapePoint, TerrainShape } from './terrainShapes';
 import { beamInner } from '../atlasPort/app/lighting/lightBeam';
 import { readGround, type GroundSettings } from './ground';
@@ -24,6 +24,7 @@ import { readDrawExtra, type DrawExtra } from './drawSurface';
 import { waterFromWire, type WaterSource } from './liquids';
 import { LEVEL_KEY, type BoardLevel } from './levels';
 import type { BelowSights } from './atlasSight';
+import type { ConeRegion, ConeSight } from './coneShade';
 
 /** Connect's id of the darkness it adds to the fog (`darknessFog.ts`). */
 export const DARKNESS_FOG_ID = 'atlas-lighting-darkness';
@@ -246,6 +247,35 @@ export function belowFromWire(extras: BoardExtras | null): BelowRead | null {
   return { levels, level: below.shown, surfaces, layers, sights };
 }
 
+/**
+ * The cones of the players' sight as Connect sent them (`BoardExtras.cones`), as the board's fade reads them (`coneMask`); null for none, and for
+ * what does not hold together or passes the limits (a hard edge, never a wrong fade: the whole or nothing). The same areas the GM's board reads
+ * from Atlas's own sight (`coneSightOf`), cut to what Connect may send.
+ */
+export function conesFromWire(extras: BoardExtras | null): ConeSight | null {
+  const raw = extras?.cones;
+  const list = raw && typeof raw === 'object' ? (raw as { regions?: unknown }).regions : undefined;
+  if (!Array.isArray(list) || list.length === 0 || list.length > BOARD_CONE_LIMITS.regions) return null;
+  const far = BOARD_CONE_LIMITS.coordinate;
+  const near = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) < far;
+  const regions: ConeRegion[] = [];
+  let cones = 0;
+  for (const item of list as Array<Record<string, any>>) {
+    const origin = item?.origin;
+    const polygon = item?.polygon;
+    if (!origin || !near(origin.x) || !near(origin.y) || !near(item.radius) || !(item.radius > 0)) return null;
+    if (!Array.isArray(polygon) || polygon.length < 3 || polygon.length > BOARD_CONE_LIMITS.corners || polygon.some((p: any) => !p || !near(p.x) || !near(p.y))) return null;
+    const cone = item.cone;
+    if (cone !== undefined && (!cone || !near(cone.facing) || !near(cone.apex) || cone.apex < 0 || !near(cone.angle) || !(cone.angle > 0) || !(cone.angle < Math.PI))) return null;
+    if (cone) cones++;
+    regions.push({
+      origin: { x: origin.x, y: origin.y }, radius: item.radius, polygon: polygon.map((p: any) => ({ x: p.x, y: p.y })),
+      ...(cone && { cone: { facing: cone.facing, angle: cone.angle, apex: cone.apex } }),
+    });
+  }
+  return cones > 0 && cones <= BOARD_CONE_LIMITS.cones ? { regions } : null;
+}
+
 /** The most erasing rectangles a lift of the darkness is made of; past it the darkness stays (it shows players less, never more). */
 const LIFT_RECTS = 400;
 
@@ -288,6 +318,8 @@ export interface SceneBoard {
   layers: ElevationLayerData[];
   /** What players are shown of the levels below (the cells of each, and its tokens), where Connect sent some; null for none. */
   below: BelowSights | null;
+  /** The cones of the players' sight, where Connect sent them (the board fades their sides); null for none, and from an older Connect. */
+  cones: ConeSight | null;
 }
 
 /** The resource that marks a token Connect says is downed (its bars say nothing of it). */
@@ -467,6 +499,7 @@ export function boardFromScene(scene: PlayerSceneLike, given: BoardExtras | null
     look,
     layers: [...layersFromExtras(extras), ...(below?.layers ?? [])],
     below: below ? below.sights : null,
+    cones: conesFromWire(extras),
   };
 }
 

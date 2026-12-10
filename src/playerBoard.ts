@@ -619,6 +619,8 @@ class PlayerBoard implements PlayerBoardHandle {
       if (this.disposed || this.shown !== shown) return;
       // What Atlas shows this player of the levels below is known before the levels are put up, so none is ever drawn whole first.
       this.board.setBelow(shown.below);
+      // And the cones of the players' sight, so the sides of a vision cone fade where the darkness meets them (none from an older Connect: a hard edge).
+      this.board.setCones(shown.cones);
       await this.board.load(shown.map);
       if (this.shown !== shown) return;
       this.board.setStack(shown.layers);
