@@ -109,6 +109,7 @@ import { at as atlasText } from '../atlasPort/atlasText';
 import { LaserBeam } from './laserBeam';
 import { LaserTrail, beamWidth, smoothBeam, type LaserSettings } from './laser';
 import { LIQUID_KINDS, WaterMask, type LiquidKind, type SavedWaterMask, type WaterMotion, type WaterMotionKind } from './water';
+import { prefersReducedMotion } from '../atlasPort/app/utils/motion';
 import { maskOfSource, motionsOf, sameWet, waterKeyOf, type WaterSource } from './liquids';
 import { WaterSurface } from './waterSurface';
 import { EyeView } from './eyeView';
@@ -3468,7 +3469,7 @@ ${imagePath ?? ''}`;
     if ([...this.layerViews.values(), ...this.parked.values()].some((view) => view.object3d.visible && view.fading)) { doorsMoving = true; this.wake(); }
     if (doorsMoving) busy = true;
     if (this.marks.step(this.clock, context.pixel)) busy = true;
-    this.syncMeasureHandles(context.pixel);
+    if (this.syncMeasureHandles(context.pixel)) busy = true;
     if (this.stepReleased()) busy = true;
     if (this.viewers.step(this.clock, dt, context.pixel)) busy = true;
     this.rig.step(this.clock);
@@ -5819,7 +5820,7 @@ ${imagePath ?? ''}`;
   // ---- A kept measurement is edited on the board as in Atlas (`MeasureHandleInteraction`): handles, popover, drag, Delete ----
 
   /** The handles of the kept measurements: a badge at each origin, on an area its far end and a turn handle. */
-  private readonly measureHandles = new MeasureHandleMarks(() => accent(this.container));
+  private readonly measureHandles = new MeasureHandleMarks(() => accent(this.container), () => prefersReducedMotion(this.container));
   private measureHover: HandleRef | null = null;
   /** The measurement whose popover is open. */
   private measureOpen: string | null = null;
@@ -5844,13 +5845,13 @@ ${imagePath ?? ''}`;
   }
 
   /** Draws the handles again where the measurements, the tokens, a drag or the open popover say; sizes them to the screen; keeps the popover beside its handle. */
-  private syncMeasureHandles(pixel: number): void {
+  private syncMeasureHandles(pixel: number): boolean {
     const on = this.measuresEditable;
     this.measureHandles.setVisible(on);
     if (!on || !this.map) {
       this.closeMeasurePopover();
       this.setMeasureHover(null);
-      return;
+      return false;
     }
     const map = this.map;
     const preview = this.measurePreview;
@@ -5860,8 +5861,9 @@ ${imagePath ?? ''}`;
       this.measureSeen = { map, measures: map.measures, tokens: map.tokens, marks: this.templateMarks, preview: this.measurePreview, open: this.measureOpen };
       this.rebuildMeasureHandles(map);
     }
-    this.measureHandles.step(pixel);
+    const easing = this.measureHandles.step(pixel);
     this.placeMeasurePopover();
+    return easing;
   }
 
   private rebuildMeasureHandles(map: BoardMap): void {
@@ -5953,6 +5955,7 @@ ${imagePath ?? ''}`;
   /** The handle is let go (`commit`) or the press is lost: a click opens the popover, a drag writes the new points as one step. */
   private endMeasureHandle(press: Extract<Press, { kind: 'measureHandle' }>, commit: boolean): void {
     this.measureHandles.setDragging(null);
+    this.wake();
     const preview = this.measurePreview;
     if (press.moved) {
       if (commit && preview && preview.id === press.ref.id) {

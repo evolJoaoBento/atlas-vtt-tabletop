@@ -9861,6 +9861,75 @@ feature('measure edit: handles, popover, drag, Delete on kept measurements (Atla
   await page.evaluate(() => window.boardTest.clearKeptMeasures());
 });
 
+feature('measure handle ease: a handle lifts over 200 ms under the pointer and while dragged, with no frames once it rests (Atlas MeasureHandles)', async ({ page }) => {
+  await page.evaluate(() => {
+    const { modes, board, setKeptMeasures, measureEdit } = window.boardTest;
+    modes.on = true;
+    modes.mode = 'play';
+    measureEdit.update = true;
+    board.tools.select('move');
+    board.toolsChanged();
+    board.closeMeasurePopover();
+    setKeptMeasures([{ id: 'a', record: { id: 'a', kind: 'measure', shape: 'cone', points: [{ x: 350, y: 140 }, { x: 490, y: 140 }], color: '#e93147' } }]);
+  });
+  await wait(500);
+  const spot = (part) => page.evaluate((handlePart) => {
+    const { board, Vector3 } = window.boardTest;
+    board.applyView();
+    const rect = board.canvas.getBoundingClientRect();
+    const place = board.measureHandles.places().find((entry) => entry.id === 'a' && entry.part === handlePart);
+    const on = new Vector3(place.x, 1.4, place.y).project(board.view);
+    return { x: rect.left + ((on.x + 1) / 2) * rect.width, y: rect.top + ((1 - on.y) / 2) * rect.height };
+  }, part);
+  // The handle's size relative to the resting one: its sprite scale over the resting scale of the same kind of handle.
+  const lift = () => page.evaluate(() => {
+    const { board } = window.boardTest;
+    const drawn = board.measureHandles.drawn.get('a');
+    return { origin: drawn.origin.scale.x / drawn.end.scale.x * (6 / 13), resting: board.measureHandles.lifts.size === 0, easing: board.measureHandles.step(board.measureHandles.pixel) };
+  });
+  const rest = await lift();
+  const origin = await spot('origin');
+  // The ease itself, stepped at chosen times (a headless page's frames are too sparse to sample).
+  const eased = await page.evaluate(() => {
+    const marks = window.boardTest.board.measureHandles;
+    const size = (now) => { marks.step(marks.pixel, now); return marks.drawn.get('a').origin.scale.x; };
+    marks.setHovered(null);
+    const rest = size(performance.now());
+    marks.setHovered({ id: 'a', part: 'origin' });
+    const t0 = marks.lifts.get('a origin').start;
+    const at = [0, 1, 50, 100, 150, 200, 400].map((ms) => size(t0 + ms));
+    const running = marks.step(marks.pixel, t0 + 100);
+    return { rest, at, running };
+  });
+  const grown = eased.at[eased.at.length - 1] / eased.rest;
+  const climbs = eased.at.every((v, i) => i === 0 || v >= eased.at[i - 1] - 1e-12);
+  check('measure handle ease: under the pointer the handle grows 12% over 200 ms along an ease-out curve, not at once', Math.abs(grown - 1.12) < 0.001 && climbs && eased.at[0] < eased.rest * 1.01 && eased.at[3] > eased.rest * 1.04 && eased.at[3] < eased.rest * 1.119 && Math.abs(eased.at[5] / eased.rest - 1.12) < 0.001, JSON.stringify(eased));
+  await page.mouse.move(origin.x - 40, origin.y - 40);
+  await wait(100);
+  await page.mouse.move(origin.x, origin.y);
+  await wait(600);
+  const end = await page.evaluate(() => window.boardTest.board.measureHandles.drawn.get('a').origin.scale.x);
+  const idle = await lift();
+  check('measure handle ease: once a hovered handle has arrived it asks for no frame', idle.easing === false, JSON.stringify(idle));
+  await page.mouse.move(origin.x - 60, origin.y - 60);
+  await wait(500);
+  const back = await lift();
+  check('measure handle ease: off the handle it eases back and rests with nothing left to ease', back.resting && back.easing === false, JSON.stringify({ back, rest }));
+  // Dragged: lifts further (20%).
+  await page.mouse.move(origin.x, origin.y);
+  await wait(400);
+  await page.mouse.down();
+  await page.mouse.move(origin.x + 30, origin.y + 10, { steps: 4 });
+  await wait(500);
+  const dragged = await page.evaluate(() => window.boardTest.board.measureHandles.drawn.get('a').origin.scale.x);
+  check('measure handle ease: while dragged the handle is lifted 20% over its hover lift 12%', Math.abs(dragged / end - 1.2 / 1.12) < 0.02, JSON.stringify({ dragged, end }));
+  await page.mouse.up();
+  await wait(500);
+  const let_go = await page.evaluate(() => window.boardTest.board.measureHandles.drawn.get('a').origin.scale.x);
+  check('measure handle ease: let go it settles back to the hover lift while the pointer is over it', Math.abs(let_go / end - 1) < 0.03 || let_go < end, JSON.stringify({ let_go, end }));
+  await page.evaluate(() => window.boardTest.clearKeptMeasures());
+});
+
 feature('board keys with focus on a toolbar button (V, M, K, Escape)', async ({ page }) => {
   const reset = () => page.evaluate(() => {
     const { modes, board } = window.boardTest;
