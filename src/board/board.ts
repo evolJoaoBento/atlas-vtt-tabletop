@@ -5563,7 +5563,7 @@ ${imagePath ?? ''}`;
   /** The level this board shows as Connect names it: null for a scene with no more than one level. */
   private toldLevel(): string | null {
     const map = this.map;
-    return map ? toldLevel(map.levels.length, map.level) : null;
+    return map ? toldLevel(map.levels?.length ?? 0, map.level ?? null) : null;
   }
 
   /** Works out what players are told, and tells the host when it changed; nothing to do while no mark is shown or was told. */
