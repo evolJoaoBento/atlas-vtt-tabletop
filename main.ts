@@ -643,7 +643,7 @@ export default class TabletopPlugin extends Plugin {
         marks: (mapPath: string) => {
           for (const board of this.boards()) {
             const told = board.mapPath === mapPath ? board.playersRanges() : null;
-            if (told) return told;
+            if (told) return told.view ? { ...told, view: { ...told.view, scene: this.sceneTabOf(mapPath) } } : told;
           }
           return null;
         },
@@ -657,6 +657,14 @@ export default class TabletopPlugin extends Plugin {
           for (const board of this.boards()) {
             const told = board.mapPath === mapPath ? board.playersCuts() : null;
             if (told) return told;
+          }
+          return null;
+        },
+        told: (mapPath: string) => {
+          for (const board of this.boards()) {
+            const cuts = board.mapPath === mapPath ? board.playersCuts() : null;
+            const view = cuts ? board.playersCutsView() : null;
+            if (cuts && view) return { cuts, view: { ...view, scene: this.sceneTabOf(mapPath) } };
           }
           return null;
         },
@@ -1189,6 +1197,14 @@ export default class TabletopPlugin extends Plugin {
     if (presented?.filePath === mapPath && typeof presented.levelId === 'string') return presented.levelId;
     const held = tabViewOf(this.app, mapPath)?.view.atlasStore.getState() as { viewedLevel?: unknown } | undefined;
     return typeof held?.viewedLevel === 'string' ? held.viewedLevel : null;
+  }
+
+  /** The id of the scene tab holding `mapPath` in the Atlas view that has it (its active tab when that is the map's); null when none. */
+  private sceneTabOf(mapPath: string): string | null {
+    const found = tabViewOf(this.app, mapPath);
+    if (!found) return null;
+    const { tabs, activeTabId } = found.view.tabMetaStore.getState();
+    return (tabs.find((tab) => tab.id === activeTabId && tab.filePath === mapPath) ?? tabs.find((tab) => tab.filePath === mapPath))?.id ?? null;
   }
 
   /** A board showed another level of `mapPath`: Connect's players are sent its layers again. */

@@ -645,6 +645,11 @@ export class BoardView extends ItemView {
     return this.board?.playersCuts() ?? null;
   }
 
+  /** The view of the map the cuts told were made on (its level); null for none. */
+  playersCutsView(): ReturnType<Board['playersCutsView']> {
+    return this.board?.playersCutsView() ?? null;
+  }
+
   cameraPose(): ReturnType<Board['cameraPose']> | null {
     return this.board?.cameraPose() ?? null;
   }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { originOnTokens } from '../src/atlasPort/app/vision/measureOrigin';
-import { readToldRanges, toldRanges } from '../src/board/rangeTold';
+import { readToldRanges, toldLevel, toldRanges } from '../src/board/rangeTold';
 
 const ring = (reach: number, label: string, color: string | null = null) => ({ name: label, label, reach, color });
 const token = (x: number) => ({ x, y: 10, size: 1, elevation: 0 }) as never;
@@ -46,4 +46,10 @@ test('readToldRanges leaves out what is malformed and keeps what is beside it', 
   assert.equal(readToldRanges({ rings: { at: { x: 1, y: 1 }, rings: [{ reach: -1, label: 'x' }] } }), null);
   assert.equal(readToldRanges('x'), null);
   assert.equal(readToldRanges({ check: { ...check, text: 'x'.repeat(81) } }), null);
+});
+
+test('a told view names the level only for a scene with levels', () => {
+  assert.equal(toldLevel(0, null), null);
+  assert.equal(toldLevel(1, 'only'), null);
+  assert.equal(toldLevel(3, 'upper'), 'upper');
 });

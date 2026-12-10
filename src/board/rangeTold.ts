@@ -23,9 +23,22 @@ export interface RangeMarksState {
   loose?: true;
 }
 
+/**
+ * Which view of its map a told set belongs to, besides the map's path: the level the GM's board shows (null for a scene
+ * with no more than one level) and the scene tab holding the map (Atlas's tab id, as Connect's snapshot names it; absent
+ * where the board cannot tell). Connect gives players a told set only for the scene it sends them: the same level, and the
+ * same tab where both say one. A set with no view is told for the map's path only, as before.
+ */
+export interface ToldView { level: string | null; scene?: string | null }
+
+/** The level a board shows as a told view names it: null for a scene with no more than one level (Connect's snapshot has no level stack then). */
+export const toldLevel = (levelCount: number, level: string | null): string | null => (levelCount > 1 ? level : null);
+
 /** The state, the tokens each mark stands on, and the GM's colour (`#rrggbb`) for what has none of its own. */
 export interface ToldRanges {
   state: RangeMarksState;
+  /** The view of the map these marks were made on (`ToldView`). */
+  view?: ToldView;
   rings: string[];
   check: string[];
   color?: string;
