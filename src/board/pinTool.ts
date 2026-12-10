@@ -19,8 +19,11 @@ import { pinActions } from '../atlasPort/app/selection/pinActionList';
 import { isPinLabelKind, nextPinLabel } from '../atlasPort/app/tools/pinLabels';
 import { levelObjects } from '../atlasPort/app/levels/levelObjects';
 import { hasLevels, resolveLevel, viewedLevelId, type LevelView } from '../atlasPort/app/levels/sceneLevels';
-import { hexVertices, type Point } from '../atlasPort/app/grid/hexGeometry';
-import { hexLayoutOfGrid } from '../atlasPort/app/grid/hexLinks';
+import { axialToPixel, hexCellExtent, hexVertices, pixelToAxial, type Point } from '../atlasPort/app/grid/hexGeometry';
+import { hexLayoutOfGrid, hexLinkAt } from '../atlasPort/app/grid/hexLinks';
+import { axialKey, hexLattice } from '../atlasPort/app/grid/hexLattice';
+import { cellNumberer, type CellNumberer } from '../atlasPort/app/grid/cellNumbersInRect';
+import { noteLinkTitle } from '../atlasPort/app/utils/pathUtils';
 import { squareCellCentre, squareGridOf } from '../atlasPort/app/grid/squareLattice';
 import { toolSwitch } from '../atlasPort/app/types/toolSwitches';
 import { runHistoryTransaction } from '../atlasPort/app/stores/history';
@@ -111,6 +114,8 @@ export class AtlasPinTool implements BoardPinTool {
   }
 
   private shown: { x: number; y: number } | null = null;
+  /** Numbers a hex at a time, as Atlas's hex chip does, so a gigapixel map is never numbered whole. */
+  private numbering: { key: string; number: CellNumberer } | null = null;
 
   /**
    * Atlas's `addNotePin` files the pin on the level Atlas's view shows; where the board shows another, the pin goes on
@@ -139,7 +144,11 @@ export class AtlasPinTool implements BoardPinTool {
     if (hex) {
       const stroke = hex.size * CELL_STROKE;
       const inset = 1 - stroke / hex.size;
-      return { stroke, points: hexVertices(hex, center).map((v) => ({ x: center.x + (v.x - center.x) * inset, y: center.y + (v.y - center.y) * inset })) };
+      return {
+        stroke,
+        points: hexVertices(hex, center).map((v) => ({ x: center.x + (v.x - center.x) * inset, y: center.y + (v.y - center.y) * inset })),
+        chip: this.chipAt(hex, center),
+      };
     }
     const square = squareGridOf(grid as never);
     if (!square) return null;
@@ -153,6 +162,33 @@ export class AtlasPinTool implements BoardPinTool {
         { x: middle.x + half, y: middle.y + half }, { x: middle.x - half, y: middle.y + half },
       ],
     };
+  }
+
+  /**
+   * Atlas's chip over the lit hex (`HexLinkRenderer`): the hex's number in the grid's format (column and row when the grid
+   * shows none) and the name of the note linked at that hex; null where there is neither.
+   */
+  private chipAt(layout: NonNullable<ReturnType<typeof hexLayoutOfGrid>>, center: Point): PinCell['chip'] | undefined {
+    const state = this.view.getState();
+    const pins = state.objects ? (levelObjects(state as never) as { pins?: Record<string, never> }).pins ?? {} : {};
+    const hex = pixelToAxial(layout, center);
+    const link = hexLinkAt(pins, layout, center);
+    const number = this.numberOf(layout, hex, state.grid as { cellNumbers?: string } | null | undefined);
+    const title = link?.notePath ? noteLinkTitle(link.notePath) : undefined;
+    if (!number && !title) return undefined;
+    return { ...(number && { number }), ...(title && { title }), middle: axialToPixel(layout, hex), height: hexCellExtent(layout).height };
+  }
+
+  /** The hex's number in the grid's format, or column and row when the grid shows none (Atlas's `numberOf`). */
+  private numberOf(layout: NonNullable<ReturnType<typeof hexLayoutOfGrid>>, hex: { q: number; r: number }, grid: { cellNumbers?: string } | null | undefined): string | undefined {
+    const map = this.deps.board()?.mapRect();
+    if (!map) return undefined;
+    const format = (grid?.cellNumbers ?? 'column-row') as Parameters<typeof cellNumberer>[2];
+    const key = JSON.stringify([layout, map, format]);
+    if (this.numbering?.key !== key) this.numbering = { key, number: cellNumberer(hexLattice(layout), map, format) };
+    const centre = axialToPixel(layout, hex);
+    const wanted = axialKey(hex);
+    return this.numbering.number({ x: centre.x - 1, y: centre.y - 1, width: 2, height: 2 }).find((cell) => cell.key === wanted)?.label;
   }
 
   private show(x: number, y: number): void {

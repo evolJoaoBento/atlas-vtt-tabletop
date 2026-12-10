@@ -11422,6 +11422,67 @@ feature('pin tool', async ({ page, shot }) => {
   await tool(() => { const { board, shapes } = window.boardTest; shapes.length = 0; board.refresh(); });
 });
 
+// Atlas's chip over the lit hex (`HexLinkRenderer`): on a hex grid, the hex's number and its linked note's name stand over it.
+feature('pin hex chip', async ({ page, shot }) => {
+  const tool = (call, arg) => page.evaluate(call, arg);
+  const at = (x, y, h = 0) => tool(([x, y, h]) => window.boardTest.project(x, y, h), [x, y, h]);
+  await tool(() => { const { board, modes, pinStore } = window.boardTest; modes.on = true; modes.mode = 'play'; board.refreshToolbar(); board.camera.goal.yaw = 0; board.camera.goal.pitch = 0.9; board.camera.goal.target.x = 700; board.camera.goal.target.z = 500; board.camera.goal.distance = 1600; board.camera.snap(); board.wake(true); pinStore.setState({ grid: { ...pinStore.getState().grid, type: 'hex-vertical' } }); });
+  await wait(400);
+  await page.locator('.atlas-tabletop-pin-group button[aria-label="Note Pin Tool"]').click();
+  await wait(150);
+  const chip = () => tool(() => {
+    const { board, Box3 } = window.boardTest;
+    const sprite = board.pinChip;
+    if (!sprite) return null;
+    const box = new Box3().setFromObject(board.pinCell.children.find((child) => child.isMesh));
+    const { number, title, width, height } = sprite.userData.chip;
+    return { number, title, width, height, x: sprite.position.x, z: sprite.position.z, scale: [sprite.scale.x, sprite.scale.y], fill: [(box.min.x + box.max.x) / 2, box.min.z, box.max.z] };
+  });
+  const first = await at(700, 500);
+  await page.mouse.move(first.x, first.y);
+  await page.keyboard.down('Shift');
+  await page.mouse.move(first.x + 2, first.y + 1);
+  await wait(250);
+  const plain = await chip();
+  check('pin hex chip: on a hex grid the lit hex has Atlas\'s chip with its number, over its top edge, and no note name where none is linked', plain && /^\d{4}$/.test(plain.number) && plain.title === undefined && Math.abs(plain.x - plain.fill[0]) < 2 && Math.abs(plain.z - plain.fill[1]) < 8 && Math.abs(plain.scale[0] / plain.scale[1] - plain.width / plain.height) < 0.01, JSON.stringify(plain));
+  // Its number is the hex's under the grid's own format; the next hex over has another.
+  const next = await at(790, 500);
+  await page.mouse.move(next.x, next.y);
+  await page.mouse.move(next.x + 2, next.y + 1);
+  await wait(250);
+  const other = await chip();
+  check('pin hex chip: another hex has another number', other && other.number !== plain.number, JSON.stringify([plain?.number, other?.number]));
+  await tool(() => { const { pinStore } = window.boardTest; pinStore.setState({ grid: { ...pinStore.getState().grid, cellNumbers: 'letter-number' } }); });
+  await page.mouse.move(next.x + 3, next.y + 2);
+  await wait(250);
+  const lettered = await chip();
+  check('pin hex chip: the number follows the grid\'s format (letter-number)', lettered && /^[A-Z]+\d+$/.test(lettered.number), JSON.stringify(lettered));
+  await tool(() => { const { pinStore } = window.boardTest; pinStore.setState({ grid: { ...pinStore.getState().grid, cellNumbers: undefined } }); });
+  // A note linked to the hex names it too.
+  const linked = await tool(([x, y]) => { const { board, pinStore } = window.boardTest; const at = board.boardPoint(x, y); const objects = pinStore.getState().objects; pinStore.setState({ objects: { ...objects, pins: { ...objects.pins, hexed: { id: 'hexed', kind: 'pin', x: at.x, y: at.y, hex: true, notePath: 'Places/Blackwater Keep.md', icon: 'pin' } } } }); return at; }, [next.x, next.y]);
+  await page.mouse.move(next.x + 1, next.y + 1);
+  await wait(250);
+  const named = await chip();
+  check('pin hex chip: the note linked to the hex is named beside its number', named && named.number === other.number && named.title === 'Blackwater Keep', JSON.stringify([linked, named]));
+  await shot('pin hex chip');
+  // Zoomed out, the chip keeps its size on screen.
+  await tool(() => { const { board } = window.boardTest; board.camera.goal.distance = 900; board.camera.snap(); board.wake(true); });
+  await wait(300);
+  const near = await chip();
+  check('pin hex chip: it keeps its size on screen at every zoom', near && Math.abs(near.scale[0] - named.scale[0]) < 1e-6 && Math.abs(near.scale[1] - named.scale[1]) < 1e-6, JSON.stringify([named?.scale, near?.scale]));
+  await page.keyboard.up('Shift');
+  await page.mouse.move(next.x + 3, next.y + 3);
+  await wait(250);
+  check('pin hex chip: it goes with the lit hex', (await chip()) === null);
+  // A square grid has none.
+  await tool(() => { const { pinStore } = window.boardTest; pinStore.setState({ grid: { ...pinStore.getState().grid, type: 'square' } }); });
+  await page.keyboard.down('Shift');
+  await page.mouse.move(next.x + 1, next.y + 1);
+  await wait(250);
+  check('pin hex chip: a square grid\'s lit square has no chip', await tool(() => !!window.boardTest.board.pinCell && !window.boardTest.board.pinChip));
+  await page.keyboard.up('Shift');
+});
+
 // Atlas 0.22's Reveal to players, in the pin's menu: a pin that opens a map is on until unticked (written as gmOnly), a note pin off until ticked.
 feature('pin reveal to players', async ({ page, shot }) => {
   const tool = (call, arg) => page.evaluate(call, arg);

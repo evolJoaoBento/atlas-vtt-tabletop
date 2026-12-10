@@ -22,6 +22,11 @@ export interface PinPreview {
 export interface PinCell {
   points: Array<{ x: number; y: number }>;
   stroke: number;
+  /**
+   * On a hex grid, Atlas's chip over the lit hex (`HexLinkRenderer`): the hex's number and the name of the note linked
+   * there; `middle` is the hex's middle and `height` the hex's extent from top to bottom, all in map pixels.
+   */
+  chip?: { number?: string; title?: string; middle: { x: number; y: number }; height: number };
 }
 
 /** The tool's cell switch (Atlas's Snap, or Link to hex on a hex grid), as its menu row shows it. */
@@ -61,6 +66,8 @@ export interface PinToolBoard {
   showPinPreview(preview: PinPreview | null): void;
   /** Lights up the cell the pin goes to, on the ground under it (null: none). */
   showPinCell(cell: PinCell | null): void;
+  /** The map as the board draws it, in map pixels (where Atlas numbers its cells); null while none is shown. */
+  mapRect(): { x: number; y: number; width: number; height: number } | null;
   /** Where a pin at this place of the map is on screen (client pixels), standing on its ground; null off screen. */
   pinScreenPoint(x: number, y: number): { x: number; y: number } | null;
 }

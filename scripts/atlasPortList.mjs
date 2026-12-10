@@ -451,6 +451,8 @@ export const NEWER_ENTRIES = [
   // The size Atlas's measure labels and ink keep on screen (`labelScale`, `CANVAS_INK`, `INK_SHADE`): the range marks take their sizes from them.
   'pixi/utils/measureLabelLayout.ts',
   'pixi/utils/canvasInk.ts',
+  // The number Atlas's hex chip names a hex by (`HexLinkRenderer.numberOf`): one hex numbered at a time, as the map numbers it.
+  'grid/cellNumbersInRect.ts',
 ];
 
 /** Floor files the newer Atlas's version replaces (a superset: it only adds what the fog's room logic needs). */

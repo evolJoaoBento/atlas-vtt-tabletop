@@ -1076,6 +1076,8 @@ export class Board {
   private pinPreview: { piece: PinPiece; key: string } | null = null;
   /** The cell the pin tool would put its pin in, lit up on the ground (Atlas's `hex-link-preview`). */
   private pinCell: THREE.Group | null = null;
+  /** Atlas's chip over the lit hex (its number and its note's name), kept the size it has on screen. */
+  private pinChip: THREE.Sprite | null = null;
   private icons: IconPiece[] = [];
   private texts: TextPiece[] = [];
   private inks: InkPiece[] = [];
@@ -3498,6 +3500,7 @@ ${imagePath ?? ''}`;
       node.scale.set(context.pixel * 22 * aspect, context.pixel * 22, 1);
     });
     if (this.cellLabel) this.cellLabel.scale.set(context.pixel * CELL_LABEL_PX * this.cellLabelAspect, context.pixel * CELL_LABEL_PX, 1);
+    if (this.pinChip) this.sizePinChip(context.pixel);
     // A mini's clip alone redraws the shadows a few times a second, not every frame.
     const clipsOnly = changed && !this.shadowsDirty && this.press === null && !moving;
     const shadows = changed && (!clipsOnly || this.clock - this.shadowedAt >= CLIP_SHADOW_STEP);
@@ -8412,13 +8415,22 @@ ${imagePath ?? ''}`;
 
   /** Lights up the cell the pin tool would put its pin in, lying on the ground under it (null: none). */
   showPinCell(cell: PinCell | null): void {
-    if (this.pinCell) { disposePinCell(this.pinCell); this.pinCell = null; }
+    if (this.pinCell) { disposePinCell(this.pinCell); this.pinCell = null; this.pinChip = null; }
     const map = this.map;
     if (cell && map) {
       this.pinCell = pinCellMesh(cell, (x, y) => this.standAt({ at: { x, y } }), accent(this.container), map.grid.size / 4);
+      this.pinChip = (this.pinCell.getObjectByName('atlas-tabletop-pin-chip') as THREE.Sprite | undefined) ?? null;
+      if (this.pinChip && this.lastPose) this.sizePinChip(this.lastPose.pixel);
       this.scene.add(this.pinCell);
     }
     this.wake();
+  }
+
+  /** The hex's chip keeps its size on screen at every zoom, like the board's pins and labels. */
+  private sizePinChip(pixel: number): void {
+    const chip = this.pinChip;
+    const size = chip?.userData.chip as { width: number; height: number } | undefined;
+    if (chip && size) chip.scale.set(pixel * size.width, pixel * size.height, 1);
   }
 
   /** Where a pin at this place of the map is on screen, standing on its ground (client pixels); null behind the camera. */

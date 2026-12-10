@@ -6,6 +6,7 @@
  */
 import * as THREE from 'three';
 import type { PinCell } from './pinPlacing';
+import { pinChipSprite, pinChipTexture } from './pinChip';
 
 /** Atlas's fill of a highlighted cell, over the accent colour. */
 export const PIN_CELL_FILL = 0.28;
@@ -54,6 +55,12 @@ export function pinCellMesh(cell: PinCell, height: (x: number, y: number) => num
     mesh.renderOrder = order;
     group.add(mesh);
   }
+  // On a hex grid, Atlas's chip stands over the hex's top edge, on the ground there.
+  const chip = cell.chip && pinChipTexture(cell.chip);
+  if (cell.chip && chip) {
+    const top = { x: cell.chip.middle.x, y: cell.chip.middle.y - cell.chip.height / 2 };
+    group.add(pinChipSprite(chip, cell.chip, { x: top.x, y: height(top.x, top.y) + LIFT, z: top.y }));
+  }
   return group;
 }
 
@@ -61,6 +68,8 @@ export function pinCellMesh(cell: PinCell, height: (x: number, y: number) => num
 export function disposePinCell(group: THREE.Group): void {
   group.removeFromParent();
   group.traverse((node) => {
+    const sprite = node as THREE.Sprite;
+    if (sprite.isSprite) { sprite.material.map?.dispose(); sprite.material.dispose(); return; }
     const mesh = node as THREE.Mesh;
     if (!mesh.isMesh) return;
     mesh.geometry.dispose();
