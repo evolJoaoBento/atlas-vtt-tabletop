@@ -15309,6 +15309,71 @@ playerFeature('connect fog picture', async ({ page, shot }) => {
   check('connect fog picture: sent again without it, the fog is plain and the texture let go', !gone.pictured && !gone.held && gone.textures <= made.textures - 1 && goneColors.every(([r, g, b]) => r < 30 && g < 30 && b < 30), JSON.stringify({ gone, made, goneColors }));
 });
 
+// ── A Connect player's board fades the sides of the players' vision cones (BoardExtras.cones, `playerCones`) ──────────────────
+playerFeature('connect cones fade', async ({ page, shot }) => {
+  await prepare(page);
+  const tool = (call, arg) => page.evaluate(call, arg);
+  // Unlit, the right half of the map (x 700 to 1400) under the darkness; the camera straight down over the middle of the map (1400 x 1000).
+  // The cone: its apex at (300, 500) facing east, 1.2 rad wide, reaching 800 over the line at x 700.
+  const wedge = () => {
+    const polygon = [{ x: 300, y: 500 }];
+    for (let i = 0; i <= 24; i++) { const a = -0.6 + (1.2 * i) / 24; polygon.push({ x: 300 + 800 * Math.cos(a), y: 500 + 800 * Math.sin(a) }); }
+    return { origin: { x: 300, y: 500 }, radius: 800, polygon, cone: { facing: 0, angle: 1.2, apex: 12 } };
+  };
+  const send = (cones) => tool((cones) => {
+    const t = window.playerTest;
+    t.handle.setScene({ ...t.scene, fog: { f1: { type: 'rectangle', erase: false, order: 1, x: 700, y: 0, width: 700, height: 1000 } } });
+    const { cones: _drop, ...rest } = t.extras;
+    t.handle.setExtras({ ...rest, lighting: { enabled: false, ambient: 1, ambientColor: null }, ...(cones ? { cones } : {}) });
+    const { board } = t;
+    board.showFor('player');
+    board.camera.goal.yaw = 0; board.camera.goal.pitch = 1.5; board.camera.goal.target.x = 700; board.camera.goal.target.z = 500; board.camera.goal.distance = 1500; board.camera.snap(); board.wake(true);
+  }, cones);
+  const info = () => tool(() => ({ held: window.playerTest.board.coneFade.holds('sight') }));
+  const light = (points) => tool(async ([b64, points]) => {
+    const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode();
+    const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+    const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+    return points.map((p) => { const [r, gr, b] = g.getImageData(Math.round(p.x), Math.round(p.y), 1, 1).data; return Math.round((r + gr + b) / 3); });
+  }, [points.b64, points.list]);
+  const sample = async (spots) => {
+    const list = await tool((spots) => spots.map(([x, y]) => window.playerTest.project(x, y, 0)), spots);
+    const buf = await page.screenshot();
+    return light({ b64: buf.toString('base64'), list });
+  };
+  // A cut across the cone at x 500 (200 from the apex: its sides are at y 500 +- 137): the middle, then out over a side; and the dark half beside the middle.
+  const cut = [[500, 500], [500, 440], [500, 380], [500, 365], [500, 350], [500, 330], [500, 300]];
+  const dark = [[1000, 500], [1000, 380]];
+
+  await send({ regions: [wedge()] });
+  await wait(1500);
+  const held = await info();
+  const lit = await sample(cut);
+  const black = await sample(dark);
+  await shot('connect-cones-fade');
+  check('connect cones fade: a cone Connect sends is held by the board for its fade', held.held === true, JSON.stringify(held));
+  check('connect cones fade: the middle of the cone is lit', lit[0] > 40, JSON.stringify(lit));
+  check('connect cones fade: beside the cone\'s side the ground is darker than its middle', Math.min(lit[4], lit[5]) < lit[0] * 0.2, JSON.stringify(lit));
+  check('connect cones fade: the fade is gradual (darker one step on, and the side\'s edge lies between)', lit[1] > lit[0] * 0.8 && lit[2] < lit[0] * 0.85 && lit[2] > Math.min(lit[4], lit[5]) + 30, JSON.stringify(lit));
+  check('connect cones fade: the half under the darkness stays dark where the cone crosses the line', black.every((v) => v < 12), JSON.stringify(black));
+
+  // Extras with no cones: no fade, the same ground is lit as it was in the middle.
+  await send(null);
+  await wait(1500);
+  const none = await info();
+  const flat = await sample(cut);
+  const blackAgain = await sample(dark);
+  check('connect cones fade: with no cones sent the board holds no fade', none.held === false, JSON.stringify(none));
+  check('connect cones fade: with no cones sent the ground beside where a side was is as lit as the middle', flat.every((v) => v > 60), JSON.stringify(flat));
+  check('connect cones fade: and the dark half stays dark', blackAgain.every((v) => v < 12), JSON.stringify(blackAgain));
+
+  // The cones sent again take the fade back.
+  await send({ regions: [wedge()] });
+  await wait(1500);
+  const again = await sample(cut);
+  check('connect cones fade: sent again, the fade is back', Math.min(again[4], again[5]) < again[0] * 0.2, JSON.stringify(again));
+});
+
 // ── The Wall tool's Rooms mode, polish: the rock's shade, the ring under a still pointer ────────────────────────────────
 feature('wall tool rooms polish', async ({ page }) => {
   const tool = (call, arg) => page.evaluate(call, arg);
