@@ -302,7 +302,12 @@ export interface GmCameraSource {
  * a token it does not send that player) and the GM's colour for the rings and check that have none of their own.
  */
 export interface RangeMarksSource {
-  marks(mapPath: string): { state: unknown; rings: string[]; check: string[]; color?: string } | null;
+  /**
+   * `view` says which view of the map the marks were made on: its level (null for a scene with no more than one) and the
+   * scene tab holding the map (absent where unknown). With it Connect gives the marks only to players sent that level and
+   * tab; without it (an older Tabletop) they go by the map's path alone.
+   */
+  marks(mapPath: string): { state: unknown; rings: string[]; check: string[]; color?: string; view?: { level: string | null; scene?: string | null } } | null;
   /** Called when the marks told of any map changed. */
   onChange(listener: () => void): () => void;
 }
@@ -314,6 +319,11 @@ export interface RangeMarksSource {
  */
 export interface MeasureCutsSource {
   cuts(mapPath: string): Record<string, number[][]> | null;
+  /**
+   * The same cuts with the view of the map they were made on (`RangeMarksSource.marks`'s `view`): Connect reads this when
+   * present, and `cuts` for an older Tabletop (told by the map's path alone).
+   */
+  told?(mapPath: string): { cuts: Record<string, number[][]>; view: { level: string | null; scene?: string | null } } | null;
   /** Called when the cuts told of any map changed. */
   onChange(listener: () => void): () => void;
 }

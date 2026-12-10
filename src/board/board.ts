@@ -194,7 +194,7 @@ import type { DiceObstacle, DiceTable, DiceTableHost } from '../dice/diceTable';
 import { underBox } from './ink';
 import { RangeMarks } from './rangeMarks';
 import { toldCuts, type ToldCuts } from './measureCuts';
-import { readToldRanges, toldRanges, type RangeMarksState, type ToldRanges } from './rangeTold';
+import { readToldRanges, toldLevel, toldRanges, type RangeMarksState, type ToldRanges, type ToldView } from './rangeTold';
 import { NO_MOVEMENT_RULES } from '../atlasPort/app/measure/movementRules';
 import { rangeCheckPair } from '../atlasPort/app/measure/rangeCheck';
 import { rangeRings, rangesOffered, type RangeRing, type RangeSettings } from '../atlasPort/app/measure/rangeRings';
@@ -1297,7 +1297,9 @@ export class Board {
   private rangeOrigins: { rings: MeasureOrigin | null; check: MeasureOrigin | null } = { rings: null, check: null };
   /** Where walls cut the kept areas, as Connect's players are told (`measureCuts.ts`; the GM's board only), and that as text, to tell only a change. */
   private cutsTold: ToldCuts | null = null;
-  private cutsToldText = 'null';
+  private cutsToldText = '[null,null]';
+  /** The level the cuts were told for (`toldLevel`). */
+  private cutsToldLevel: string | null = null;
   /** Areas of Atlas with an effect, standing in 3D from the floor (`areaVolume.ts`). */
   private readonly areas = new AreaVolumes();
   /** The scene's lasting templates and areas as they came: drawn again when the map's walls change. */
@@ -5558,6 +5560,12 @@ ${imagePath ?? ''}`;
     return this.rangeTold;
   }
 
+  /** The level this board shows as Connect names it: null for a scene with no more than one level. */
+  private toldLevel(): string | null {
+    const map = this.map;
+    return map ? toldLevel(map.levels.length, map.level) : null;
+  }
+
   /** Works out what players are told, and tells the host when it changed; nothing to do while no mark is shown or was told. */
   private noteRanges(): void {
     if (this.audience !== 'gm' || (!this.ranges.shown && this.rangeTold === null)) return;
@@ -5565,7 +5573,7 @@ ${imagePath ?? ''}`;
     const ringsAt = this.ranges.ringsOrigin;
     const places = this.ranges.checkPlaces;
     const options = this.measureOptions();
-    const next = !grid || !this.ranges.shown ? null : toldRanges({
+    const made = !grid || !this.ranges.shown ? null : toldRanges({
       hidden: !options.players,
       rings: ringsAt && this.ranges.ringsShown ? { at: ringsAt, rings: this.ranges.rings.map(({ ring }) => ring), origin: this.rangeOrigins.rings } : null,
       check: places && this.ranges.check ? { from: places.from, to: places.to, text: this.ranges.check.text, origin: this.rangeOrigins.check } : null,
@@ -5573,6 +5581,8 @@ ${imagePath ?? ''}`;
       seen: (id) => this.playersSeeToken(id),
       color: options.color ?? null,
     });
+    // Told for the level shown: another level's board does not hand these marks to players of this one.
+    const next: ToldRanges | null = made && { ...made, view: { level: this.toldLevel() } };
     const text = JSON.stringify(next);
     if (text === this.rangeToldText) return;
     this.rangeToldText = text;
@@ -6318,14 +6328,21 @@ ${imagePath ?? ''}`;
     return this.cutsTold;
   }
 
+  /** The view of the map the cuts told were made on (the level shown); null while none is told. */
+  playersCutsView(): ToldView | null {
+    return this.cutsTold === null ? null : { level: this.cutsToldLevel };
+  }
+
   /** Works out what players are told of the cuts and tells the host when it changed; nothing to do while none was or is cut. */
   private noteCuts(cuts: ReadonlyMap<string, ReadonlyArray<ReadonlyArray<{ x: number; y: number }>>>): void {
     if (this.audience !== 'gm' || (cuts.size === 0 && this.cutsTold === null)) return;
     const next = toldCuts(cuts);
-    const text = JSON.stringify(next);
+    const level = this.toldLevel();
+    const text = JSON.stringify([next, level]);
     if (text === this.cutsToldText) return;
     this.cutsToldText = text;
     this.cutsTold = next;
+    this.cutsToldLevel = level;
     this.host.cutsMoved?.();
   }
 
