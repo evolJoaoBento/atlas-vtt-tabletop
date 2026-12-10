@@ -18535,6 +18535,17 @@ feature('ranges check', async ({ page, shot }) => {
   const dashes = await page.evaluate(() => { const g = window.boardTest.board.ranges.checkGroup; return { children: g.children.length, sprites: g.children.filter((c) => c.isSprite).length }; });
   check('ranges check: it draws a dashed line and one label', dashes.children === 2 && dashes.sprites === 1, JSON.stringify(dashes));
   await shot('ranges-check');
+  // Atlas lays the range check (measure layer, 99) under the token's controls (the +/- buttons and overlays, 100): the board's controls are page elements over the canvas, so the buttons stay on top of the check's line and label and take the pointer.
+  const over = await page.evaluate(() => {
+    const root = document.querySelector('.atlas-tabletop-controls');
+    const buttons = root ? [...root.querySelectorAll('*')].filter((el) => el instanceof HTMLElement && !el.hidden && el.getBoundingClientRect().width > 0) : [];
+    const canvas = document.querySelector('canvas');
+    const topAt = buttons.map((el) => { const r = el.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!hit && (hit === el || el.contains(hit) || hit.contains(el)); });
+    const bad = buttons.filter((el, i) => !topAt[i]).map((el) => { const r = el.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return [el.className, getComputedStyle(el).pointerEvents, hit && (hit.tagName + '.' + hit.className)]; });
+    const stack = (el) => { let z = 0; for (let n = el; n && n !== document.body; n = n.parentElement) { const v = parseInt(getComputedStyle(n).zIndex, 10); if (!isNaN(v)) z = Math.max(z, v); } return z; };
+    return { bad: bad.slice(0, 4), buttons: buttons.length, onTop: topAt.every(Boolean), after: !!canvas && !!root && !!(canvas.compareDocumentPosition(root) & Node.DOCUMENT_POSITION_FOLLOWING), zRoot: root ? stack(root) : 0, zCanvas: canvas ? stack(canvas) : 0 };
+  });
+  check('ranges check: the token\'s +/- buttons and overlays lie over the check as Atlas\'s controls over its range check (page elements over the canvas, taking the pointer)', over.buttons > 0 && over.onTop && over.after && over.zRoot >= over.zCanvas, JSON.stringify(over));
   // The pointer leaves the token: it goes.
   await page.mouse.move(60, 330);
   await wait(150);
