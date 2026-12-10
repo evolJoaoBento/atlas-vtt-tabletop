@@ -151,7 +151,7 @@ import { widgetTakes } from './widgetKeys';
 import { WallSet, wallRise } from './wallPieces';
 import { LightRig } from './lightRig';
 import { DarknessLayer } from './darkness';
-import { GmDarkness } from './gmDarkness';
+import { darkBand, GmDarkness } from './gmDarkness';
 import { ZoneLight } from './zoneLight';
 import { ambientLiftOf, thresholdsOf } from './zoneMap';
 import { drawLiftMask } from './liftMask';
@@ -1657,6 +1657,8 @@ export class Board {
     // The scene being played is always drawn solid (its transparent parts cut out, so the scenes below show through); the Upper layers look is for the scenes above it.
     surface.stack(lowest * map.grid.size, lowest < 0 ? 'solid' : null);
     this.groundPlane.object3d.position.y = lowest * map.grid.size;
+    // The GM's veil of darkness is the shown level's: other levels' surfaces stand at their own heights and take none of it.
+    this.gmDark.setBand(darkBand(this.stackData.map((layer) => layer.elevation), map.grid.size));
     this.seaPlane.object3d.position.y = lowest * map.grid.size;
     this.painted.object3d.position.y = lowest * map.grid.size;
     // The floor of the scene being played is never cut by the see-through window (only the floors above it, and walls, are).

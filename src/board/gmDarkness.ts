@@ -11,7 +11,7 @@
  * rim, overlaps taking the greater share and never the sum) is painted once into a small mask over the map, and the board's material
  * hook (`zoneHook.ts`, the dark chunk) reads it in every lit material's shader. A wall, a raised shape's top, a prop and a token
  * standing in a darkness take the veil as the ground does. Nothing is made, and no shader carries the chunk, while no darkness lies
- * on the map. It is the GM's alone: nothing here is sent to Connect, and `LightRig` keeps giving a darkness no lamp. Pure but for
+ * on the map. A darkness veils its own level's surfaces only (`darkBand`). It is the GM's alone: nothing here is sent to Connect, and `LightRig` keeps giving a darkness no lamp. Pure but for
  * `GmDarkness`, which owns the mask.
  */
 import * as THREE from 'three';
@@ -67,6 +67,26 @@ export function darkSources(lights: readonly BoardLight[], ambient: number, unit
 /** Where a darkness reaches: its circle cut by the walls that block light (Atlas's own sweep, as for every light's reach). */
 export function darkReach(source: DarkSource, walls: readonly BoardWall[]): Point[] {
   return computeVisibility({ x: source.x, y: source.y }, source.radius, fogWalls(walls) as never, undefined, 'light');
+}
+
+/** The veil acts at every height (no other level is stacked with the shown one). */
+export const WHOLE_BAND: readonly [number, number] = [-1e7, 1e7];
+
+/**
+ * The heights (world y) the shown level's veil acts between. Atlas lights each level with its own lights (a level below is a lighting
+ * engine of its own, `BelowLevel`), so a darkness veils its own level's surfaces and no other's. The board stacks the other levels' floors
+ * (and stacked scenes') at their elevations, in squares from the shown level's floor (0), and the veil's mask is by place on the map only, so
+ * the pixel's height tells the levels apart: the veil acts from half way down to the nearest level below to the floor of the nearest above.
+ * Sunken ground of the shown level is still under it; a wall of a level below that stands taller than half a step is not (documented limit).
+ */
+export function darkBand(elevations: readonly number[], cell: number): readonly [number, number] {
+  let below = -Infinity, above = Infinity;
+  for (const elevation of elevations) {
+    if (!Number.isFinite(elevation)) continue;
+    if (elevation < 0 && elevation > below) below = elevation;
+    if (elevation > 0 && elevation < above) above = elevation;
+  }
+  return [below > -Infinity ? (below * cell) / 2 : WHOLE_BAND[0], above < Infinity ? above * cell : WHOLE_BAND[1]];
 }
 
 /** The mask's longest side in texels at most: a bigger map is painted smaller (the edge is soft, and the surface samples it bilinearly). */
@@ -154,6 +174,7 @@ export class GmDarkness {
     uDarkOn: { value: 0 },
     uDarkAdd: { value: new THREE.Vector3() },
     uDarkKeep: { value: 0 },
+    uDarkBand: { value: new THREE.Vector2(WHOLE_BAND[0], WHOLE_BAND[1]) },
   };
 
   constructor() {
@@ -162,6 +183,11 @@ export class GmDarkness {
     const { color, opacity } = gmVeilLook();
     this.uniforms.uDarkAdd.value.set(color[0] * opacity, color[1] * opacity, color[2] * opacity);
     this.uniforms.uDarkKeep.value = opacity;
+  }
+
+  /** The heights the veil acts between (`darkBand`): set where the stack of levels is, never per frame. */
+  setBand(band: readonly [number, number]): void {
+    this.uniforms.uDarkBand.value.set(band[0], band[1]);
   }
 
   /** The renderer of the board's picture: its lit materials take the chunk while a darkness lies on the map. */
@@ -270,9 +296,9 @@ export class GmDarkness {
   }
 
   /** For a look in tests: how many darknesses lie on the map, whether the mask is made and read now, the veil's look and the reach's bounds. */
-  state(): { sources: number; mask: { width: number; height: number } | null; visible: boolean; hooked: boolean; opacity: number; color: number[]; bounds: { x0: number; x1: number; y0: number; y1: number } | null } {
+  state(): { band: number[]; sources: number; mask: { width: number; height: number } | null; visible: boolean; hooked: boolean; opacity: number; color: number[]; bounds: { x0: number; x1: number; y0: number; y1: number } | null } {
     const { color, opacity } = gmVeilLook();
-    return { sources: this.shapes, mask: this.canvas && this.texture ? { width: this.canvas.width, height: this.canvas.height } : null, visible: this.uniforms.uDarkOn.value > 0.5, hooked: darkHookOn(), opacity, color, bounds: this.bounds };
+    return { band: [this.uniforms.uDarkBand.value.x, this.uniforms.uDarkBand.value.y], sources: this.shapes, mask: this.canvas && this.texture ? { width: this.canvas.width, height: this.canvas.height } : null, visible: this.uniforms.uDarkOn.value > 0.5, hooked: darkHookOn(), opacity, color, bounds: this.bounds };
   }
 
   private clear(): void {

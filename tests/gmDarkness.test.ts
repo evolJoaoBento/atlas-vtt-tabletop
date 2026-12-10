@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { darkReach, darkSources, gmVeilLook, maskScale, paintMask, softEdge, solidShare, type DarkSource } from '../src/board/gmDarkness';
+import { darkBand, darkReach, darkSources, WHOLE_BAND, gmVeilLook, maskScale, paintMask, softEdge, solidShare, type DarkSource } from '../src/board/gmDarkness';
 import type { BoardLight, BoardWall } from '../src/board/walls';
 
 const light = (extra: Partial<BoardLight>): BoardLight => ({ id: 'l', x: 500, y: 500, bright: 0, dim: 15, color: '#8f7cf0', intensity: 1, animation: 'none', angle: null, rotation: 0, hidden: false, darkness: true, activeBelowAmbient: null, tokenId: null, ...extra });
@@ -88,4 +88,15 @@ test('the mask paints each reach with its gradient by lighten (the greater share
   assert.deepEqual(stops.map(([o]) => o), [0, solidShare(100), 1]);
   assert.deepEqual(stops.map(([, c]) => c), ['#fff', '#fff', '#000']);
   assert.ok(calls.indexOf('fill 0,0,1000,800') === 0 || calls[1] === 'fill 0,0,1000,800', 'the black ground is first');
+});
+
+test("a darkness veils its own level's surfaces: the veil acts from half way down to the nearest level below to the floor of the nearest above", () => {
+  // Nothing stacked: every height.
+  assert.deepEqual(darkBand([], 70), [...WHOLE_BAND]);
+  // A level below at -2 squares (-140): the veil starts half way (-70), so the shown floor (0) is under it and the lower floor (-140) is not.
+  assert.deepEqual(darkBand([-2], 70), [-70, WHOLE_BAND[1]]);
+  // The nearest below decides, whichever order the layers come in; a level above ends the band at its floor.
+  assert.deepEqual(darkBand([-4, -2, 2, 6], 70), [-70, 140]);
+  // Layers at the shown level's own height (a stacked scene on the floor) and non-numbers set no bound.
+  assert.deepEqual(darkBand([0, Number.NaN], 70), [...WHOLE_BAND]);
 });

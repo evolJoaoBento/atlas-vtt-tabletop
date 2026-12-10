@@ -20560,3 +20560,90 @@ playerFeature('aura shape player', async ({ page, shot }) => {
   check('aura shape player: the token grows to size 2 and its aura widens (seven cells across)', !!grown && Math.abs((grown.drawn[1] - grown.drawn[0]) - 490) < 1, JSON.stringify(grown));
   await page.evaluate(() => window.playerTest.handle.receiveTemplates('s1', []));
 });
+
+// ── The GM's veil of darkness follows levels: a darkness veils its own level's surfaces and no other's ────────────────
+feature('gm darkness levels', async ({ page, shot }) => {
+  const tool = (call, arg) => page.evaluate(call, arg);
+  const dark = (id, level, x, y) => ({ id, x, y, level, emission: { bright: 0, dim: 15, color: '#000000', intensity: 1, animation: 'none', darkness: true } });
+  const text = (lights) => JSON.stringify({ version: 1, state: {
+    background: 'low.png', grid: { size: 70, enabled: true, visible: true, unitDistance: 5 }, lighting: { enabled: true, ambient: 0.9 },
+    levels: [{ id: 'ground', elevation: { bottom: 0, top: 10 } }, { id: 'upper', elevation: { bottom: 10, top: 20 }, background: 'up.png' }],
+    objects: {
+      tokens: {}, walls: {}, pins: {}, lights,
+      levelSurfaces: { o1: { id: 'o1', kind: 'level-surface', level: 'upper', open: true, polygon: [{ x: 280, y: 280 }, { x: 420, y: 280 }, { x: 420, y: 420 }, { x: 280, y: 420 }] } },
+    },
+  } });
+  await tool(() => {
+    const solid = (colour) => { const c = document.createElement('canvas'); c.width = 1200; c.height = 900; const g = c.getContext('2d'); g.fillStyle = colour; g.fillRect(0, 0, 1200, 900); return c.toDataURL('image/png'); };
+    window.boardTest.images['low.png'] = solid('#d02020');
+    window.boardTest.images['up.png'] = solid('#2030d0');
+  });
+  const show = (lights, shown, layers) => tool(async ([text, shown, layers]) => {
+    const { board, readMap } = window.boardTest;
+    await board.load(readMap('m.atlasmap', text, shown));
+    board.setStack(layers.map(([id, elevation]) => ({ path: `atlas-level:${id}`, elevation, map: readMap('m.atlasmap', text, id), wallHeight: () => null, windowOf: () => null, wallWidth: () => null, wallMaterial: () => null, doorProp: () => null, doorFlip: () => null, lightHeight: () => 1, fogHeight: 1, wallThickness: 0.12, props: [], water: null, stands: { x: 0, y: 0, turn: 0 }, placement: () => null, style: () => 'disc' })));
+    board.toolbar.actions.setAmbient(0.9, true);
+    board.showFor('gm');
+    board.camera.goal.yaw = 0; board.camera.goal.pitch = 1.5; board.camera.goal.target.x = 600; board.camera.goal.target.z = 450; board.camera.goal.distance = 1300; board.camera.snap(); board.wake(true);
+  }, [text(lights), shown, layers]);
+  const colour = (x, y) => tool(([x, y]) => {
+    const { board, project } = window.boardTest;
+    board.renderer.render(board.scene, board.view);
+    const at = project(x, y, 0);
+    const canvas = board.renderer.domElement;
+    const rect = canvas.getBoundingClientRect();
+    const gl = board.renderer.getContext();
+    const px = new Uint8Array(4);
+    const bx = Math.round((at.x - rect.left) * canvas.width / rect.width), by = Math.round(canvas.height - (at.y - rect.top) * canvas.height / rect.height);
+    gl.readPixels(bx, by, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    return [px[0], px[1], px[2]];
+  }, [x, y]);
+  const state = () => tool(() => JSON.parse(JSON.stringify(window.boardTest.board.gmDarknessState())));
+  const near = (a, b, d = 14) => a.every((v, i) => Math.abs(v - b[i]) <= d);
+  const inHole = [350, 350], onUpper = [440, 440];
+
+  // The upper level is shown, the ground level seen through its opening: the baseline with no darkness anywhere.
+  await show({}, 'upper', [['ground', -2]]);
+  await wait(900);
+  const base = { hole: await colour(...inHole), upper: await colour(...onUpper) };
+  const none = await state();
+  check('gm darkness levels: with no darkness there is no mask and no chunk, whatever levels are stacked', none.sources === 0 && none.mask === null && none.hooked === false && none.band[0] === -140 / 2 * 1 && none.band[1] > 1e6, JSON.stringify(none));
+  // A darkness on the ground level, the upper level shown: it is no darkness of this level.
+  await show({ d: dark('d', 'ground', 350, 350) }, 'upper', [['ground', -2]]);
+  await wait(900);
+  const other = await state();
+  check('gm darkness levels: a darkness on a level that is not shown makes no mask and no chunk', other.sources === 0 && other.mask === null && other.hooked === false, JSON.stringify(other));
+  check('gm darkness levels: and nothing it stands over is veiled (the opening, the shown floor)', near(await colour(...inHole), base.hole) && near(await colour(...onUpper), base.upper), JSON.stringify({ base, hole: await colour(...inHole), upper: await colour(...onUpper) }));
+  // A darkness on the shown level: its floor is veiled, and the lower floor seen through the opening in the same place is not.
+  await show({ d: dark('d', 'upper', 350, 350) }, 'upper', [['ground', -2]]);
+  await wait(1200);
+  const mine = await state();
+  const veiled = { hole: await colour(...inHole), upper: await colour(...onUpper) };
+  await shot('gm-darkness-levels-upper');
+  check('gm darkness levels: a darkness on the shown level paints the mask and puts the chunk on', mine.sources === 1 && mine.mask !== null && mine.hooked === true && mine.visible === true, JSON.stringify(mine));
+  check('gm darkness levels: it veils the shown level\'s floor (cast violet, much darker)', veiled.upper[2] < base.upper[2] - 25 || veiled.upper[0] > base.upper[0] + 25, JSON.stringify({ base, veiled }));
+  check('gm darkness levels: the level below seen through the opening, in the same place on the map, is not veiled', near(veiled.hole, base.hole), JSON.stringify({ base, veiled }));
+  check('gm darkness levels: the veil acts from half way down to the level below (a step of 2 squares of 70)', mine.band[0] === -70 && mine.band[1] > 1e6, JSON.stringify(mine.band));
+  // The darkness on the ground level with the ground level shown: its own floor takes it, a level stacked above does not reach below.
+  // (The level above is stacked, so its floor sets the band's top, but it is put away so the ground can be seen under it.)
+  const away = () => tool(() => { const view = window.boardTest.board.layerViews.get('atlas-level:upper'); if (view) view.object3d.visible = false; window.boardTest.board.wake(true); });
+  await show({ d: dark('d', 'ground', 350, 350) }, 'ground', [['upper', 2]]);
+  await wait(1500);
+  const aboveVeiled = await colour(...onUpper);
+  await away();
+  await wait(300);
+  const ground = await state();
+  const groundVeiled = await colour(...inHole);
+  await show({}, 'ground', [['upper', 2]]);
+  await wait(1500);
+  const aboveBase = await colour(...onUpper);
+  await away();
+  await wait(300);
+  const groundBase = await colour(...inHole);
+  check('gm darkness levels: a darkness on the shown ground level veils the ground, and the band ends at the floor of the level above (140)', ground.sources === 1 && ground.band[1] === 140 && ground.band[0] < -1e6 && !near(groundVeiled, groundBase, 40), JSON.stringify({ ground, groundVeiled, groundBase }));
+  check('gm darkness levels: the level stacked above, over the same place, is not veiled by it', near(aboveVeiled, aboveBase), JSON.stringify({ aboveVeiled, aboveBase }));
+  // The stack gone, the veil acts at every height again.
+  await tool(() => { const { board, map } = window.boardTest; board.setStack([]); return board.load(map); });
+  await wait(400);
+  check('gm darkness levels: with no level stacked the band is the whole height again', (await state()).band[1] > 1e6);
+});

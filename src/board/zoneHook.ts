@@ -109,6 +109,8 @@ export interface DarkUniforms {
   /** What full darkness adds, sRGB, and the share of the pixel's colour it takes away. */
   uDarkAdd: { value: THREE.Vector3 };
   uDarkKeep: { value: number };
+  /** The heights (world y) the veil acts between: the shown level's own surfaces, not another level's seen at the same place (lowest, highest). */
+  uDarkBand: { value: THREE.Vector2 };
 }
 
 type Before = (shader: THREE.WebGLProgramParametersWithUniforms, renderer: THREE.WebGLRenderer) => void;
@@ -343,6 +345,8 @@ uniform vec2 uDarkMap;
 uniform float uDarkOn;
 uniform vec3 uDarkAdd;
 uniform float uDarkKeep;
+uniform vec2 uDarkBand;
+varying float vDarkY;
 // The veil is Atlas's, worked in the colour as shown (sRGB); this pixel is in the output's own encoding, which is linear while the board draws into the effects' target.
 vec3 darkEncode(vec3 c) { return mix(c * 12.92, 1.055 * pow(max(c, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c)); }
 vec3 darkDecode(vec3 c) { return mix(c / 12.92, pow((max(c, vec3(0.0)) + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c)); }
@@ -352,7 +356,7 @@ vec3 darkDecode(vec3 c) { return mix(c / 12.92, pow((max(c, vec3(0.0)) + 0.055) 
  * 1 - keep * share of its colour and gains add * share, the veil's violet. Worked per pixel by where it lies on the map, so whatever stands in the darkness takes it.
  */
 const darkSet = `
-  if (uDarkOn > 0.5) {
+  if (uDarkOn > 0.5 && vDarkY >= uDarkBand.x && vDarkY < uDarkBand.y) {
     vec2 darkUv = vZoneAt / uDarkMap;
     if (darkUv.x >= 0.0 && darkUv.y >= 0.0 && darkUv.x <= 1.0 && darkUv.y <= 1.0) {
       float darkShare = texture2D(uDarkTex, darkUv).r;
@@ -604,6 +608,15 @@ function addChunk(material: THREE.Material, shader: THREE.WebGLProgramParameters
     cloudP = instanceMatrix * cloudP;
 #endif
     vCloudAt = (modelMatrix * cloudP).xyz; }`);
+  }
+  // The veil acts on the shown level's own surfaces only: the height of the pixel tells it from another level's at the same place.
+  if (addDark && !shader.vertexShader.includes('varying float vDarkY')) {
+    shader.vertexShader = ('varying float vDarkY;' + String.fromCharCode(10) + shader.vertexShader).replace('#include <project_vertex>', `#include <project_vertex>
+  { vec4 darkP = vec4(transformed, 1.0);
+#ifdef USE_INSTANCING
+    darkP = instanceMatrix * darkP;
+#endif
+    vDarkY = (modelMatrix * darkP).y; }`);
   }
   // Both chunks read where the pixel lies on the map: one varying, made once.
   if (!shader.vertexShader.includes('varying vec2 vZoneAt')) {
