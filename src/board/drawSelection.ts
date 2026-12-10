@@ -23,7 +23,8 @@ import { handleAt, handlesOf, mapHandles, type HandleRef } from '../atlasPort/ap
 import { readDrawing } from '../atlasPort/app/annotations/annotationList';
 import { withPointAdded, withPointRemoved } from '../atlasPort/app/annotations/linePoints';
 import { DoubleClick } from '../atlasPort/app/pixi/annotations/DoubleClick';
-import { switchApplies } from '../atlasPort/app/types/toolSwitches';
+import { placesFreely, switchApplies } from '../atlasPort/app/types/toolSwitches';
+import { stampDragOffset, type StampGrid } from './stampSnap';
 import type { MenuEntry } from './atlasMenu';
 import { menuOf } from './atlasMenuRows';
 import type { AnnotationPlace } from '../atlasPort/app/annotations/annotationTypes';
@@ -104,7 +105,13 @@ export class BoardDrawSelection {
   /** The store view Atlas's actions are handed: Atlas's map, with the board's selection and level. */
   readonly view: StoreApi<AtlasDrawState>;
   /** A drag under way: how far it has gone (over the map, and up the face it is along), shown and written when let go. */
-  private drag: { plane: DragPlane; moved: boolean; dx: number; dy: number; up: number; copy: boolean } | null = null;
+  private drag: {
+    plane: DragPlane; moved: boolean; dx: number; dy: number; up: number; copy: boolean;
+    /** The pointer's own travel over the map, which a lone stamp's `dx`, `dy` follow by cells. */
+    rawX: number; rawY: number;
+    /** A lone stamp on the ground (Atlas's `AnnotationGestures.move`): its centre and footprint; it snaps to a cell and Alt frees it, no copy. */
+    stamp: { from: Point; footprint: number } | null;
+  } | null = null;
   private stopWatching: (() => void) | null = null;
 
   constructor(private readonly deps: DrawSelectionDeps) {
@@ -281,8 +288,27 @@ export class BoardDrawSelection {
       if (at) plane = { kind: 'level', h, last: at };
     }
     if (!plane || !this.deps.store()) return false;
-    this.drag = { plane, moved: false, dx: 0, dy: 0, up: 0, copy: false };
+    this.drag = { plane, moved: false, dx: 0, dy: 0, up: 0, copy: false, rawX: 0, rawY: 0, stamp: this.loneStamp(record, plane) };
     return true;
+  }
+
+  /**
+   * Atlas moves one stamp by itself to a cell (with Alt it is only freed from the grid, never copied); with others, it keeps its
+   * place among them. Here only a stamp on the ground does: on a wall's face or top it follows the pointer, the grid being the ground's.
+   */
+  private loneStamp(record: Record<string, any>, plane: DragPlane): { from: Point; footprint: number } | null {
+    if (this.selected.length !== 1 || plane.kind !== 'level' || readDrawExtra(record)) return null;
+    const [only] = this.annotations() as Array<Annotation & { shape?: string; width?: number; points?: Point[] }>;
+    const from = only?.points?.[0];
+    if (!only || only.shape !== 'stamp' || !from || typeof only.width !== 'number' || isLocked(only as never)) return null;
+    return { from: { x: from.x, y: from.y }, footprint: only.width };
+  }
+
+  /** The grid a stamp snaps to: Atlas's, where its Snap is on (`snapToGrid`) and the map has one. */
+  private stampGrid(): StampGrid {
+    const grid = this.view.getState().grid;
+    if (!grid || grid.enabled === false || grid.snapToGrid === false || !(grid.size > 0)) return null;
+    return { type: grid.type, size: grid.size, offsetX: grid.offsetX ?? 0, offsetY: grid.offsetY ?? 0 };
   }
 
   /** The pointer moved in a drag: the selection follows it (with Alt held at the last step, the release leaves copies there, as Atlas's). */
@@ -290,7 +316,8 @@ export class BoardDrawSelection {
     const drag = this.drag;
     const board = this.deps.board();
     if (!drag || !board) return;
-    drag.copy = alt;
+    // A lone stamp is freed by Alt, not copied.
+    drag.copy = alt && !drag.stamp;
     const plane = drag.plane;
     let dx = 0, dy = 0, along = 0, up = 0;
     if (plane.kind === 'face') {
@@ -311,9 +338,17 @@ export class BoardDrawSelection {
     }
     if (dx === 0 && dy === 0 && up === 0) return;
     drag.moved = true;
-    drag.dx += dx;
-    drag.dy += dy;
+    drag.rawX += dx;
+    drag.rawY += dy;
     drag.up += up;
+    if (drag.stamp) {
+      const offset = stampDragOffset(this.stampGrid(), drag.stamp.from, drag.stamp.footprint, { x: drag.rawX, y: drag.rawY }, placesFreely(this.view.getState() as never, 'selectSnap', alt));
+      drag.dx = offset.x;
+      drag.dy = offset.y;
+    } else {
+      drag.dx += dx;
+      drag.dy += dy;
+    }
     // Shown at once by moving what the board draws; Atlas's records are written once, when let go (one undo step, and
     // no re-reading of the map at each move).
     const face = plane.kind === 'face' ? { frame: plane.frame, up: drag.up } : null;
