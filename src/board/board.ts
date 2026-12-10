@@ -950,6 +950,11 @@ export class Board {
   private closedLayers: ReadonlySet<string> = new Set();
   /** What a Connect player's board is told Atlas shows its player of the levels below (`setBelow`); null: nothing is held back (the board has no such answer). */
   private connectBelow: BelowSights | null = null;
+  /** The cones of the players' sight, which Connect sends a player's board (the sides of a vision cone fade where the darkness meets them); null for none. */
+  private connectCones: ConeSight | null = null;
+  private connectConesKey = '';
+  /** What the cone fade was last made from (the cells outside the fog and darkness, the cones, the map's grid), so a pass that changed nothing makes nothing. */
+  private coneFadeKey: readonly unknown[] = [];
   /** What the levels below were last held back from players by (`applyBelowSight`): Atlas's answer, the openings and the layers. */
   private belowFrom: { below: unknown; read: OpeningsRead | null; layers: string } | null = null;
   /**
@@ -1731,6 +1736,23 @@ export class Board {
   }
 
   /**
+   * The cones of the players' sight, as Connect sends a player's board (null: none, or an older Connect: the cones keep their hard edge). A Connect
+   * player's board has no sight raster to cut them to, so they fade inside the ground outside its fog and darkness (`refreshConeFade`).
+   */
+  setCones(cones: ConeSight | null): void {
+    // Connect sends the cones with every board it sends: only a change in them remakes the fade.
+    const key = cones ? JSON.stringify(cones) : '';
+    if (this.audience !== 'player' || key === this.connectConesKey) return;
+    this.connectConesKey = key;
+    this.connectCones = cones;
+    if (this.map) {
+      this.refreshFogSeen(this.map.weather != null || cones !== null);
+      this.refreshConeFade();
+    }
+    this.wake(true);
+  }
+
+  /**
    * Hands the board what Atlas shows players of the lit scene (`players`), and what the previewed point of view sees
    * (`pov`, null without one): the shared player visibility reader's answers for the Atlas tab that holds the map.
    */
@@ -1824,7 +1846,8 @@ export class Board {
       this.sightMasks = null;
       this.veilSight.clear();
       this.veilPov.clear();
-      this.coneFade.set('sight', null);
+      // A Connect player's board has no sight of its own: what it holds is its cones' fade (`refreshConeFade`).
+      if (this.audience !== 'player') this.coneFade.set('sight', null);
       this.coneFade.set('pov', null);
       this.pushWeatherSeen(null, null);
       return had;
@@ -4337,7 +4360,8 @@ ${imagePath ?? ''}`;
     const map = this.map;
     if (!map) return;
     const ambient = this.ambientShown ?? this.host.ambient();
-    this.refreshFogSeen(map.weather != null);
+    this.refreshFogSeen(map.weather != null || this.connectCones !== null);
+    this.refreshConeFade();
     this.weather.setLower(this.lowerDepths());
     this.weather.set(map.weather ?? null, { width: this.size.width, height: this.size.height, cell: map.grid.size }, this.quality, weatherLight(map.lighting.enabled, ambient));
   }
@@ -4374,6 +4398,23 @@ ${imagePath ?? ''}`;
     this.fogSeenKey = key;
     this.fogSeen = covers ? seenOutside(covers, this.size.width, this.size.height, map!.grid.size) : null;
     this.pushWeatherSeen(this.veilSeen.sight, this.veilSeen.pov);
+  }
+
+  /**
+   * A Connect player's board fades the sides of the players' vision cones as the GM's board does (`coneMask`, `coneFadeLayer.ts`): the same picture of which
+   * cones hold each shown cell, made from the cones Connect sends and the ground outside the fog and darkness (`fogSeen`, the cells the weather reads too).
+   * Only shown ground is marked, so nothing is shown that the darkness hides; where there are no cones or nothing is covered, the picture is none.
+   */
+  private refreshConeFade(): void {
+    const map = this.map;
+    const cones = this.audience === 'player' ? this.connectCones : null;
+    const cells = cones && map ? this.fogSeen : null;
+    const key = [cells, cones];
+    if (key.length === this.coneFadeKey.length && key.every((part, index) => part === this.coneFadeKey[index])) return;
+    this.coneFadeKey = key;
+    const planned = cones && cells ? coneMask(cones, { cellSize: cells.size, cols: cells.cols, rows: cells.rows }, cells.shown) : null;
+    // The darkness the cone's side meets is black, laid flat over the map (`darkness.ts`).
+    this.coneFade.set('sight', planned === null || planned === 'many' ? null : planned, 0);
   }
 
   /**
@@ -9180,7 +9221,8 @@ ${imagePath ?? ''}`;
     // A Connect player's board (no sight of its own) keeps it off the ground under its fog and darkness, unless a cutscene shows it all.
     this.weather.show(this.veilPov.object3d.visible ? 'pov' : this.veilSight.object3d.visible || (!gm && !revealed && this.audience === 'player' && this.fogSeen !== null) ? 'sight' : null);
     this.showExplored(viewer, revealed);
-    this.coneFade.show(this.veilPov.object3d.visible ? 'pov' : this.veilSight.object3d.visible ? 'sight' : null);
+    // A Connect player's board fades its cones too, unless a cutscene shows it all.
+    this.coneFade.show(this.veilPov.object3d.visible ? 'pov' : this.veilSight.object3d.visible || (!gm && !revealed && this.audience === 'player' && this.coneFade.holds('sight')) ? 'sight' : null);
     // The GM's player window shows one scene at a time: what is stacked on it is the GM's. A Connect player's own board
     // shows the scenes stacked with theirs, which Connect sends (their form, never what stands on them).
     // Under sight (a point of view on the GM's board, or a player's board) the scenes stacked above
