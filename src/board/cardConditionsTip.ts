@@ -5,7 +5,8 @@
  * the top, so the tooltip opens below the card, centred on it, `TRACKER_GAP` from it (Atlas's 16: past the tracker's inset and border).
  * Timing is Radix's under Atlas's provider: it opens after 300 ms, at once when another tooltip closed within 300 ms, and closes on
  * leaving the card, a press, Escape, or while the card is dragged or its number typed (`suppressed`). A combatant without conditions
- * has none. The tooltip takes no pointer (`disableHoverableContent`).
+ * has none. The tooltip takes no pointer (`disableHoverableContent`). While it shows, `announce` says which combatant it names
+ * (Atlas's `onOpenChange`: `showCombatantConditions` / `hideCombatantConditions`), so the players' list shows the same beside it.
  */
 import { createConditionBadge } from '../atlasPort/app/packages/components/shared/conditionBadgeElement';
 import type { ActiveCondition } from './cardConditions';
@@ -34,8 +35,10 @@ export class CardConditionsTip {
   private closeTimer: number | null = null;
   private closedAt = -Infinity;
   private readonly onKey: (event: KeyboardEvent) => void;
+  /** The combatant the tooltip was last announced for, until it closes. */
+  private announced: string | null = null;
 
-  constructor(private readonly host: HTMLElement) {
+  constructor(private readonly host: HTMLElement, private readonly announce?: (entryId: string, shown: boolean) => void) {
     const doc = host.ownerDocument;
     this.el = doc.createElement('div');
     this.el.className = 'tooltip-content atlas-tabletop-atlas-tooltip atlas-tabletop-conditions-tip';
@@ -79,8 +82,18 @@ export class CardConditionsTip {
     this.clearCloseTimer();
     if (!this.el.hidden) this.closedAt = performance.now();
     this.active = null;
+    this.say(null);
     this.el.dataset.state = 'closed';
     this.el.hidden = true;
+  }
+
+  /** Tells the host which combatant's tooltip shows (null: none), once per change; the one before is let go first, as Atlas's tooltips close before another opens. */
+  private say(entryId: string | null): void {
+    if (this.announced === entryId) return;
+    const before = this.announced;
+    this.announced = entryId;
+    if (before !== null) this.announce?.(before, false);
+    if (entryId !== null) this.announce?.(entryId, true);
   }
 
   dispose(): void {
@@ -103,6 +116,7 @@ export class CardConditionsTip {
     if (conditions.length === 0 || source.suppressed()) { this.hide(); return; }
     this.active = { entryId, card, source };
     this.render(card, conditions);
+    this.say(entryId);
   }
 
   private render(card: HTMLElement, conditions: readonly ActiveCondition[]): void {
@@ -132,6 +146,7 @@ export class CardConditionsTip {
     this.clearOpenTimer();
     this.clearCloseTimer();
     this.active = null;
+    this.say(null);
     if (this.el.hidden) return;
     this.closedAt = performance.now();
     this.el.dataset.state = 'closed';

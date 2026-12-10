@@ -134,6 +134,10 @@ export interface AtlasSceneState {
   /** Atlas 0.18's tool switches (the fog tool's Snap and Constrain): per view, never saved. */
   toolSwitches?: Partial<Record<string, boolean>>;
   setToolSwitch?: (id: string, on: boolean) => void;
+  /** Atlas 0.22's view-only marker of the combatant whose conditions the tracker's tip names (`conditionsShownEntry`), which the players' list shows beside it; not saved. */
+  showCombatantConditions?: (entryId: string) => void;
+  /** Clears it, only where it still names `entryId`. */
+  hideCombatantConditions?: (entryId: string) => void;
   /** Changes a placed light's fields; a field given as undefined is removed. */
   updateLight?: (id: string, changes: Record<string, unknown>) => void;
   /** Atlas's placed lights: place one (its id), take one off. */

@@ -76,8 +76,19 @@ const settings = {
   initiativeTurnOptions: () => ({ banner: true, movesOnTurn: false }),
 };
 
+/** The map's rules as Atlas's asset service gives them (the list's cards read their conditions from it). */
+const conditions = [
+  { id: 'c-poisoned', name: 'Poisoned', color: '#16a34a', icon: 'poison' },
+  { id: 'c-exhaustion', name: 'Exhaustion', color: '#facc15', valued: true },
+];
+const mapView = {
+  viewId: 'harness',
+  get atlasStore() { return store; },
+  serviceManager: { getAssetService: () => ({ initialize: async () => {}, getCollections: async () => [], getDefaultCollectionId: () => 'harness', updateCollectionSettings: async () => {}, getCollectionForMap: () => 'harness', getCollectionSettings: () => ({ conditions }) }) },
+};
+
 const app = {
-  workspace: { on: () => ({}), offref: () => undefined, getLeavesOfType: () => [] },
+  workspace: { on: () => ({}), offref: () => undefined, getLeavesOfType: () => [{ view: mapView }] },
   vault: { adapter: { getResourcePath: (path: string) => images[path] ?? path }, getAbstractFileByPath: () => null, getFileByPath: () => null },
   plugins: { plugins: { 'atlas-vtt': { settingsService: settings } } },
 };

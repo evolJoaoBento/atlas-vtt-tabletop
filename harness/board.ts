@@ -320,7 +320,7 @@ async function main(): Promise<void> {
     shapeSaves: 0,
     moves: [] as Array<[string, number, number]>, propMoves: [] as Array<[string, number, number]>, propScales: [] as Array<[string, number]>, propLifts: [] as Array<[string, number]>, added: [] as Array<[string, number, number, unknown?]>,
     notes: [] as string[], menus: [] as string[], propMenus: [] as string[], previews: [] as string[], warnings: [] as string[],
-    copies: [] as Array<[string, string, number, number]>, menuActions: [] as unknown[][], initiative: [] as unknown[], shown: [] as string[],
+    copies: [] as Array<[string, string, number, number]>, menuActions: [] as unknown[][], initiative: [] as unknown[], shown: [] as string[], conditionsShown: [] as Array<[string, boolean]>,
     placed: [] as Array<[string, number, number]>, cardPreviews: [] as string[],
     heights: [] as unknown[][], doors: [] as string[], wallMenus: [] as string[], paints: [] as Array<[string, string, boolean]>, lightMenus: [] as string[], ambients: [] as number[], forgets: 0, tints: [] as Array<string | null>, lasers: [] as Array<Record<string, unknown>>, fogHeights: [] as number[], thicknesses: [] as number[], toolActions: [] as unknown[], opened: 0, imageReads: [] as string[], sceneTabs: [] as unknown[][],
     /** Resource edits as the host saved them: token, key, the value it held, the value written, max edited. */
@@ -1220,6 +1220,8 @@ async function main(): Promise<void> {
     setHidden: (id, hidden) => { record.initiative.push(['hidden', id, hidden]); changeShown(id, { hidden }); },
     setSide: (id, side) => { record.initiative.push(['side', id, side]); changeShown(id, { side }); },
     showToken: (id) => { record.shown.push(id); board.showToken(id); },
+    // As the board's tab tells Atlas's view (`showCombatantConditions`), which the players' list reads.
+    conditionsShown: (id, shown) => { record.conditionsShown.push([id, shown]); },
     conditions: () => rules.conditions,
     trueScale: () => cardBadgesLook.trueScale,
     // Atlas's `placeCombatantOnMap` (copied) against the board's view of the spawn target; the store's action is what the harness stands in for.

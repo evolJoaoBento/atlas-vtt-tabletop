@@ -3417,6 +3417,47 @@ feature('player layouts', async ({ page, shot }) => {
   check('player layouts: back to the right column the row stands across the top again', back.panels.length === 1 && back.panels[0].edge === 'top' && back.panels[0].turn === 0, JSON.stringify(back.panels.map((p) => [p.edge, p.turn])));
 }, '/playerInitiative.html');
 
+// The GM hovers a card in the tracker: Atlas's players' list scrolls its card into view and names its conditions beside it (`conditionsShownEntry`).
+feature('player conditions tip', async ({ page, shot }) => {
+  const tipOf = () => page.evaluate(() => {
+    const tip = document.querySelector('.atlas-player-initiative__conditions-tip');
+    const panel = document.querySelector('.atlas-player-initiative');
+    if (!tip || !panel) return null;
+    const card = document.querySelector('.atlas-initiative-card[data-turn-key="gob"]');
+    const box = tip.getBoundingClientRect(), cardBox = card.getBoundingClientRect(), panelBox = panel.getBoundingClientRect();
+    return {
+      rows: [...tip.querySelectorAll('.atlas-initiative-conditions-tip__row')].map((row) => row.querySelector('.atlas-initiative-conditions-tip__name').textContent),
+      pip: tip.querySelector('.atlas-condition-badge__value')?.textContent ?? null,
+      centred: Math.abs((box.left + box.right) / 2 - (cardBox.left + cardBox.right) / 2), below: box.top >= panelBox.bottom - 1,
+      shown: panel.dataset.conditionsShown ?? null,
+    };
+  });
+  await wait(1200);
+  check('player conditions tip: no tip while the GM hovers no card', (await tipOf()) === null);
+  await page.evaluate(() => {
+    const { store } = window.listTest;
+    const tokens = store.getState().objects.tokens;
+    store.setState({ objects: { tokens: { ...tokens, gob: { ...tokens.gob, conditions: ['c-poisoned', 'c-exhaustion'], conditionValues: { 'c-exhaustion': 2 } } } } });
+  });
+  await wait(600);
+  check('player conditions tip: conditions on a token alone show no tip', (await tipOf()) === null);
+  await page.evaluate(() => window.listTest.store.setState({ conditionsShownEntry: 'e-gob' }));
+  await wait(1200);
+  const open = await tipOf();
+  check('player conditions tip: while the tracker names a combatant\'s conditions the list names them in a tip, a row each, the number in its pip', !!open && open.rows.join() === 'Poisoned,Exhaustion 2' && open.pip === '2', JSON.stringify(open));
+  check('player conditions tip: it stands beside the list, centred on that combatant\'s card', !!open && open.below && open.centred < 3 && open.shown === 'gob', JSON.stringify(open));
+  await shot('player-conditions-tip');
+  // A combatant without conditions shows nothing, and the tracker moving on takes it away.
+  await page.evaluate(() => window.listTest.store.setState({ conditionsShownEntry: 'e-bat' }));
+  await wait(1000);
+  check('player conditions tip: a combatant without conditions has none', (await tipOf()) === null);
+  await page.evaluate(() => window.listTest.store.setState({ conditionsShownEntry: 'e-gob' }));
+  await wait(1000);
+  await page.evaluate(() => window.listTest.store.setState({ conditionsShownEntry: null }));
+  await wait(1000);
+  check('player conditions tip: the tracker letting go takes the tip away', (await tipOf()) === null);
+}, '/playerInitiative.html');
+
 feature('command palette', async ({ page, shot }) => {
   await page.evaluate(() => window.boardTest.palette.open());
   const win = page.locator('.atlas-tabletop-atlas-ui .atlas-command-palette-window');
@@ -19531,9 +19572,12 @@ feature('card badges tooltip', async ({ page, shot }) => {
   check('card badges tooltip: hovering a card names every condition it is under, a row each: badge (with its pip) and name', open && open.rows.map((r) => `${r.name}|${r.pip}`).join() === 'Exhaustion 3|3,Poisoned|null' && open.rows.every((r) => r.badge === '18px'), JSON.stringify(open));
   check('card badges tooltip: it opens below the card (the tracker is a row at the top: away from its edge), 16 px from it, centred on it', open && Math.abs(open.top - (box.y + box.height + 16)) <= 3 && Math.abs(open.left + open.width / 2 - (box.x + box.width / 2)) <= 3, JSON.stringify({ open, box }));
   await shot('card-badges-tooltip');
+  const told = () => page.evaluate(() => window.boardTest.record.conditionsShown);
+  check('card badges tooltip: it tells Atlas\'s view which combatant it names, once, so the players\' list shows the same', JSON.stringify(await told()) === '[["C5",true]]', JSON.stringify(await told()));
   await page.mouse.move(5, 300);
   await wait(350);
   check('card badges tooltip: leaving the card closes it', (await tipState(page)) === null);
+  check('card badges tooltip: and lets go of it', JSON.stringify(await told()) === '[["C5",true],["C5",false]]', JSON.stringify(await told()));
   // Moving on to another card within the skip delay opens at once
   await hoverCard(page, 'C5');
   await wait(450);
@@ -19541,6 +19585,7 @@ feature('card badges tooltip', async ({ page, shot }) => {
   await wait(60);
   const next = await tipState(page);
   check('card badges tooltip: moving from a card with a tooltip to another opens the next at once, naming its conditions', next && next.rows.map((r) => r.name).join() === 'Exhaustion 1', JSON.stringify(next));
+  check('card badges tooltip: moving to another card names that one (the first is let go first)', JSON.stringify((await told()).slice(2)) === '[["C5",true],["C5",false],["C6",true]]', JSON.stringify(await told()));
   await page.keyboard.press('Escape');
   await wait(50);
   check('card badges tooltip: Escape closes it', (await tipState(page)) === null);

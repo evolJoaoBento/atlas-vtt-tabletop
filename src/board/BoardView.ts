@@ -3061,6 +3061,12 @@ export class BoardView extends ItemView {
         return this.map?.tokens.some((token) => token.id === id) ?? false;
       },
       tokenSettings: () => this.map?.tokenSettings ?? { showNameplates: false, showInstanceBadges: true, hiddenResources: [] },
+      // Only to the view the players' list reads, and only while it holds this map; an Atlas without the marker (before 0.22) has none.
+      conditionsShown: (entryId, shown) => {
+        const state = this.widgetHolder?.atlasStore.getState();
+        if (!state || state.mapPath !== this.path) return;
+        (shown ? state.showCombatantConditions : state.hideCombatantConditions)?.(entryId);
+      },
       definitions: () => this.rules.definitions,
       imageUrl: (path) => this.portraitUrl(path) ?? '',
       artViewBox: (path, apply) => withArtViewBox(this.app, path, apply),

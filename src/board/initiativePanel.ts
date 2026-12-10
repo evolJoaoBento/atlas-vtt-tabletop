@@ -104,6 +104,11 @@ export interface InitiativePanelHost {
    * while an entry is a party member.
    */
   roster?(): readonly PartyMember[] | null;
+  /**
+   * The tracker's conditions tooltip opened on `entryId`'s card (`shown`), or closed (Atlas's `showCombatantConditions` /
+   * `hideCombatantConditions`, on the view holding the map): the players' list shows the same tip beside it.
+   */
+  conditionsShown?(entryId: string, shown: boolean): void;
   /** Opens Atlas's context menu at the pointer. */
   menu(entries: () => MenuEntry[], at: { x: number; y: number }): void;
 }
@@ -165,7 +170,7 @@ export class InitiativePanel {
     this.doc = container.ownerDocument;
     this.root = this.el('div', 'atlas-tabletop-atlas atlas-vtt-plugin atlas-tabletop-initiative', container);
     this.panel = this.el('div', 'tabletop-initiative-tracker', this.root);
-    this.conditionsTip = new CardConditionsTip(container);
+    this.conditionsTip = new CardConditionsTip(container, (entryId, shown) => host.conditionsShown?.(entryId, shown));
     // The board under the panel must not take its clicks, drags or wheel.
     for (const type of ['pointerdown', 'pointerup', 'wheel', 'contextmenu', 'dblclick']) {
       this.panel.addEventListener(type, (event) => event.stopPropagation());
