@@ -2503,10 +2503,10 @@ export class BoardView extends ItemView {
     }
     const entries = (): MenuEntry[] => {
       const pin = this.map?.pins.find((each) => each.id === id);
-      return pin ? pinMenuEntries(pin, (readable) => {
-        pin.readable = readable;
+      return pin ? pinMenuEntries(pin, (changes) => {
+        for (const [key, value] of Object.entries(changes)) (pin as unknown as Record<string, unknown>)[key] = value;
         this.board?.refresh();
-        this.services.writer.setPinReadable(path, id, readable).catch((error: unknown) => this.unsaved('pin', error));
+        this.services.writer.patchPin(path, id, changes).catch((error: unknown) => this.unsaved('pin', error));
       }) : [];
     };
     if (entries().length === 0) return;

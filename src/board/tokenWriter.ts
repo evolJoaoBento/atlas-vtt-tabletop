@@ -789,12 +789,12 @@ export class TokenWriter {
     state.setDoorLocked(id, locked);
   }
 
-  /** Lets players read a pin's note online, or not (Atlas's "Readable by players"). */
-  async setPinReadable(path: string, id: string, readable: boolean): Promise<void> {
+  /** Writes a pin's own fields as Atlas's pin menu patches them (its "Reveal to players": `readable`, or `gmOnly` for a pin that opens a map); a field set to undefined is dropped. */
+  async patchPin(path: string, id: string, changes: Record<string, unknown>): Promise<void> {
     if (this.holder(path) === null) await this.ready(path);
     const state = this.store(path);
     if (!canPatch(state, 'pins')) throw TokenWriter.missing('pin update');
-    patchObject(state, 'pins', id, { readable: readable ? true : undefined });
+    patchObject(state, 'pins', id, { ...changes });
   }
 
   /** Kills the token, as Atlas's Kill does: every resource that defeats it spent. */

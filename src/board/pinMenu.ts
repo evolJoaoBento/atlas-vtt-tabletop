@@ -1,8 +1,11 @@
 /**
- * A pin's right-click menu on the GM's board, as Atlas's pin menu has it: "Readable by players", ticked when the GM
- * lets players open the pin's note online (Atlas's `readable` flag, which Connect reads to send a pin to players). Atlas
- * offers it only for a pin that links a note: not a map or a scene, nor an encounter. Pure.
+ * A pin's right-click menu on the GM's board when no Atlas view holds its map: Atlas's own "Reveal to players" row
+ * (`readablePinEntry`, ported: same label, icon and write). For a pin that links a note it is ticked when players may
+ * read it online (`readable`, off until the GM turns it on); for a pin that opens another map it is ticked until the GM
+ * unticks it (`gmOnly`, the entrance players may take from Atlas Online's world map). Atlas offers none for a pin that
+ * links a folder of encounters. Pure.
  */
+import { readablePinEntry } from '../atlasPort/app/pixi/pinReadableMenu';
 import type { MenuEntry } from './atlasMenu';
 import type { BoardPin } from './mapModel';
 
@@ -18,9 +21,13 @@ export function canBeReadable(notePath: string | null): boolean {
   return !(ENCOUNTER.test(link) && !link.toLowerCase().endsWith('.json'));
 }
 
-/** The pin's menu: "Readable by players" where Atlas offers it; nothing else (Atlas's own pin menu has the rest). */
-export function pinMenuEntries(pin: BoardPin, setReadable: (readable: boolean) => void): MenuEntry[] {
-  if (!canBeReadable(pin.notePath)) return [];
-  const readable = pin.readable === true;
-  return [{ type: 'item', label: 'Readable by players', checked: readable, onClick: () => setReadable(!readable) }];
+/**
+ * The pin's menu: Atlas's "Reveal to players" where it offers it; nothing else (Atlas's own pin menu has the rest).
+ * `patch` receives the fields Atlas's row writes (`{ readable }` or `{ gmOnly }`, a field set to undefined being dropped).
+ */
+export function pinMenuEntries(pin: BoardPin, patch: (changes: Record<string, unknown>) => void): MenuEntry[] {
+  if (!pin.notePath) return [];
+  const store = { getState: () => ({ patchObject: (_kind: string, _id: string, changes: Record<string, unknown>) => patch(changes) }) };
+  const entry = readablePinEntry(store as never, { ...pin, notePath: pin.notePath } as never);
+  return entry ? [entry as MenuEntry] : [];
 }

@@ -11381,6 +11381,47 @@ feature('pin tool', async ({ page, shot }) => {
   await tool(() => { const { board, shapes } = window.boardTest; shapes.length = 0; board.refresh(); });
 });
 
+// Atlas 0.22's Reveal to players, in the pin's menu: a pin that opens a map is on until unticked (written as gmOnly), a note pin off until ticked.
+feature('pin reveal to players', async ({ page, shot }) => {
+  const tool = (call, arg) => page.evaluate(call, arg);
+  const at = (x, y, h = 0) => tool(([x, y, h]) => window.boardTest.project(x, y, h), [x, y, h]);
+  await tool(() => { const { board, modes } = window.boardTest; modes.on = true; modes.mode = 'play'; board.refreshToolbar(); board.camera.goal.yaw = 0; board.camera.goal.pitch = 0.9; board.camera.goal.target.x = 700; board.camera.goal.target.z = 500; board.camera.goal.distance = 1600; board.camera.snap(); board.wake(true); });
+  await wait(400);
+  const mapPin = await tool(() => window.boardTest.pinStore.getState().addNotePin(900, 560, 'maps/cellar.atlasmap', 'pin'));
+  await wait(300);
+  const reveal = () => page.locator('.atlas-ctx-menu [role="menuitemcheckbox"]', { hasText: 'Reveal to players' });
+  const openMenu = async (x, y) => {
+    const p = await at(x, y, await tool(() => window.boardTest.board.map.grid.size * 0.6));
+    await page.mouse.click(p.x, p.y, { button: 'right' });
+    await wait(300);
+  };
+  await tool(() => { window.boardTest.pinRecord.patches.length = 0; });
+  await openMenu(900, 560);
+  check('pin reveal: a pin that opens a map offers Atlas\'s Reveal to players, ticked by default', (await reveal().count()) === 1 && (await reveal().getAttribute('aria-checked')) === 'true', String(await reveal().count()));
+  await shot('pin-reveal-map');
+  await reveal().click();
+  await wait(300);
+  const hidden = await tool((id) => ({ patches: window.boardTest.pinRecord.patches, pin: window.boardTest.pinStore.getState().objects.pins[id] }), mapPin);
+  check('pin reveal: unticking it writes gmOnly: true as Atlas does, nothing else', hidden.patches.length === 1 && JSON.stringify(hidden.patches[0]) === JSON.stringify({ kind: 'pins', id: mapPin, gmOnly: true }) && hidden.pin.gmOnly === true, JSON.stringify(hidden));
+  await openMenu(900, 560);
+  check('pin reveal: reopened, the switch is unticked', (await reveal().getAttribute('aria-checked')) === 'false');
+  await reveal().click();
+  await wait(300);
+  const again = await tool(() => window.boardTest.pinRecord.patches.slice(1));
+  check('pin reveal: ticking it again drops gmOnly', again.length === 1 && again[0].gmOnly === undefined && 'gmOnly' in again[0], JSON.stringify(again));
+  // A pin that links a note is off until the GM turns it on, and writes readable.
+  const note = await tool(() => window.boardTest.pinStore.getState().addNotePin(950, 620, 'Notes/Crypt.md', 'pin'));
+  await wait(300);
+  await tool(() => { window.boardTest.pinRecord.patches.length = 0; });
+  await openMenu(950, 620);
+  check('pin reveal: a note pin offers the same row, unticked by default', (await reveal().count()) === 1 && (await reveal().getAttribute('aria-checked')) === 'false');
+  await reveal().click();
+  await wait(300);
+  const readable = await tool(() => window.boardTest.pinRecord.patches);
+  check('pin reveal: ticking a note pin writes readable: true', readable.length === 1 && readable[0].id === note && readable[0].readable === true, JSON.stringify(readable));
+  await tool((ids) => { window.boardTest.pinStore.getState().removeObjects(ids); }, [mapPin, note]);
+});
+
 feature('draw tool', async ({ page, shot }) => {
   const tool = (call, arg) => page.evaluate(call, arg);
   const at = (x, y, h = 0) => tool(([x, y, h]) => window.boardTest.project(x, y, h), [x, y, h]);

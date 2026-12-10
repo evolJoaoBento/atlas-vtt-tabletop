@@ -119,6 +119,8 @@ export interface BoardPin {
   showName?: boolean;
   /** Players may read its note online (Atlas's "Readable by players"); the GM's board marks it. Never set on a player's board. */
   readable?: boolean;
+  /** Atlas 0.22's `gmOnly`: a pin that opens another map is hidden from players' world map by it (the menu's Reveal to players unticked). */
+  gmOnly?: boolean;
 }
 
 /** An icon stamp from Atlas's draw tool: a Lucide glyph lying on the map. */
@@ -357,6 +359,7 @@ function readPin(pin: Raw): BoardPin | null {
     name: typeof pin.name === 'string' && pin.name.trim() !== '' ? pin.name.trim().slice(0, 60) : null,
     ...(pin.showName === true ? { showName: true } : {}),
     ...(pin.readable === true ? { readable: true } : {}),
+    ...(pin.gmOnly === true ? { gmOnly: true } : {}),
   };
 }
 
