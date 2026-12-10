@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { availableHotkeys, DEFAULT_MAP_HOTKEYS, type MapHotkeyId } from '../src/atlasPort/app/keyboard/mapHotkeys';
-import { BOARD_OWN_KEYS, boardBinding, boardHotkeyAction, nextBoardMeasureMode, worksOnBoard } from '../src/board/boardHotkeys';
+import { BOARD_OWN_KEYS, boardBinding, boardHotkeyAction, boardKeyFor, nextBoardMeasureMode, worksOnBoard } from '../src/board/boardHotkeys';
 
 const key = (init: Partial<KeyboardEvent> & { key: string }) =>
   ({ shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, repeat: false, isComposing: false, ...init }) as KeyboardEvent;
@@ -46,8 +46,23 @@ test("Atlas's default keys reach their board actions", () => {
   for (const [init, action] of cases) assert.equal(boardHotkeyAction(key(init), defaults), action, `${JSON.stringify(init)} -> ${action}`);
 });
 
-test('the camera letters and the 2D-only tools do nothing here', () => {
-  for (const letter of ['w', 'a', 's', 'd', 'q', 'e', 't']) assert.equal(boardHotkeyAction(key({ key: letter }), defaults), null, letter);
+test('the camera letters do nothing here', () => {
+  for (const letter of ['w', 'a', 's', 'd', 'q', 'e']) assert.equal(boardHotkeyAction(key({ key: letter }), defaults), null, letter);
+});
+
+test("Atlas's Text key (T, no camera letter) opens Atlas's map with the Text tool; the Sound page takes Alt+Shift+S, Silence keeps Shift+S", () => {
+  assert.equal(boardHotkeyAction(key({ key: 't' }), defaults), 'text');
+  assert.equal(boardHotkeyAction(key({ key: 'S', shiftKey: true }), defaults), 'silence');
+  assert.equal(boardHotkeyAction(key({ key: 'S', shiftKey: true, altKey: true }), defaults), 'soundPage');
+  assert.equal(boardHotkeyAction(key({ key: 's' }), defaults), null);
+  assert.equal(boardKeyFor('soundPage', 's', 'Shift+s'), 'Alt+Shift+s');
+  assert.equal(boardKeyFor('soundPage', 'Mod+Shift+s', 'Mod+Shift+s'), 'Mod+Alt+Shift+s');
+  // Rebound off the clash, the Sound page keeps Atlas's key (a camera letter taking Shift as ever).
+  assert.equal(boardKeyFor('soundPage', 'o', 'Shift+s'), 'o');
+  assert.equal(boardKeyFor('soundPage', 's', 'x'), 'Shift+s');
+  assert.equal(boardKeyFor('silence', 'Shift+s', 'Shift+s'), 'Shift+s');
+  const bound = (id: MapHotkeyId): string | null => (id === 'soundPage' ? 'o' : defaults(id));
+  assert.equal(boardHotkeyAction(key({ key: 'o' }), bound), 'soundPage');
 });
 
 test("Atlas's draw key takes up the board's Draw tool, and its eraser key (E, a camera letter) takes Shift", () => {
@@ -88,9 +103,11 @@ test("the Measure key steps through the modes in the bar's order, passing over R
   assert.equal(nextBoardMeasureMode('line', false), 'ruler');
 });
 
-test("the shortcut help lists Atlas's shortcuts the board has, not its 2D map tools or what the board lacks", () => {
+test("the shortcut help lists Atlas's shortcuts the board has, not what the board lacks", () => {
   for (const id of ['help', 'palette', 'assets', 'measure', 'diceTray', 'fitToken', 'levelUp', 'selectAll', 'delete', 'copy', 'cut', 'paste', 'duplicate', 'initiative', 'nextTurn', 'fog', 'drawSmaller', 'drawLarger', 'lightingPeek', 'pin', 'draw', 'erase', 'wall', 'widget1', 'widget5', 'increase', 'increaseAlt', 'decrease', 'timerPlayPause', 'timerReset']) assert.ok(worksOnBoard(id), id);
-  for (const id of ['text', 'audio']) assert.ok(!worksOnBoard(id), id);
+  for (const id of ['text', 'soundPage']) assert.ok(worksOnBoard(id), id);
+  // The ambient Sound tool is withheld from Atlas 0.22's release: no key.
+  assert.ok(!worksOnBoard('audio'));
 });
 
 test("the board's own keys name the camera and the eyes", () => {
@@ -98,7 +115,7 @@ test("the board's own keys name the camera and the eyes", () => {
   assert.ok(all.includes('W A S D / Arrow keys') && all.includes('Q / E') && all.includes('F'));
 });
 
-test('Atlas 0.17+: Next mood and Silence need no experimental switch; the Sound page is not on the board, the brush size keys size the fog brush', () => {
+test('Atlas 0.17+: Next mood and Silence need no experimental switch; the brush size keys size the fog brush', () => {
   const ids = (player: boolean): string[] => availableHotkeys(player, () => false).map((action) => action.id);
   assert.ok(ids(false).includes('nextMood'));
   assert.ok(ids(false).includes('silence'));
@@ -106,8 +123,8 @@ test('Atlas 0.17+: Next mood and Silence need no experimental switch; the Sound 
   assert.equal(DEFAULT_MAP_HOTKEYS.drawSmaller, ',');
   assert.equal(DEFAULT_MAP_HOTKEYS.drawLarger, '.');
   assert.ok(!ids(true).includes('soundPage'), 'the DM screen is the GM\'s');
-  // Its S would become Shift+S on the board, which is Silence: so it is left off the board, and out of the shortcut help.
-  assert.equal(worksOnBoard('soundPage'), false);
+  // Its S would become Shift+S on the board, which is Silence: the board hosts the page on Alt+Shift+S, in the shortcut help.
+  assert.equal(worksOnBoard('soundPage'), true);
   // The brush size keys size the fog tool's brush (and are the shortcut help's, as they work).
   for (const id of ['drawSmaller', 'drawLarger']) assert.equal(worksOnBoard(id), true, id);
   assert.equal(worksOnBoard('silence'), true);

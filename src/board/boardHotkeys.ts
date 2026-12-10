@@ -3,8 +3,9 @@
  *
  * The board's camera keeps W/A/S/D/Q/E (the user's call, 2026-11-20), so an Atlas binding that is one of those letters
  * works with Shift added on the board (`boardBinding`): Shift+A opens the asset manager. Every other binding is Atlas's
- * as the GM set it (the Wall tool's W is Shift+W). Atlas's tools that live only on its 2D map (text, sound) have no action
- * here (docs/BACKLOG.md).
+ * as the GM set it (the Wall tool's W is Shift+W). Atlas's Text tool lives only on its 2D map: its key opens that map with
+ * the tool chosen (`text`); its Soundboard is the Sound page, which the board hosts (`soundPage`). The ambient Sound tool
+ * (`audio`) is withheld from Atlas 0.22's release, so it has no key.
  */
 import { matchesHotkey, type MapHotkeyId } from '../atlasPort/app/keyboard/mapHotkeys';
 import type { MeasureMode } from '../atlasPort/app/measure/measureTypes';
@@ -19,10 +20,21 @@ export function boardBinding(binding: string | null): string | null {
   return CAMERA_KEYS.includes(binding) ? `Shift+${binding}` : binding;
 }
 
+/**
+ * The key an Atlas shortcut `id` has on the board. Atlas's Sound page is S, which takes Shift here (the camera has S), and
+ * that is Silence's key (Shift+S): the Sound page takes Alt as well (Alt+Shift+S) wherever the two would be the same key.
+ * `silence` is the GM's Silence binding.
+ */
+export function boardKeyFor(id: string, binding: string | null, silence: string | null): string | null {
+  const key = boardBinding(binding);
+  if (id !== 'soundPage' || !key || key !== boardBinding(silence)) return key;
+  return key.replace(/^(Mod\+)?/, '$1Alt+');
+}
+
 /** What an Atlas shortcut does on the board. */
 export type BoardHotkeyAction =
   | 'help' | 'measure' | 'diceTray' | 'diceLog' | 'sceneSwitcher' | 'dashboard' | 'nextMood' | 'silence'
-  | 'fitMap' | 'fitToken' | 'levelUp' | 'levelDown' | 'selectAll' | 'delete' | 'copy' | 'cut' | 'paste' | 'duplicate' | 'fog' | 'pin' | 'draw' | 'erase' | 'wall' | 'brushSmaller' | 'brushLarger' | 'gmView' | 'peek';
+  | 'fitMap' | 'fitToken' | 'levelUp' | 'levelDown' | 'selectAll' | 'delete' | 'copy' | 'cut' | 'paste' | 'duplicate' | 'fog' | 'pin' | 'draw' | 'erase' | 'wall' | 'text' | 'soundPage' | 'brushSmaller' | 'brushLarger' | 'gmView' | 'peek';
 
 /**
  * Atlas's shortcuts that do something on the board: these here, Atlas's tools the board opens (`atlasTools.ts`), undo and
@@ -41,6 +53,9 @@ const ON_BOARD: ReadonlySet<MapHotkeyId> = new Set<MapHotkeyId>([
   'draw', 'erase',
   // Atlas's Wall tool (Shift+W on the board: W moves the camera), Walls mode.
   'wall',
+  // Atlas's Text tool: the key opens Atlas's 2D map with it chosen (the board has no text of its own). The Sound page (S, Alt+Shift+S
+  // here since Shift+S is Silence) is hosted on the board.
+  'text', 'soundPage',
   // The GM view switch (Atlas's D, Shift+D here): the board's players' look.
   'gmView',
   // The lighting peek (Atlas's H): held, the board shows the players' look; a button of the bar's end for a finger.
@@ -129,6 +144,8 @@ const ACTION_KEYS: ReadonlyArray<readonly [BoardHotkeyAction, MapHotkeyId]> = [
   ['draw', 'draw'],
   ['erase', 'erase'],
   ['wall', 'wall'],
+  ['text', 'text'],
+  ['soundPage', 'soundPage'],
   ['brushSmaller', 'drawSmaller'],
   ['brushLarger', 'drawLarger'],
   ['gmView', 'gmView'],
@@ -138,7 +155,7 @@ const ACTION_KEYS: ReadonlyArray<readonly [BoardHotkeyAction, MapHotkeyId]> = [
 /** The action a key stands for on the board, read with the GM's Atlas bindings (`binding(id)`), or null. */
 export function boardHotkeyAction(event: KeyboardEvent, binding: (id: MapHotkeyId) => string | null): BoardHotkeyAction | null {
   for (const [action, id] of ACTION_KEYS) {
-    const key = boardBinding(binding(id));
+    const key = boardKeyFor(id, binding(id), binding('silence'));
     // A held brush key goes on sizing the brush (Atlas's `repeats`); every other key acts once.
     if (key && matchesHotkey(event, key, action === 'brushSmaller' || action === 'brushLarger')) return action;
   }

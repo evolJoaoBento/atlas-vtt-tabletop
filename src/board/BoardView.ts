@@ -913,6 +913,7 @@ export class BoardView extends ItemView {
       app: this.app, leaf: this.leaf, container: this.contentEl, writer: this.services.writer,
       soundFiles: () => this.services.soundFiles?.() ?? null,
       board: () => this.board, mapPath: () => this.path,
+      openText: () => { void this.openAtlasText(); },
       undo: () => this.travel('undo'), redo: () => this.travel('redo'),
       palette: {
         selectTool: (tool) => {
@@ -2869,6 +2870,29 @@ export class BoardView extends ItemView {
     };
     this.menu?.close();
     this.menu = new AtlasMenu(this.contentEl.ownerDocument, entries, at, (element, name) => setIcon(element, name), () => { this.menu = null; });
+  }
+
+  /**
+   * Atlas's Text key on the board: Atlas's 2D map for this scene (and the floor the board shows) comes up with the Draw tool
+   * in its Text mode chosen, as Atlas's own T does. The board has no text of its own.
+   */
+  private async openAtlasText(): Promise<void> {
+    const path = this.path;
+    const found = path ? tabViewOf(this.app, path) : null;
+    const first = found?.view.atlasStore.getState() as { setActiveTool?: (tool: string) => void } | undefined;
+    if (!path || !found || typeof first?.setActiveTool !== 'function') { new Notice('Tabletop: the Text tool needs Atlas with this map open.'); return; }
+    const tab = found.view.tabMetaStore.getState().tabs.find((entry) => entry.filePath === path);
+    if (tab && found.view.atlasStore.getState().mapPath !== path) await found.view.switchToTab(tab.id);
+    const state = found.view.atlasStore.getState() as {
+      isGMView?: boolean; viewedLevel?: string | null; setViewedLevel?: (id: string | null) => void;
+      setDrawTool?: (changes: { mode: string }) => void; setActiveTool?: (tool: string) => void;
+    };
+    const level = this.shownLevel(path);
+    if (level !== null && (state.viewedLevel ?? null) !== level) state.setViewedLevel?.(level);
+    // As Atlas's key does: the Text mode is chosen in the GM's view only (the session view's bars take no choice).
+    if (state.isGMView !== false) state.setDrawTool?.({ mode: 'text' });
+    state.setActiveTool?.('draw');
+    this.app.workspace.setActiveLeaf(found.leaf, { focus: true });
   }
 
   /** A tab chosen over the board: Atlas switches to it, and the board shows its scene. */

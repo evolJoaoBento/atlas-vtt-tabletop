@@ -33,6 +33,8 @@ export interface BoardAtlasToolsDeps {
   /** What the Sound files window reads and asks; null without one. */
   soundFiles?(): SoundFilesHost | null;
   spawn: Omit<BoardSpawnHost, 'leaf' | 'writer' | 'mapPath'>;
+  /** Atlas's Text key: opens Atlas's 2D map for this scene with the Draw tool in its Text mode chosen. */
+  openText?(): void;
   /** Tabletop's undo history, on Atlas's undo and redo keys. */
   undo?(): void;
   redo?(): void;
@@ -173,6 +175,8 @@ export class BoardAtlasTools {
       case 'draw': return board.toggleDrawTool();
       case 'erase': return board.drawEraser();
       case 'wall': return board.toggleWallTool();
+      case 'text': this.deps.openText?.(); return this.deps.openText !== undefined;
+      case 'soundPage': if (!this.openSound()) new Notice("Tabletop: this needs Atlas's Sound page (open the scene in Atlas)."); return true;
       case 'brushSmaller': return board.stepDrawSize(-1) || board.stepFogBrush(-1, event.repeat);
       case 'brushLarger': return board.stepDrawSize(1) || board.stepFogBrush(1, event.repeat);
       case 'gmView': return board.toggleGmView();
