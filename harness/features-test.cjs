@@ -12384,6 +12384,37 @@ feature('draw selection edit', async ({ page, shot }) => {
   const movedPlain = await drawings();
   check('draw selection edit: the same drag without Alt moves the drawing and leaves no copy', movedPlain.length === 1 && Math.abs(movedPlain[0].points[0].y - orig.points[0].y - 80) < 8, JSON.stringify(movedPlain.map((d) => d.points[0])));
   await undoKeys();
+  // ── Part 5: a lone stamp snaps to a cell when dragged (Atlas's AnnotationGestures.move); Alt frees it and copies nothing ──
+  await tool(() => { const { drawSelection, pinStore, board } = window.boardTest; drawSelection.clear(); pinStore.setState({ objects: { ...pinStore.getState().objects, drawings: {} }, toolSwitches: {} }); board.setDrawTool(true); pinStore.getState().setDrawTool({ mode: 'stamp' }); });
+  await wait(200);
+  await click(await at(453, 712));
+  await tool(() => { const { board, pinStore } = window.boardTest; board.setDrawTool(false); pinStore.getState().setDrawTool({ mode: 'pen', size: 'm', seeThrough: false }); });
+  await wait(300);
+  const stamps = async () => (await drawings()).filter((d) => d.type === 'icon' || d.shape === 'stamp');
+  const [stamp0] = await stamps();
+  const grid = await tool(() => { const g = window.boardTest.board.map.grid; return { size: g.size, ox: g.offsetX ?? 0, oy: g.offsetY ?? 0 }; });
+  const centreOf = (d) => d?.points?.[0] ?? (d ? { x: d.x, y: d.y } : null);
+  const cellFrac = (p) => p && [((p.x - grid.ox) / grid.size) % 1, ((p.y - grid.oy) / grid.size) % 1];
+  const s0 = centreOf(stamp0);
+  // The press lands on the stamp's glyph (its see-through parts take none): the nearest point of it to the middle.
+  const iconAt = () => tool(() => { const { board, project } = window.boardTest; const i = board.icons[0]?.object3d; if (!i) return null; const c = project(i.position.x, i.position.z, i.position.y); for (let r = 0; r <= 30; r += 3) for (let a = 0; a < 16; a++) { const x = c.x + r * Math.cos(a * Math.PI / 8), y = c.y + r * Math.sin(a * Math.PI / 8); if (board.inkAt(x, y)) return { x, y }; } return c; });
+  const grabS = await iconAt();
+  await click(grabS);
+  await drag([grabS, await at(s0.x + 60, s0.y + 37), await at(s0.x + 103, s0.y + 61)]);
+  const afterSnap = await stamps();
+  const snappedS = centreOf(afterSnap[0]);
+  const frac = cellFrac(snappedS);
+  check('draw selection edit: a lone stamp dragged snaps to a cell\'s centre, as Atlas\'s, and leaves no copy', afterSnap.length === 1 && frac.every((f) => Math.abs(f - 0.5) < 0.02) && Math.hypot(snappedS.x - s0.x - 103, snappedS.y - s0.y - 61) < grid.size, JSON.stringify({ s0, snappedS, frac, n: afterSnap.length }));
+  await wait(1200);
+  const grabT = await iconAt();
+  await click(grabT);
+  const base = await at(snappedS.x, snappedS.y), aim = await at(snappedS.x + 23, snappedS.y + 17);
+  await altDrag(grabT, { x: grabT.x + aim.x - base.x, y: grabT.y + aim.y - base.y });
+  const afterAlt = await stamps();
+  const freedS = centreOf(afterAlt[0]);
+  check('draw selection edit: with Alt a lone stamp is freed from the grid and not copied', afterAlt.length === 1 && Math.hypot(freedS.x - snappedS.x - 23, freedS.y - snappedS.y - 17) < 8, JSON.stringify({ snappedS, freedS, n: afterAlt.length }));
+  await tool(() => { const { drawSelection, pinStore } = window.boardTest; drawSelection.clear(); pinStore.setState({ objects: { ...pinStore.getState().objects, drawings: {} }, toolSwitches: {} }); });
+  await wait(200);
   // A drawing on a wall keeps its extra in the copy: moved along and up the wall, heights and places along following.
   await tool(() => { const { drawSelection, pinStore } = window.boardTest; drawSelection.clear(); pinStore.setState({ objects: { ...pinStore.getState().objects, drawings: {} } }); });
   const wallSpot2 = await tool(() => {
