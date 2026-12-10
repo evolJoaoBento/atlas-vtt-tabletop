@@ -19461,6 +19461,9 @@ feature('measure walls online told', async ({ page }) => {
     const { board } = window.boardTest;
     await board.load({ ...board.map, walls: board.map.walls.filter((one) => one.id !== 'cut').concat(list) });
   }, add);
+  // The cuts are worked out on the board's next frame (`spellTick` sees the map changed), and a frame of the software renderer can take
+  // longer than any fixed wait once an earlier feature has run in the same browser: wait for the told cuts to be (or not be) there.
+  const settled = (present) => page.waitForFunction((want) => (window.boardTest.board.playersCuts() !== null) === want, present, { timeout: 15000, polling: 50 }).catch(() => {});
   const told = () => page.evaluate(() => JSON.parse(JSON.stringify(window.boardTest.board.playersCuts())));
   await page.evaluate(() => { window.__cuts = 0; window.boardTest.host.cutsMoved = () => { window.__cuts += 1; }; window.boardTest.clearKeptMeasures(); });
   await page.evaluate((list) => window.boardTest.setKeptMeasures(list), [
@@ -19471,14 +19474,14 @@ feature('measure walls online told', async ({ page }) => {
   await wait(500);
   check('measure walls online told: nothing is told while no wall cuts an area', (await told()) === null);
   await withWalls([wall]);
-  await wait(600);
+  await settled(true);
   const cuts = await told();
   const xs = (ring) => ring.filter((_, i) => i % 2 === 0);
   check('measure walls online told: the area a wall cuts is told by its id, as rings of flat numbers stopping at the wall', !!cuts && Object.keys(cuts).join() === 'a' && cuts.a.length >= 1 && Math.max(...cuts.a.flatMap(xs)) <= 961 && Math.max(...cuts.a.flatMap(xs)) > 900, JSON.stringify(cuts));
   check('measure walls online told: an area that passes walls and a ruler are not told', !!cuts && !('free' in cuts) && !('rule' in cuts));
   check('measure walls online told: the host is told of the change', (await page.evaluate(() => window.__cuts)) >= 1);
   await withWalls([]);
-  await wait(500);
+  await settled(false);
   check('measure walls online told: the wall taken away, nothing is told again', (await told()) === null);
   await page.evaluate(() => window.boardTest.clearKeptMeasures());
 });
