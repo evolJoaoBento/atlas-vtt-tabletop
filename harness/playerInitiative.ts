@@ -6,6 +6,7 @@
 import './dom-polyfill';
 import { createStore } from 'zustand/vanilla';
 import { PlayerWindowInitiative } from '../src/board/playerInitiative';
+import { PlayerWindowWidgets } from '../src/board/widgetBar';
 
 /** A token's portrait: a coloured square with its initial, as a data URL. */
 function portrait(letter: string, colour: string): string {
@@ -41,6 +42,16 @@ const token = (id: string, name: string, side: string | null, hp: { current: num
 const state = () => ({
   mapPath: 'maps/harness.atlasmap',
   initiativeTrackerOpen: true,
+  // Two counters shown to players: Atlas's player window stands them at the top right, clear of the list
+  isMapLoading: false,
+  widgetValues: {},
+  widgetSettings: {
+    globalVisible: true, scale: 1,
+    widgets: {
+      w1: { id: 'w1', type: 'counter', label: 'Rounds', color: '#ffc107', order: 0, visible: true, visibleToPlayers: true, value: 3 },
+      w2: { id: 'w2', type: 'counter', label: 'Doom', color: '#e05050', order: 1, visible: true, visibleToPlayers: true, value: 2 },
+    },
+  },
   tokenSettings: { showNameplates: true },
   conditionsShownEntry: null,
   initiative: {
@@ -99,10 +110,12 @@ const store = createStore(state);
 let tracker = true;
 const list = new PlayerWindowInitiative(stage, app as never, () => tracker);
 list.setView({ atlasStore: store } as never);
+const widgets = new PlayerWindowWidgets(stage, app as never);
+widgets.setView({ atlasStore: store } as never);
 
 Object.assign(window, {
   listTest: {
-    ready: true, store, list, stage, settings,
+    ready: true, store, list, widgets, stage, settings,
     /** The GM's What players see changed: Atlas's service tells its listeners. */
     setLayout: (layout: Record<string, unknown>) => { settings.layout = layout; for (const listener of [...settings.listeners]) listener(); },
     reset: () => store.setState(state(), true),

@@ -4,6 +4,7 @@ import type { App } from 'obsidian';
 import { AtlasBridge } from '../../atlasBridge';
 import { DEFAULT_MAP_HOTKEYS } from '../app/keyboard/mapHotkeys';
 import { DEFAULT_SETTINGS } from '../app/services/atlasSettings';
+import { playersListShape, readListEdge, readListEdges, type PlayersListEdge } from '../app/initiative/initiativeLayout';
 
 export type TutorialId = string;
 
@@ -63,31 +64,28 @@ export const SettingsService = {
   },
 };
 
-/** The layout the board's player window draws the players' list by: edges at the window's top and bottom, never down a side. */
+/** The layout the board's player window draws the players' list by: Atlas's own (`InitiativeLayout`), edges and all. */
 export interface WindowListLayout {
   fromTurn: boolean;
-  dock: 'top' | 'bottom';
-  edges: readonly ('top' | 'bottom')[];
+  dock: PlayersListEdge;
+  edges: readonly PlayersListEdge[];
   facesPlayers: boolean;
 }
 
 /**
  * How the board's player window lays out Atlas's players' initiative list, from the GM's What players see (Horizontal and
- * Mirrored initiative, `initiativeLayout`), followed as it changes. A window has no room for a column down a side (the
- * widgets stand there), so the list is always a row: the right column reads as the Baldur's Gate row across the top (the
- * board's own look from the first); Horizontal initiative as Atlas's row across the bottom; Mirrored initiative adds the
- * row for the far side of the table, across the top turned around (180 degrees: each copy faces the players at its edge,
- * as Atlas's player window does). The widgets read it too: with a row they stand as a column down the right edge.
+ * Mirrored initiative, `initiativeLayout`), followed as it changes: as Atlas's own player window does. The right column
+ * (the default) is a column down the right edge, Mirrored initiative adds the left one turned around for the far side of
+ * the table; Horizontal initiative is the row across the bottom, mirrored by the row across the top turned around, each row
+ * facing the players at its edge. The widgets follow the list's shape (`PlayerWidgetBar`): with a column they stand as a row
+ * at the top right, clear of it; with rows they come down the right edge. Atlas keeps the left edge only beside the right.
  */
-export function windowListLayout(layout: Partial<{ fromTurn: boolean; edges: readonly string[]; facesPlayers: boolean }> | undefined): WindowListLayout {
+export function windowListLayout(layout: Partial<{ fromTurn: boolean; dock: string; edges: readonly string[]; facesPlayers: boolean }> | undefined): WindowListLayout {
   const fromTurn = layout?.fromTurn !== false;
-  const edges = Array.isArray(layout?.edges) ? layout.edges : ['right'];
-  const row = edges.some((edge) => edge === 'top' || edge === 'bottom');
-  const mirrored = edges.length > 1;
-  if (!row) return mirrored ? { fromTurn, dock: 'top', edges: ['top', 'bottom'], facesPlayers: true } : { fromTurn, dock: 'top', edges: ['top'], facesPlayers: false };
-  // Atlas's own row layouts: bottom alone, or top and bottom, each turned to face its players
-  const listed = (['top', 'bottom'] as const).filter((edge) => edges.includes(edge));
-  return { fromTurn, dock: listed[0], edges: listed, facesPlayers: layout?.facesPlayers !== false };
+  const edges = readListEdges(layout?.edges, readListEdge(layout?.dock));
+  const row = playersListShape({ edges }) === 'horizontal';
+  // A row faces its players unless it is stored upright; a column stands upright unless it is stored turned (down its edge)
+  return { fromTurn, dock: edges[0]!, edges, facesPlayers: row ? layout?.facesPlayers !== false : layout?.facesPlayers === true };
 }
 
 export function playerWindowSettings(app: App | undefined): SettingsService | undefined {

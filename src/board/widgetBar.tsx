@@ -103,14 +103,15 @@ export class BoardWidgets {
 
 /**
  * Atlas's widgets in the local player window (a screen the players look at), as Atlas's player window shows them: its own
- * read-only bar (`PlayerWidgetBar`, copied), with the widgets shown to players, at the window's top right.
+ * read-only bar (`PlayerWidgetBar`, copied), with the widgets shown to players, at the window's top right, or down its right
+ * edge while the players' list stands as rows.
  */
 export class PlayerWindowWidgets {
   private readonly bar: PlayerWidgetBar;
   private view: WidgetBarView | null = null;
 
   constructor(readonly parent: HTMLElement, app: App) {
-    // The players' list stands across the top (`playerWindowSettings`): the widgets come down the right edge, clear of it.
+    // The widgets follow the players' list's shape (`playerWindowSettings`): a row at the top right beside a column, a column down the right edge beside rows.
     this.bar = new PlayerWidgetBar(playerWindowSettings(app) as never);
     this.bar.mount(parent);
   }

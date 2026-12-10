@@ -3330,9 +3330,11 @@ feature('player window initiative row', async ({ page, shot }) => {
       round: panel.querySelector('.atlas-initiative-panel__round')?.textContent ?? null,
     };
   });
-  await wait(1200);
+  // Atlas's row across the top, upright (the right column, its default, is `player layouts`'s).
+  await page.evaluate(() => window.listTest.setLayout({ fromTurn: true, dock: 'top', edges: ['top'], facesPlayers: false }));
+  await wait(1500);
   const row = await look();
-  check('player window: the list stands in a row across the top whatever Atlas\'s layout says (it says the right edge)', row !== null && row.top && row.row && row.edge === 'top' && row.container, JSON.stringify(row));
+  check('player window: the list stands in a row across the top when the layout says so', row !== null && row.top && row.row && row.edge === 'top' && row.container, JSON.stringify(row));
   check('player window: the row is centred at the window\'s top, as Atlas\'s top row is', row !== null && Math.abs((row.rect.left + row.rect.right) / 2 - 500) < 2 && row.rect.top >= 8 && row.rect.top <= 16 && row.rect.width > row.rect.height, JSON.stringify(row?.rect));
   check('player window: the cards of what players see, from the turn: the hidden orc is left out, the cards side by side', row !== null && row.cards.map((c) => c.key).join() === 'hero,gob,bat,mira' && row.cards.every((c, i) => c.top === row.cards[0].top && (i === 0 || c.left > row.cards[i - 1].left) && c.width === 85), JSON.stringify(row?.cards));
   check('player window: the turn holder is marked, the players\' side framed, art in every card, no initiative numbers', row !== null && row.cards[0].active && row.cards.filter((c) => c.active).length === 1 && row.cards[0].ally && row.cards[3].ally && !row.cards[1].ally && row.cards.every((c) => c.art && !c.number), JSON.stringify(row?.cards));
@@ -3372,18 +3374,28 @@ feature('player layouts', async ({ page, shot }) => {
       for (let el = panel; el; el = el.parentElement) { const t = getComputedStyle(el).transform; if (t && t !== 'none') { const m = new DOMMatrix(t); turn += Math.atan2(m.b, m.a) * 180 / Math.PI; } }
       const first = panel.querySelector('.atlas-initiative-card')?.getBoundingClientRect();
       const round = panel.querySelector('.atlas-initiative-panel__round')?.getBoundingClientRect();
-      return { edge: panel.dataset.edge, faces: [...panel.classList].filter((c) => c.includes('faces')).join(), rect: rect.toJSON(), turn: Math.round(((turn % 360) + 360) % 360), cards: cards.join(), first: first?.toJSON(), round: round?.toJSON(), row: panel.classList.contains('atlas-initiative-panel--row') };
+      const tops = [...panel.querySelectorAll('.atlas-initiative-card')].map((card) => Math.round(card.getBoundingClientRect().top));
+      return { edge: panel.dataset.edge, faces: [...panel.classList].filter((c) => c.includes('faces')).join(), rect: rect.toJSON(), turn: Math.round(((turn % 360) + 360) % 360), cards: cards.join(), first: first?.toJSON(), round: round?.toJSON(), row: panel.classList.contains('atlas-initiative-panel--row'), tops };
     });
-    return { win, panels };
+    // The widgets shown to players: a row at the top right beside a column, a column down the right edge beside rows
+    const bar = document.querySelector('#atlas-player-widgets .atlas-widget-bar');
+    const widgets = bar ? { column: bar.classList.contains('atlas-widget-bar--column'), rect: bar.getBoundingClientRect().toJSON(), cards: bar.querySelectorAll('.atlas-widget').length } : null;
+    return { win, panels, widgets };
   });
+  const apart = (a, b) => a.right <= b.left + 0.5 || b.right <= a.left + 0.5 || a.bottom <= b.top + 0.5 || b.bottom <= a.top + 0.5;
   await wait(1200);
   const right = await look();
-  check('player layouts: the right column (the default) stays the row across the top, upright', right.panels.length === 1 && right.panels[0].edge === 'top' && right.panels[0].turn === 0 && right.panels[0].rect.top < 40 && right.panels[0].rect.width > right.panels[0].rect.height, JSON.stringify(right.panels[0]));
+  const col = right.panels[0];
+  check('player layouts: the right column (the default) is a column down the right edge, upright, in the middle of it', right.panels.length === 1 && col.edge === 'right' && col.turn === 0 && !col.row && col.rect.height > col.rect.width && right.win.width - col.rect.right >= 4 && right.win.width - col.rect.right <= 24 && Math.abs((col.rect.top + col.rect.bottom) / 2 - right.win.height / 2) < 4, JSON.stringify({ col, win: right.win }));
+  check('player layouts: the column\'s cards stand one under the other, the turn first', col.cards === 'hero,gob,bat,mira' && col.tops.every((top, i) => i === 0 || top > col.tops[i - 1]), JSON.stringify(col.tops));
+  check('player layouts: beside the column the widgets stand as a row at the top right, clear of it', right.widgets && !right.widgets.column && right.widgets.cards === 2 && right.widgets.rect.top < 20 && right.widgets.rect.width > right.widgets.rect.height && right.win.width - right.widgets.rect.right < 24 && apart(right.widgets.rect, col.rect), JSON.stringify([right.widgets, col.rect]));
+  await shot('player-layout-column');
 
   await set({ fromTurn: true, dock: 'bottom', edges: ['bottom'], facesPlayers: true });
   await wait(1500);
   const bottom = await look();
   const b = bottom.panels[0];
+  check('player layouts: beside rows the widgets come down the right edge as a column, clear of them', bottom.widgets && bottom.widgets.column && bottom.widgets.rect.height > bottom.widgets.rect.width && apart(bottom.widgets.rect, b.rect), JSON.stringify([bottom.widgets, b.rect]));
   check('player layouts: Horizontal initiative puts one row across the bottom, upright, centred', bottom.panels.length === 1 && b.edge === 'bottom' && b.row && b.turn === 0 && Math.abs((b.rect.left + b.rect.right) / 2 - bottom.win.width / 2) < 2 && bottom.win.height - b.rect.bottom >= 4 && bottom.win.height - b.rect.bottom <= 40 && b.rect.width > b.rect.height, JSON.stringify({ b, win: bottom.win }));
   check('player layouts: the bottom row holds the same cards, side by side', b.cards === 'hero,gob,bat,mira', b.cards);
   await shot('player-layout-bottom');
@@ -3398,11 +3410,16 @@ feature('player layouts', async ({ page, shot }) => {
   check('player layouts: the first card of the turned row stands at its right end on screen, of the upright one at its left', top.first.left > (top.rect.left + top.rect.right) / 2 && bot.first.left < (bot.rect.left + bot.rect.right) / 2, JSON.stringify([top.first, bot.first]));
   await shot('player-layout-mirrored');
 
-  // A column mirrored for the far side has no column here: the same two rows
+  // A column mirrored for the far side: the right column and the left one, turned around
   await set({ fromTurn: true, dock: 'right', edges: ['right', 'left'], facesPlayers: false });
   await wait(1500);
   const column = await look();
-  check('player layouts: the mirrored column becomes the same two rows', column.panels.length === 2 && column.panels.map((p) => p.edge).sort().join() === 'bottom,top' && column.panels.find((p) => p.edge === 'top').turn === 180, JSON.stringify(column.panels.map((p) => [p.edge, p.turn])));
+  const east = column.panels.find((p) => p.edge === 'right');
+  const west = column.panels.find((p) => p.edge === 'left');
+  check('player layouts: Mirrored column adds the left column, turned 180 degrees, beside the upright right one', column.panels.length === 2 && !!east && !!west && east.turn === 0 && west.turn === 180 && west.rect.left >= 4 && west.rect.left <= 24 && column.win.width - east.rect.right <= 24 && west.rect.height > west.rect.width, JSON.stringify(column.panels.map((p) => [p.edge, p.turn, p.rect])));
+  check('player layouts: both columns hold the list, the turned one starting at its bottom', east.cards === 'hero,gob,bat,mira' && west.cards === 'hero,gob,bat,mira' && east.first.top < (east.rect.top + east.rect.bottom) / 2 && west.first.top > (west.rect.top + west.rect.bottom) / 2, JSON.stringify([east.first, west.first]));
+  check('player layouts: the widgets stay clear of both columns', column.widgets && !column.widgets.column && apart(column.widgets.rect, east.rect) && apart(column.widgets.rect, west.rect), JSON.stringify([column.widgets, east.rect, west.rect]));
+  await shot('player-layout-columns');
 
   // Mirrored from the top alone: one turned row at the top
   await set({ fromTurn: true, dock: 'top', edges: ['top'], facesPlayers: true });
@@ -3410,11 +3427,11 @@ feature('player layouts', async ({ page, shot }) => {
   const topAlone = await look();
   check('player layouts: a row across the top alone is turned for the far side', topAlone.panels.length === 1 && topAlone.panels[0].edge === 'top' && topAlone.panels[0].turn === 180, JSON.stringify(topAlone.panels.map((p) => [p.edge, p.turn])));
 
-  // Back to the right column: the board's own top row
+  // Back to the right column, and a column to rows and back, the widgets following the list's shape
   await set({ fromTurn: true, dock: 'right', edges: ['right'], facesPlayers: false });
   await wait(1500);
   const back = await look();
-  check('player layouts: back to the right column the row stands across the top again', back.panels.length === 1 && back.panels[0].edge === 'top' && back.panels[0].turn === 0, JSON.stringify(back.panels.map((p) => [p.edge, p.turn])));
+  check('player layouts: back to the right column it stands down the right edge again, the widgets a row', back.panels.length === 1 && back.panels[0].edge === 'right' && back.panels[0].turn === 0 && back.widgets && !back.widgets.column, JSON.stringify([back.panels.map((p) => [p.edge, p.turn]), back.widgets]));
 }, '/playerInitiative.html');
 
 // The GM hovers a card in the tracker: Atlas's players' list scrolls its card into view and names its conditions beside it (`conditionsShownEntry`).
@@ -3429,9 +3446,12 @@ feature('player conditions tip', async ({ page, shot }) => {
       rows: [...tip.querySelectorAll('.atlas-initiative-conditions-tip__row')].map((row) => row.querySelector('.atlas-initiative-conditions-tip__name').textContent),
       pip: tip.querySelector('.atlas-condition-badge__value')?.textContent ?? null,
       centred: Math.abs((box.left + box.right) / 2 - (cardBox.left + cardBox.right) / 2), below: box.top >= panelBox.bottom - 1,
+      beside: box.right <= panelBox.left + 1, level: Math.abs((box.top + box.bottom) / 2 - (cardBox.top + cardBox.bottom) / 2),
       shown: panel.dataset.conditionsShown ?? null,
     };
   });
+  // Under a row across the top (the right column, the default, has its own check below).
+  await page.evaluate(() => window.listTest.setLayout({ fromTurn: true, dock: 'top', edges: ['top'], facesPlayers: false }));
   await wait(1200);
   check('player conditions tip: no tip while the GM hovers no card', (await tipOf()) === null);
   await page.evaluate(() => {
@@ -3447,6 +3467,13 @@ feature('player conditions tip', async ({ page, shot }) => {
   check('player conditions tip: while the tracker names a combatant\'s conditions the list names them in a tip, a row each, the number in its pip', !!open && open.rows.join() === 'Poisoned,Exhaustion 2' && open.pip === '2', JSON.stringify(open));
   check('player conditions tip: it stands beside the list, centred on that combatant\'s card', !!open && open.below && open.centred < 3 && open.shown === 'gob', JSON.stringify(open));
   await shot('player-conditions-tip');
+  // Beside the right column the tip stands to its left, level with the card.
+  await page.evaluate(() => window.listTest.setLayout({ fromTurn: true, dock: 'right', edges: ['right'], facesPlayers: false }));
+  await wait(1500);
+  const aside = await tipOf();
+  check('player conditions tip: beside the right column it stands to the column\'s left, level with that combatant\'s card', !!aside && aside.beside && aside.level < 3 && aside.shown === 'gob', JSON.stringify(aside));
+  await page.evaluate(() => window.listTest.setLayout({ fromTurn: true, dock: 'top', edges: ['top'], facesPlayers: false }));
+  await wait(1200);
   // A combatant without conditions shows nothing, and the tracker moving on takes it away.
   await page.evaluate(() => window.listTest.store.setState({ conditionsShownEntry: 'e-bat' }));
   await wait(1000);

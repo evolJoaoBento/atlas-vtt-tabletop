@@ -1,8 +1,9 @@
 /**
  * Atlas's players' initiative list in the local player window (a screen the players look at), as Atlas's own player window
  * shows it: Atlas's `PlayerInitiativePanel` (copied, src/atlasPort/app), with the cards of the combatants players see, their
- * turn, hit points and conditions as Atlas lets players see them. It stands in a row across the top of the window, the
- * Baldur's Gate way (`playerWindowSettings`), and follows the store of the Atlas view holding the board's map. Atlas's
+ * turn, hit points and conditions as Atlas lets players see them. It stands where the GM's What players see puts it, as in
+ * Atlas's own player window (a column down the right edge by default, mirrored columns, rows across the bottom and the top:
+ * `playerWindowSettings`, followed live), and follows the store of the Atlas view holding the board's map. Atlas's
  * players' turn banner (`PlayerTurnBanner`, copied) stands over it, announcing the turn as the list shows it: a hidden turn
  * holder is not announced, names follow the Player view's setting, and it follows the list's own switches.
  */
