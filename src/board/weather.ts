@@ -15,7 +15,7 @@ import * as THREE from 'three';
 import { readSceneWeather } from '../atlasPort/app/lighting/sceneWeather';
 import type { QualityPreset } from './quality';
 import { attachCloudRenderer, detachCloudRenderer, setCloudLit, type CloudUniforms, type ZoneUniforms } from './zoneHook';
-import { PARTICLES, TINTS, focusOf, isParticleKind, particleCount, particleSeeds, particleVelocity, sheetPace, tileableNoise, weatherBox, weatherLight, windOnFloor, type ParticleKind, type SceneWeather, type WeatherKind } from './weatherModel';
+import { LOW_SHEET, PARTICLES, TINTS, focusOf, isParticleKind, lowerLevels, particleCount, particleSeeds, particleVelocity, sheetPace, tileableNoise, weatherBox, weatherLight, windOnFloor, type ParticleKind, type SceneWeather, type WeatherKind } from './weatherModel';
 
 export { readSceneWeather };
 
@@ -107,6 +107,8 @@ uniform vec2 uView;
 uniform float uFocus;
 uniform float uSize;
 uniform float uDepth;
+uniform vec4 uLevels;
+uniform float uLevelCount;
 uniform float uWidth;
 uniform sampler2D uSeen;
 uniform vec3 uSeenInfo;
@@ -140,7 +142,13 @@ void main() {
   float h = (p.y + uDepth) / column;
   float fade = 1.0 - smoothstep(0.7, 1.0, edge);
 #ifdef SPLASH
-  p.y = uCell * 0.06;
+  // A ring lands on the shown floor or, over an opening, on a level below it (what the floors between hide by the depth test): the seed picks which, in equal shares.
+  float ringFloor = 0.0;
+  if (uLevelCount > 0.5) {
+    float slot = min(uLevelCount, floor(fract(aSeed.w * 53.71 + 0.13) * (uLevelCount + 1.0)));
+    ringFloor = slot < 0.5 ? 0.0 : -uLevels[int(slot) - 1];
+  }
+  p.y = ringFloor + uCell * 0.06;
 #endif
 #if defined(SNOW)
   fade *= smoothstep(0.0, 0.025, h) * (1.0 - smoothstep(0.88, 1.0, h));
@@ -380,6 +388,8 @@ interface Drawn {
   particles: THREE.Mesh | null;
   splashes: THREE.Mesh | null;
   sheets: Sheet[];
+  /** Copies of the low sheets (mist, sand) lying on the levels below, seen through an opening: they share the sheets' geometry and material. */
+  lower: THREE.Mesh[];
   /** The grey veil over the floor under snow and rain. */
   veil: Sheet | null;
   /** High wisps of cloud over the map (clouds only). */
@@ -472,8 +482,9 @@ export class BoardWeather {
   /**
    * The levels below the one shown, that an opening of its floor shows (`depths`, world units below the floor). The snow and rain fall on down
    * to the deepest, through the opening (the shown floor and each floor between hide them everywhere else, by the depth test). The veil and the
-   * clouds' shadows are sheets that cover the whole map just over the floor, so they already lie over an opening, over the level below it.
-   * Nothing is made while there is none.
+   * clouds' shadows are sheets that cover the whole map just over the floor, so they already lie over an opening, over the level below it. The
+   * rain's splash rings land on the levels below too, and mist and sand's low sheets are copied down to each (the nearest three). Nothing is made
+   * while there is none.
    */
   setLower(depths: readonly number[]): void {
     const next = [...new Set(depths.filter((depth) => Number.isFinite(depth) && depth > 0).map((depth) => Math.round(depth * 100) / 100))].sort((a, b) => a - b);
@@ -488,6 +499,33 @@ export class BoardWeather {
     const deepest = drawn.kind === 'snow' || drawn.kind === 'rain' ? (this.depths[this.depths.length - 1] ?? 0) : 0;
     const particles = drawn.particles?.material as THREE.ShaderMaterial | undefined;
     if (particles) { particles.uniforms.uDepth!.value = deepest; particles.uniformsNeedUpdate = true; }
+    // The rain's splash rings land on the levels below too.
+    const splashes = drawn.splashes?.material as THREE.ShaderMaterial | undefined;
+    if (splashes) {
+      const { levels, count } = lowerLevels(this.depths);
+      (splashes.uniforms.uLevels!.value as THREE.Vector4).set(levels[0], levels[1], levels[2], levels[3]);
+      splashes.uniforms.uLevelCount!.value = count;
+      splashes.uniformsNeedUpdate = true;
+    }
+    // Mist and sand's low sheets lie on each level below as well, where an opening shows it; none are made while there is none.
+    for (const copy of drawn.lower) this.object3d.remove(copy);
+    drawn.lower = [];
+    if (drawn.kind === 'mist' || drawn.kind === 'sand') {
+      const { levels, count } = lowerLevels(this.depths);
+      for (let level = 0; level < count; level++) {
+        for (const sheet of drawn.sheets) {
+          if (sheet.lift >= LOW_SHEET) continue;
+          const copy = new THREE.Mesh(sheet.mesh.geometry, sheet.material);
+          copy.position.set(sheet.mesh.position.x, sheet.mesh.position.y - levels[level]!, sheet.mesh.position.z);
+          copy.renderOrder = sheet.mesh.renderOrder;
+          copy.frustumCulled = false;
+          copy.castShadow = false;
+          copy.receiveShadow = false;
+          this.object3d.add(copy);
+          drawn.lower.push(copy);
+        }
+      }
+    }
   }
 
   /** Whether any weather is drawn: while it is not, nothing here is made and no frame has to ask. */
@@ -496,7 +534,7 @@ export class BoardWeather {
   }
 
   /** What is drawn now, for tests. */
-  info(): { kind: WeatherKind | null; particles: number; capacity: number; splashes: number; sheets: number; depth: number; veil: boolean; wisps: boolean; seenOn: boolean; focus: Focus; box: { width: number; height: number }; velocity: { x: number; y: number; z: number } | null; streak: number; streaked: boolean; phase: { x: number; y: number; z: number }; look: number; drift: { x: number; y: number }; meshes: number; textures: number } {
+  info(): { kind: WeatherKind | null; particles: number; capacity: number; splashes: number; sheets: number; lowerSheets: number; splashLevels: number; depth: number; veil: boolean; wisps: boolean; seenOn: boolean; focus: Focus; box: { width: number; height: number }; velocity: { x: number; y: number; z: number } | null; streak: number; streaked: boolean; phase: { x: number; y: number; z: number }; look: number; drift: { x: number; y: number }; meshes: number; textures: number } {
     const drawn = this.drawn;
     const material = drawn?.particles?.material as THREE.ShaderMaterial | undefined;
     const geometry = drawn?.particles?.geometry as THREE.InstancedBufferGeometry | undefined;
@@ -507,6 +545,8 @@ export class BoardWeather {
       capacity: drawn?.capacity ?? 0,
       splashes: (drawn?.splashes?.geometry as THREE.InstancedBufferGeometry | undefined)?.instanceCount ?? 0,
       sheets: drawn?.sheets.length ?? 0,
+      lowerSheets: drawn?.lower.length ?? 0,
+      splashLevels: (drawn?.splashes?.material as THREE.ShaderMaterial | undefined)?.uniforms.uLevelCount?.value ?? 0,
       depth: this.depths[this.depths.length - 1] ?? 0,
       veil: drawn?.veil !== null && drawn?.veil !== undefined,
       wisps: drawn?.wisps !== null && drawn?.wisps !== undefined,
@@ -706,7 +746,7 @@ export class BoardWeather {
   private build(kind: WeatherKind, capacity: number): void {
     this.clear();
     const cell = this.area.cell;
-    const drawn: Drawn = { kind, capacity, particles: null, splashes: null, sheets: [], veil: null, wisps: null, noise: null };
+    const drawn: Drawn = { kind, capacity, particles: null, splashes: null, sheets: [], lower: [], veil: null, wisps: null, noise: null };
     this.drawn = drawn;
     this.phase.set(0, 0, 0);
     this.drift.set(0, 0);
@@ -747,6 +787,8 @@ export class BoardWeather {
             uSize: { value: style.size },
             uWidth: { value: style.width },
             uDepth: { value: 0 },
+            uLevels: { value: new THREE.Vector4() },
+            uLevelCount: { value: 0 },
             uTint: { value: new THREE.Vector3(tint.r, tint.g, tint.b) },
             uOpacity: { value: style.opacity },
             ...extra,
