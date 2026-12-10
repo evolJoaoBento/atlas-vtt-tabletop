@@ -250,3 +250,24 @@ export function seenOutside(covers: ReadonlyArray<readonly FogArea[]>, width: nu
   }
   return { cols, rows, size, shown };
 }
+
+/** The most levels below the shown one the weather's rings and sheets are put on (the nearest). */
+export const LOWER_MAX = 3;
+
+/** The sheets of mist and sand that lie low enough (squares over the floor) to be copied down through an opening: the higher ones are haze in the air. */
+export const LOW_SHEET = 1;
+
+/** The depths (world units below the floor, nearest first) the weather also lies on, at most `LOWER_MAX`, as the shader reads them: four slots, the first `count` set. */
+export function lowerLevels(depths: readonly number[]): { levels: [number, number, number, number]; count: number } {
+  const used = depths.filter((depth) => Number.isFinite(depth) && depth > 0).sort((a, b) => a - b).slice(0, LOWER_MAX);
+  const levels: [number, number, number, number] = [0, 0, 0, 0];
+  used.forEach((depth, index) => { levels[index] = depth; });
+  return { levels, count: used.length };
+}
+
+/** How far below the shown floor a splash ring of seed `unit` (0 to 1) falls: the shown floor or one of the `count` levels below, in equal shares (the shader does the same). */
+export function splashFloor(unit: number, levels: readonly number[], count: number): number {
+  if (!(count > 0)) return 0;
+  const slot = Math.min(count, Math.floor(Math.min(Math.max(unit, 0), 0.999999) * (count + 1)));
+  return slot === 0 ? 0 : levels[slot - 1] ?? 0;
+}

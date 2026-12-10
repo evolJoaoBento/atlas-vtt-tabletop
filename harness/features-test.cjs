@@ -16969,6 +16969,23 @@ feature('weather levels', async ({ page, shot }) => {
   await wait(600);
   const back = await info();
   check('weather levels: the opening made again, it reaches down again', back.depth === 140, JSON.stringify(back));
+  const kinds = async (kind) => {
+    await tool((kind) => { window.boardTest.pinStore.getState().setSceneWeather({ kind, direction: 135, speed: 0.3, density: 1 }); window.boardTest.board.wake(true); }, kind);
+    await wait(600);
+    const open = await tool(() => { const i = window.boardTest.board.weatherInfo(); return { lower: i.lowerSheets, rings: i.splashLevels, sheets: i.sheets }; });
+    await setSurfaces({});
+    await wait(600);
+    const shut = await tool(() => { const i = window.boardTest.board.weatherInfo(); return { lower: i.lowerSheets, rings: i.splashLevels }; });
+    await setSurfaces(hole);
+    await wait(600);
+    return { open, shut };
+  };
+  const mist = await kinds('mist');
+  check('weather levels: mist\'s three low sheets are copied down to the level below an opening (none while it is shut, none for the high sheet)', mist.open.lower === 3 && mist.open.sheets === 4 && mist.shut.lower === 0, JSON.stringify(mist));
+  const sand = await kinds('sand');
+  check('weather levels: sand\'s two low sheets are copied down to the level below an opening, none while it is shut', sand.open.lower === 2 && sand.shut.lower === 0, JSON.stringify(sand));
+  const rain = await kinds('rain');
+  check('weather levels: rain\'s splash rings land on the level below an opening too, only the shown floor while it is shut', rain.open.rings === 1 && rain.shut.rings === 0 && rain.open.lower === 0, JSON.stringify(rain));
   await tool(() => { window.boardTest.pinStore.getState().setSceneWeather(null); });
   await wait(300);
 });
