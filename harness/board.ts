@@ -321,7 +321,7 @@ async function main(): Promise<void> {
     moves: [] as Array<[string, number, number]>, propMoves: [] as Array<[string, number, number]>, propScales: [] as Array<[string, number]>, propLifts: [] as Array<[string, number]>, added: [] as Array<[string, number, number, unknown?]>,
     notes: [] as string[], menus: [] as string[], propMenus: [] as string[], previews: [] as string[], warnings: [] as string[],
     copies: [] as Array<[string, string, number, number]>, menuActions: [] as unknown[][], initiative: [] as unknown[], shown: [] as string[], conditionsShown: [] as Array<[string, boolean]>,
-    placed: [] as Array<[string, number, number]>, cardPreviews: [] as string[], cardHovers: [] as string[],
+    placed: [] as Array<[string, number, number]>, cardPreviews: [] as string[], cardHovers: [] as string[], raised: [] as string[],
     heights: [] as unknown[][], doors: [] as string[], wallMenus: [] as string[], paints: [] as Array<[string, string, boolean]>, lightMenus: [] as string[], ambients: [] as number[], forgets: 0, tints: [] as Array<string | null>, lasers: [] as Array<Record<string, unknown>>, fogHeights: [] as number[], thicknesses: [] as number[], toolActions: [] as unknown[], opened: 0, imageReads: [] as string[], sceneTabs: [] as unknown[][],
     /** Resource edits as the host saved them: token, key, the value it held, the value written, max edited. */
     edits: [] as Array<[string, string, ResourceValue, ResourceValue, boolean]>,
@@ -769,6 +769,7 @@ async function main(): Promise<void> {
     layerMenu: (path) => { record.sceneTabs.push(['menu', path]); },
     tablePlaced: (table) => { record.sceneTabs.push(['table', table]); board.setArTable(table); },
     tableRemoved: () => { record.sceneTabs.push(['table-removed']); board.setArTable(null); },
+    raiseToken: (id) => { record.raised.push(id); },
     moveTokensToLayer: (ids, path, places, follow) => { record.sceneTabs.push(['toLayer', [...ids], path, ...(places ? [places, follow === true] : [])]); },
     togglePlayerView: () => {
       if (players && !players.closed) {
