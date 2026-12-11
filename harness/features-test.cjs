@@ -19826,6 +19826,49 @@ feature('card menu preview', async ({ page, shot }) => {
   await cardMenuRestore(page);
 });
 
+feature('card menu hover preview', async ({ page, shot }) => {
+  await cardMenuTracker(page);
+  await wait(300);
+  const hovers = () => page.evaluate(() => window.boardTest.record.cardHovers.join(' | '));
+  const middle = async (id) => { const box = await page.locator(`.atlas-initiative-card[data-entry="${id}"]`).boundingBox(); return { x: box.x + box.width / 2, y: box.y + box.height / 2, bottom: box.y + box.height }; };
+  const marked = (id) => page.locator(`.atlas-initiative-card[data-entry="${id}"].atlas-initiative-card--preview-hover`).count();
+  await page.evaluate(() => { window.boardTest.record.cardHovers.length = 0; });
+  const c2 = await middle('C2');
+  await page.mouse.move(c2.x, c2.y, { steps: 3 });
+  await wait(100);
+  check('card hover preview: a card under the pointer without Mod opens nothing', (await hovers()) === '' && (await marked('C2')) === 0, await hovers());
+  await page.keyboard.down('Control');
+  await wait(100);
+  check('card hover preview: Mod pressed while the pointer rests on a card opens its statblock, once, and the card wears Atlas\'s mark', (await hovers()) === 'show C2' && (await marked('C2')) === 1, await hovers());
+  await shot('card-hover-preview');
+  await page.mouse.move(c2.x + 2, c2.y + 2, { steps: 2 });
+  // Down off the card with Mod held, as towards the statblock: it stays.
+  await page.mouse.move(c2.x, c2.bottom + 120, { steps: 4 });
+  await wait(100);
+  check('card hover preview: with Mod held the statblock stays as the pointer leaves the card', (await hovers()) === 'show C2', await hovers());
+  const c3 = await middle('C3');
+  await page.mouse.move(c3.x, c3.y, { steps: 3 });
+  await wait(100);
+  check('card hover preview: a combatant without a statblock opens none, the open one stays', (await hovers()) === 'show C2', await hovers());
+  await page.keyboard.up('Control');
+  await wait(100);
+  check('card hover preview: letting Mod go closes it and the mark goes', (await hovers()) === 'show C2 | end' && (await marked('C2')) === 0, await hovers());
+  await page.keyboard.down('Control');
+  await page.mouse.move(c2.x, c2.y, { steps: 3 });
+  await wait(100);
+  await page.keyboard.up('Control');
+  await page.keyboard.down('Control');
+  await wait(100);
+  check('card hover preview: Mod held as the pointer comes onto a card opens it, and again after a release', (await hovers()) === 'show C2 | end | show C2 | end | show C2', await hovers());
+  await page.keyboard.up('Control');
+  await page.mouse.move(c2.x, c2.bottom + 200, { steps: 3 });
+  await page.keyboard.down('Control');
+  await wait(100);
+  await page.keyboard.up('Control');
+  check('card hover preview: Mod pressed with the pointer off the cards opens nothing', (await hovers()) === 'show C2 | end | show C2 | end | show C2 | end', await hovers());
+  await cardMenuRestore(page);
+});
+
 feature('card menu conditions', async ({ page, shot }) => {
   await cardMenuTracker(page);
   await wait(300);

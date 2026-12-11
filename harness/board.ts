@@ -321,7 +321,7 @@ async function main(): Promise<void> {
     moves: [] as Array<[string, number, number]>, propMoves: [] as Array<[string, number, number]>, propScales: [] as Array<[string, number]>, propLifts: [] as Array<[string, number]>, added: [] as Array<[string, number, number, unknown?]>,
     notes: [] as string[], menus: [] as string[], propMenus: [] as string[], previews: [] as string[], warnings: [] as string[],
     copies: [] as Array<[string, string, number, number]>, menuActions: [] as unknown[][], initiative: [] as unknown[], shown: [] as string[], conditionsShown: [] as Array<[string, boolean]>,
-    placed: [] as Array<[string, number, number]>, cardPreviews: [] as string[],
+    placed: [] as Array<[string, number, number]>, cardPreviews: [] as string[], cardHovers: [] as string[],
     heights: [] as unknown[][], doors: [] as string[], wallMenus: [] as string[], paints: [] as Array<[string, string, boolean]>, lightMenus: [] as string[], ambients: [] as number[], forgets: 0, tints: [] as Array<string | null>, lasers: [] as Array<Record<string, unknown>>, fogHeights: [] as number[], thicknesses: [] as number[], toolActions: [] as unknown[], opened: 0, imageReads: [] as string[], sceneTabs: [] as unknown[][],
     /** Resource edits as the host saved them: token, key, the value it held, the value written, max edited. */
     edits: [] as Array<[string, string, ResourceValue, ResourceValue, boolean]>,
@@ -1230,6 +1230,8 @@ async function main(): Promise<void> {
       placeOffMapToken: (tokenId, x, y) => { record.placed.push([tokenId, x, y]); changeShown(tokenId, { offMap: false, x, y }); },
     }, id),
     preview: (entry) => { record.cardPreviews.push(entry.id); },
+    hoverPreview: (entry) => { record.cardHovers.push(`show ${entry.id}`); },
+    hoverPreviewEnd: () => { record.cardHovers.push('end'); },
     menu: (entries, at) => {
       menu?.close();
       menu = new AtlasMenu(document, entries, at, (element, name) => { element.dataset.icon = name; }, () => { menu = null; });

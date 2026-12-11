@@ -23,6 +23,8 @@ import type { ConditionDefinition } from './conditions';
 import { conditionBadge } from './tokenMenu';
 import { cardConditionsOf, type ActiveCondition } from './cardConditions';
 import { CardConditionsTip } from './cardConditionsTip';
+import { CardPreviewHover } from './cardPreviewHover';
+import { isModHeld, isModKey } from '../atlasPort/app/keyboard/modKey';
 import { createConditionBadge } from '../atlasPort/app/packages/components/shared/conditionBadgeElement';
 import type { BoardToken, TokenSettings } from './mapModel';
 import { at } from '../atlasPort/atlasText';
@@ -99,6 +101,13 @@ export interface InitiativePanelHost {
   /** Shows the statblock of the combatant beside its card until a press outside it (Atlas's `previewEntry`); absent where the board cannot. */
   preview?(entry: InitiativeEntry, card: HTMLElement): void;
   /**
+   * Shows the statblock of the combatant beside its card while Mod is held over it (Atlas's tracker's Mod-hover preview,
+   * `useCardPreviewHover`); absent where the board cannot.
+   */
+  hoverPreview?(entry: InitiativeEntry, card: HTMLElement): void;
+  /** Closes the statblock `hoverPreview` opened. */
+  hoverPreviewEnd?(): void;
+  /**
    * The collection's party as its roster has it now (Atlas's `useMapParty`), for the party's entries to follow (`usePartyEntrySync`);
    * null where the roster cannot be written to the tracker (Atlas does not hold the map) or the map is in no collection. Asked only
    * while an entry is a party member.
@@ -119,6 +128,8 @@ const TRUCE_PATH =
 
 /** How long a turn key's press shows on its arrow, as Atlas shows it. */
 const PRESS_MS = 150;
+/** Atlas's mark on the card whose statblock Mod holds open. */
+const PREVIEW_HOVER_CLASS = 'atlas-initiative-card--preview-hover';
 
 export class InitiativePanel {
   private readonly doc: Document;
@@ -131,6 +142,8 @@ export class InitiativePanel {
   private readonly pile = new SidePile();
   /** Hovering a card names every condition it is under (Atlas's `CardConditionsTooltip`). */
   private readonly conditionsTip: CardConditionsTip;
+  /** Mod held over a card opens its combatant's statblock (`cardPreviewHover.ts`). */
+  private readonly previewHover: CardPreviewHover;
   /** What each drawn card's tooltip reads: every condition of the combatant, as its card was last drawn. */
   private readonly tipSources = new Map<string, { conditions: readonly ActiveCondition[]; suppressed: () => boolean }>();
   /** Whether the side being put down was recorded piled: it spreads out again where nothing changed. */
@@ -219,6 +232,49 @@ export class InitiativePanel {
     });
     // The cards' art is images, which the browser would drag as files and cancel the pointer for
     this.panel.addEventListener('dragstart', (event) => event.preventDefault());
+    // Mod held over a card opens its statblock (Atlas's `useCardPreviewHover`), heard on the whole panel: the cards are drawn anew on every change.
+    this.previewHover = new CardPreviewHover({
+      canPreview: (id) => this.open && this.host.hoverPreview !== undefined && this.cardDrag.held === null && this.numberEdit === null
+        && !!this.entryOf(id)?.statblockPath && this.cardOf(id) !== null,
+      show: (id) => {
+        const entry = this.entryOf(id);
+        const card = this.cardOf(id);
+        if (!entry || !card) return;
+        card.classList.add(PREVIEW_HOVER_CLASS);
+        // The statblock takes the place of the conditions' tooltip (Atlas keeps it shut meanwhile)
+        this.conditionsTip.hide();
+        this.host.hoverPreview?.(entry, card);
+      },
+      end: () => {
+        for (const card of this.panel.querySelectorAll(`.${PREVIEW_HOVER_CLASS}`)) card.classList.remove(PREVIEW_HOVER_CLASS);
+        this.host.hoverPreviewEnd?.();
+      },
+    });
+    const under = (event: MouseEvent): string | null => (event.target as Element | null)?.closest?.<HTMLElement>('.atlas-initiative-card[data-entry]')?.dataset.entry ?? null;
+    const follow = (event: MouseEvent): void => this.previewHover.pointer({ entry: under(event), mod: isModHeld(event) });
+    this.panel.addEventListener('mouseover', follow);
+    this.panel.addEventListener('mousemove', follow);
+    this.panel.addEventListener('mouseleave', (event) => this.previewHover.leave(isModHeld(event)));
+    // Keys are heard in the capture phase, as Atlas's are: a pinned note preview keeps the keys pressed in it to itself.
+    const win = this.doc.defaultView ?? window;
+    win.addEventListener('keydown', this.modDown, true);
+    win.addEventListener('keyup', this.modUp, true);
+    win.addEventListener('blur', this.keysLost);
+  }
+
+  private readonly modDown = (event: KeyboardEvent): void => { if (isModKey(event)) this.previewHover.key(true); };
+  private readonly modUp = (event: KeyboardEvent): void => { if (isModKey(event)) this.previewHover.key(false); };
+  private readonly keysLost = (): void => this.previewHover.blur();
+
+  /** The tracker's entry by its id, as it is now. */
+  private entryOf(id: string): InitiativeEntry | undefined {
+    return this.host.state().entries.find((entry) => entry.id === id);
+  }
+
+  /** The card drawn for an entry; null while none is. */
+  private cardOf(id: string): HTMLElement | null {
+    for (const card of this.panel.querySelectorAll<HTMLElement>('.atlas-initiative-card[data-entry]')) if (card.dataset.entry === id) return card;
+    return null;
   }
 
   get isOpen(): boolean {
@@ -234,6 +290,7 @@ export class InitiativePanel {
       this.sideDrag.cancel();
       this.closePopup();
       this.endNumberEdit();
+      this.previewHover.leave(false);
       // A closed tracker plays nothing
       for (const video of this.root.querySelectorAll('video')) video.pause();
     }
@@ -250,6 +307,11 @@ export class InitiativePanel {
   }
 
   dispose(): void {
+    const win = this.doc.defaultView ?? window;
+    win.removeEventListener('keydown', this.modDown, true);
+    win.removeEventListener('keyup', this.modUp, true);
+    win.removeEventListener('blur', this.keysLost);
+    this.previewHover.leave(false);
     this.conditionsTip.dispose();
     this.endNumberEdit();
     this.cardDrag.cancel();
@@ -450,6 +512,8 @@ export class InitiativePanel {
       conditions.shown.length > 0 && 'atlas-initiative-card--conditions',
     ].filter(Boolean).join(' ');
     const card = this.el('div', classes, parent);
+    // Drawn anew while its statblock is open under Mod: it keeps Atlas's mark
+    if (this.previewHover.previewed === entry.id) card.classList.add(PREVIEW_HOVER_CLASS);
     card.setAttribute('role', 'listitem');
     card.setAttribute('aria-roledescription', 'initiative card');
     card.setAttribute('aria-label', name);
@@ -514,7 +578,7 @@ export class InitiativePanel {
 
     this.cardConditions(conditions.shown, card);
     // Its hover names every condition it is under, kept shut while the card is dragged or its number typed
-    const source = { conditions: conditions.all, suppressed: () => this.cardDrag.held !== null || this.numberEdit?.id === entry.id };
+    const source = { conditions: conditions.all, suppressed: () => this.cardDrag.held !== null || this.numberEdit?.id === entry.id || this.previewHover.previewed === entry.id };
     this.tipSources.set(entry.id, source);
     this.conditionsTip.attach(card, entry.id, { conditions: () => source.conditions, suppressed: source.suppressed });
 
