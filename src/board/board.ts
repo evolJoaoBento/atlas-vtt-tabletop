@@ -177,7 +177,7 @@ import type { MeasureRecord } from '../../packages/atlas-host/src/spellMeasure';
 import { unitLabelFor } from '../atlasPort/app/grid/measurementFormat';
 import { unitScaleOf } from '../atlasPort/app/lighting/lightingUnits';
 import { sameAreaLights, toldAreaLights, type ToldAreaLight } from './areaLights';
-import { areaReaches } from './areaReach';
+import { areaReaches, type LightReachTold } from './areaReach';
 import { isDoor, isWindow, NO_FLIP, segmentFrame, wholeWall, windowSpan, type BoardLight, type BoardWall, type DoorFlip, type WindowSpan } from './walls';
 import { MINI_DRAG_TYPE, MINI_TEXT_PREFIX } from '../assignments';
 import { augmentedCamera, augmentedProjection, isAugmentedView, roomPlacement, type AugmentedView, type RoomPlace } from './augmented';
@@ -6287,10 +6287,10 @@ ${imagePath ?? ''}`;
     return this.audience === 'gm' ? toldAreaLights(this.areaLights, this.areaReach()) : null;
   }
 
-  private reachMemo: { lights: readonly BoardLight[]; walls: readonly BoardWall[]; unit: number; cell: number; reaches: Map<string, number[]> } | null = null;
+  private reachMemo: { lights: readonly BoardLight[]; walls: readonly BoardWall[]; unit: number; cell: number; reaches: Map<string, LightReachTold> } | null = null;
 
   /** Where walls that block light stop each area light (`areaReach.ts`), worked out again only when the lamps, the walls or the scale change. */
-  private areaReach(): Map<string, number[]> {
+  private areaReach(): Map<string, LightReachTold> {
     const map = this.map;
     if (!map || this.areaLights.length === 0) return new Map();
     const walls = this.darkWallList(map.walls);
