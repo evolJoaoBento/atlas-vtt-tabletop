@@ -70,14 +70,14 @@ function LightTools({ locked }: { locked: string | null }): React.ReactElement {
 function RoomTools({ locked }: { locked: string | null }): React.ReactElement {
   const roomTool = useAtlasStore((state) => state.roomTool);
   const setRoomTool = useAtlasStore((state) => state.setRoomTool);
-  // The bucket is in the bar only where Atlas's experimental switch is on and the map's art can be read (the tool's view says).
+  // The bucket is in the bar only where Atlas offers it and the map's art can be read (the tool's view says).
   const bucketOn = useAtlasStore((state) => state.bucketOn === true);
   return (
     <>
       <ChoiceButtons key="action" kind="choice" locked={locked} choices={ROOM_ACTIONS} value={roomTool.action} onChange={(action) => setRoomTool({ action })} />
       <ChoiceButtons key="shape" kind="choice" locked={locked} choices={bucketOn ? ROOM_SHAPES : ROOM_SHAPES.filter((choice) => choice.value !== 'bucket')} value={roomTool.shape}
         onChange={(shape) => setRoomTool({ shape })} unavailable={() => (roomTool.action === 'door' ? t('rooms.doorHint') : null)} />
-      <RoomMoreMenu key="more" locked={locked} bucketOn={bucketOn} />
+      <RoomMoreMenu key="more" locked={locked} />
     </>
   );
 }

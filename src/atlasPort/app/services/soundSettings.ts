@@ -1,4 +1,4 @@
-// Atlas source: src/app/services/soundSettings.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/services/soundSettings.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /** The GM's levels and how sound follows the table; kept in the plugin's data beside the dice volume. */
 export interface SoundSettings {

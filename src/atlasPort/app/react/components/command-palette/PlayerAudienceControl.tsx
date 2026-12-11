@@ -1,4 +1,4 @@
-// Atlas source: src/app/react/components/command-palette/PlayerAudienceControl.tsx @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/react/components/command-palette/PlayerAudienceControl.tsx @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import React, { useEffect, useRef, useState } from 'react';
 import { SegmentedControl, type SegmentedOption } from '../../../packages/components/primitives/SegmentedControl';

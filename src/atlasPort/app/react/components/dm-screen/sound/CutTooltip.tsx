@@ -1,4 +1,4 @@
-// Atlas source: src/app/react/components/dm-screen/sound/CutTooltip.tsx @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/react/components/dm-screen/sound/CutTooltip.tsx @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import React, { useRef, useState } from 'react';
 import { LabelTooltip } from '../../../../packages/components/primitives/tooltip';

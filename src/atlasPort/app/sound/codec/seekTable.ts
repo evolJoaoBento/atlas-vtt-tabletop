@@ -1,4 +1,4 @@
-// Atlas source: src/app/sound/codec/seekTable.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/sound/codec/seekTable.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /** Where to start reading for a position: a page's byte offset and the position it begins at. */
 export interface SeekEntry {

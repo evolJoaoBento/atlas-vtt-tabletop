@@ -1,4 +1,4 @@
-// Atlas source: src/app/statblocks/values/statblockLookup.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/statblocks/values/statblockLookup.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * What a statblock's `@` references read (`references.ts`): a field by its key or a key it had
@@ -7,7 +7,8 @@
  * after it (`@str.mod`, `@str.save`: the row's own entry for the slot, else its formula over the
  * score), else what the statblock's meanings and loose key matching find (`@hp`), else a field by its
  * label (`@str` for a field labelled "Str"; `fieldsByLabel`). Only a single value is read: a list or
- * a record is no number. Pure.
+ * a record is no number. A field the note holds no value of reads what a block of the card works out
+ * for it with its pattern (`workedOutValues`). Pure.
  */
 
 import { matchingKey, normalizedKey, resolveField } from '../../resources/resourceFields';
@@ -18,10 +19,12 @@ import { meaningsOf, withFormerKeysAliased } from '../resolve/fieldMeanings';
 import { headerParts } from '../model/templateHeader';
 import type { FieldKey, FieldValue, ScoreColumn, StatblockTemplate, TemplateField } from '../model/templateTypes';
 import { flattenReadingOrder } from '../model/treeQueries';
+import { isEmptyValue } from './emptyValue';
 import { readerFor, scoreIn, slotKeyOf, type FieldRecord, type ValueReader } from './fieldValues';
 import { pairValue } from './pairValues';
 import { fillReferences, numberValue } from './fillReferences';
 import { namesReference, type FieldLookup } from './references';
+import { workedOutValues, type WorkedOutValues } from './workedOutValues';
 
 /** One slot of a Table field, and the worked-out rows of the Table that draws it. */
 interface Slot {
@@ -238,14 +241,29 @@ function buildLookup(template: StatblockTemplate, record: FieldRecord, fields: r
   const worked = new Map<string, unknown>();
   const workedTraces = new Map<string, LookupTrace>();
   let budget = MAX_EXPANSIONS;
+  const tooDeep = (path: string, reading: ReadonlySet<string>): boolean => {
+    const cut = reading.size >= MAX_CHAIN || reading.has(path) || budget <= 0;
+    if (cut) trail?.push(CUT);
+    else budget -= 1;
+    return cut;
+  };
+  let patterns: WorkedOutValues | null = null;
+  const workedOutAt = (written: string, reading: ReadonlySet<string>): string | undefined => {
+    patterns ??= workedOutValues(template, fields);
+    const path = current(written);
+    labels ??= fieldsByLabel(fields);
+    const key = patterns.has(path) ? path : labels.get(plainName(path))?.key;
+    if (key === undefined || !patterns.has(key) || tooDeep(key, reading)) return undefined;
+    const inner = new Set(reading).add(key);
+    const result = patterns.value(key, reader, options.inner ?? ((next) => chained(next, inner)));
+    worked.set(written, result);
+    return result;
+  };
   const expanded = (path: string, reading: ReadonlySet<string>): unknown => {
     const value = read(path);
+    if (isEmptyValue(value)) return workedOutAt(path, reading) ?? value;
     if (typeof value !== 'string' || !namesReference(value)) return value;
-    if (reading.size >= MAX_CHAIN || reading.has(path) || budget <= 0) {
-      trail?.push(CUT);
-      return value;
-    }
-    budget -= 1;
+    if (tooDeep(path, reading)) return value;
     const inner = new Set(reading).add(path);
     const result = numberValue(fillReferences(value, options.inner ?? ((next) => chained(next, inner))).text);
     worked.set(path, result);

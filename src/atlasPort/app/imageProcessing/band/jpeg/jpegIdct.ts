@@ -1,4 +1,4 @@
-// Atlas source: src/app/imageProcessing/band/jpeg/jpegIdct.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/imageProcessing/band/jpeg/jpegIdct.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * libjpeg's accurate integer inverse DCT (jidctint.c, `jpeg_idct_islow`), which Chromium decodes

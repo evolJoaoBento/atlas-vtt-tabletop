@@ -1,9 +1,9 @@
-// Atlas source: src/app/keyboard/useMapHotkeys.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/keyboard/useMapHotkeys.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { useContext, useEffect, useRef, useState } from 'react';
 import { AtlasUIContext } from '../../shims/atlasUI';
 import { SettingsService } from '../../shims/settingsService';
-import { availableHotkeys, canRunMapHotkeys, DEFAULT_MAP_HOTKEYS, formatHotkey, matchesMapHotkey, type HeldWidgetHotkeyId, type MapHotkeyId } from './mapHotkeys';
+import { canRunMapHotkeys, DEFAULT_MAP_HOTKEYS, formatHotkey, mapHotkeyOfEvent, type HeldWidgetHotkeyId, type MapHotkeyId } from './mapHotkeys';
 
 export function useAtlasSettings(explicit?: SettingsService): SettingsService | undefined {
   const context = useContext(AtlasUIContext);
@@ -17,11 +17,6 @@ export function useHotkeyLabels(): (id: MapHotkeyId) => string {
   const bindings = settings?.getHotkeys() ?? DEFAULT_MAP_HOTKEYS;
   return id => formatHotkey(bindings[id]);
 }
-/** Text selected on the page, e.g. in the dice log, which the browser's own copy should handle. */
-function hasTextSelection(event: KeyboardEvent): boolean {
-  const selection = (event.targetNode?.ownerDocument ?? activeDocument).getSelection();
-  return !!selection && !selection.isCollapsed && selection.toString().trim() !== '';
-}
 type HotkeyHandlers = Partial<Record<MapHotkeyId, (event: KeyboardEvent) => void>>;
 /** Held-widget actions are left to the widget bar, which runs them only while a number key is held. */
 export function useMapHotkeys(handlers: Partial<Record<Exclude<MapHotkeyId, HeldWidgetHotkeyId>, (event: KeyboardEvent) => void>>, viewId?: string): void {
@@ -34,8 +29,8 @@ export function useMapHotkeys(handlers: Partial<Record<Exclude<MapHotkeyId, Held
   useEffect(() => {
     const handle = (event: KeyboardEvent): void => {
       if (!canRunMapHotkeys(event, id)) return;
-      const action = availableHotkeys(false).find(action => current.current[action.id] && matchesMapHotkey(event, action.id, settings));
-      if (!action || ('yieldsToTextSelection' in action && hasTextSelection(event))) return;
+      const action = mapHotkeyOfEvent(event, settings, hotkey => !!current.current[hotkey]);
+      if (!action) return;
       event.preventDefault();
       current.current[action.id]?.(event);
     };

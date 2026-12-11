@@ -1,4 +1,4 @@
-// Atlas source: src/app/utils/assetFormats.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/utils/assetFormats.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /** What a file of a format holds. */
 export type AssetKind = 'still-image' | 'animated-image' | 'video';

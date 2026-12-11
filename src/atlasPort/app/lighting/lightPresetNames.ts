@@ -1,4 +1,4 @@
-// Atlas source: src/app/lighting/lightPresetNames.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/lighting/lightPresetNames.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * The shown name of a light preset. Built-in presets keep their English names in the data

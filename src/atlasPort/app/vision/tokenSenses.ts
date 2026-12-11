@@ -1,4 +1,4 @@
-// Atlas source: src/app/vision/tokenSenses.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/vision/tokenSenses.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { findSense, senseWithRole, type SenseSet } from '../gameSystems/senseRules';
 import { parseTokenSenses } from '../gameSystems/senseValidation';

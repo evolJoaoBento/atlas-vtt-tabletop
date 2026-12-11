@@ -87,6 +87,8 @@ export const BOUNDARIES = {
   'packages/components/asset-manager/utils/tokenDeleteImpact.ts': 'assetHandOffs.tsx',
   'react/components/context-menu/playerCharacterMenu.ts': 'assetHandOffs.tsx',
   'pixi/mosaicCanvas/mapProcessing.ts': 'mapProcessing.ts',
+  // Atlas 0.23's glide subclasses pixi-viewport's Animate, which Tabletop does not bundle: the running Atlas's viewport glides itself.
+  'pixi/animateViewport.ts': 'viewportGlide.ts',
   'services/AssetThumbnailService.ts': 'thumbnails.ts',
   // The command palette (Task 10): Atlas's player window and settings pages are Atlas's.
   'services/PlayerWindowService.ts': 'palettePlayer.ts',

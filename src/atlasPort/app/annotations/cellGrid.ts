@@ -1,4 +1,4 @@
-// Atlas source: src/app/annotations/cellGrid.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/annotations/cellGrid.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * A grid's cells as the Cells mode fills them: which cell a point lies in, which cells a stretch

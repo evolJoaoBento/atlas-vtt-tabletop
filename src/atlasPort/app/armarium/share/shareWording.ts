@@ -1,4 +1,4 @@
-// Atlas source: src/app/armarium/share/shareWording.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/armarium/share/shareWording.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { t } from '../../../shims/i18n';
 import type { MessageKey, MessageValues } from '../../../shims/i18n';
@@ -54,7 +54,7 @@ const MUSIC_WORDING: Readonly<Record<SubjectSentence, MessageKey>> = {
   'armariumUpload.error.declaration-missing': 'armariumMusic.declarationMissing',
 };
 
-const WORDING: Readonly<Record<ShareSnapshot['subject'], Readonly<Partial<Record<MessageKey, MessageKey>>>>> = {
+const WORDING: Readonly<Record<ShareSnapshot['subject'], Readonly<Record<string, MessageKey>>>> = {
   collection: {},
   item: { ...ITEM_WORDING, ...ITEM_FINDINGS },
   music: { ...MUSIC_WORDING, ...MUSIC_FINDINGS },

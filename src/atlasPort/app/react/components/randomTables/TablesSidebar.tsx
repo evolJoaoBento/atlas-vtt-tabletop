@@ -1,4 +1,4 @@
-// Atlas source: src/app/react/components/randomTables/TablesSidebar.tsx @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/react/components/randomTables/TablesSidebar.tsx @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import React, { useEffect, useRef, useState } from 'react';
 import { FolderInput, Plus, Search } from 'lucide-react';

@@ -1,4 +1,4 @@
-// Atlas source: src/app/types/viewState.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/types/viewState.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import type { TokenEntity, Character, NotePin, TextElement, DrawingStroke } from '../../shims/atlasTypes';
 import type { FogOperation } from './fogTypes';
@@ -18,7 +18,7 @@ import type { KeptMeasure } from '../measure/measureTypes';
 import type { TurnMove } from '../../shims/atlasTypes';
 import type { SavedPlayerFrame } from '../../shims/atlasTypes';
 import type { SceneSound } from '../../shims/atlasTypes';
-import type { FogLook } from '../../shims/atlasTypes';
+import type { FogLook } from '../fog/fogLook';
 import type { SceneWeather } from '../lighting/sceneWeather';
 
 /** Data read from a map view, independent of the store and persistence services. */

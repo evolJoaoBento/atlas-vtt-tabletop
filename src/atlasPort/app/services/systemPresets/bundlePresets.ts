@@ -1,4 +1,4 @@
-// Atlas source: src/app/services/systemPresets/bundlePresets.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/services/systemPresets/bundlePresets.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * The user's game system presets in collection bundles. A collection that names a user preset

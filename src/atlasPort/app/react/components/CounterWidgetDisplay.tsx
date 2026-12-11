@@ -1,4 +1,4 @@
-// Atlas source: src/app/react/components/CounterWidgetDisplay.tsx @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/react/components/CounterWidgetDisplay.tsx @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import React, { useEffect, useRef, useState } from 'react';
 import { useStore } from 'zustand';
@@ -10,6 +10,7 @@ import { WidgetIconGlyph } from './WidgetIconGlyph';
 import { LabelTooltip } from '../../packages/components/primitives/tooltip';
 import { t } from '../../../shims/i18n';
 import { widgetMotionMark } from '../../initiative/motion/turnMotion';
+import { parseResourceInput } from '../../resources/resourceInput';
 
 interface CounterWidgetDisplayProps {
   widget: CounterWidget;
@@ -58,12 +59,12 @@ export function CounterWidgetDisplay({
   };
 
   const commitEdit = (save: boolean): void => {
-    const parsed = parseInt(inputRef.current?.value ?? '', 10);
-    if (save && !isNaN(parsed)) {
-      store.getState().setWidgetValue(widget.id, clampCounterValue(widget, parsed));
-      onInteraction(widget.id);
-    }
     setIsEditing(false);
+    const typed = save ? parseResourceInput(inputRef.current?.value ?? '') : null;
+    if (!typed) return;
+    const next = typed.relative ? value + typed.amount : typed.value;
+    store.getState().setWidgetValue(widget.id, clampCounterValue(widget, next));
+    onInteraction(widget.id);
   };
 
   const color = widget.color || DEFAULT_COUNTER_COLOR;
@@ -94,11 +95,9 @@ export function CounterWidgetDisplay({
           {isEditing ? (
             <input
               ref={inputRef}
-              type="number"
+              type="text"
               className="atlas-widget-value-input"
               defaultValue={value}
-              min={widget.min ?? 0}
-              max={widget.max ?? 99}
               autoFocus
               onBlur={() => commitEdit(true)}
               onKeyDown={(e) => {

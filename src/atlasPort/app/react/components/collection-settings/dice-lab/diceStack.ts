@@ -1,4 +1,4 @@
-// Atlas source: src/app/react/components/collection-settings/dice-lab/diceStack.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/react/components/collection-settings/dice-lab/diceStack.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * A set's dice as a small stack before its name in a picker: a few of them,

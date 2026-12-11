@@ -1,4 +1,4 @@
-// Atlas source: src/app/tools/NotePinTool.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/tools/NotePinTool.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { EventEmitter } from '../utils/typedEmitter';
 import { visibleViewport } from '../host/visibleViewport';
@@ -11,6 +11,8 @@ import { resolvePinIcon } from '../types/pinIcons';
 import { createPinIconPalette, type PinIconPalette } from './pinIconPalette';
 import { createPinNoteSearch } from './pinNoteSearch';
 import { dungeonCreateEntry, noteCreateEntry, type PinCreateEntry } from './pinCreateEntries';
+import { copyAtlasLink } from '../links/atlasLinkText';
+import { pinName } from './pinNames';
 import type { PinActionEventDetail } from '../../shims/atlasTypes';
 import { animatePanelIn, animatePanelOutAndRemove } from '../ui/panelMotion';
 import { NotePinPreview } from './notePinPreview';
@@ -136,6 +138,9 @@ export class NotePinTool {
         // The preview a held Mod opens over the pin, from its menu
         const at = e.detail.at ?? { x: activeWindow.innerWidth / 2, y: activeWindow.innerHeight / 2 };
         this.eventBus.emit(OPEN_PREVIEW_EVENT, { pin, screenX: at.x, screenY: at.y });
+      } else if (action === 'copy-link') {
+        const mapPath = this.store.getState().mapPath;
+        if (mapPath) runInBackground(copyAtlasLink(this.app, mapPath, { pinId: pin.id, name: pinName(pin) }), 'Copying pin link');
       } else if (action === 'edit') {
         // Show the note selection dropdown at the pin's position
         runInBackground(this.showNotePinDropdownForExistingPin(pin), 'Opening the note pin editor');

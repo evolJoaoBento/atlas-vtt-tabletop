@@ -1,4 +1,4 @@
-// Atlas source: src/app/react/components/loot/GiveQuantity.tsx @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/react/components/loot/GiveQuantity.tsx @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import React, { useState } from 'react';
 import { Minus, Plus } from 'lucide-react';

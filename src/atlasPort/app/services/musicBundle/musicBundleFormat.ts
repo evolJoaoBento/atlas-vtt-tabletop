@@ -1,4 +1,4 @@
-// Atlas source: src/app/services/musicBundle/musicBundleFormat.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/services/musicBundle/musicBundleFormat.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * Music bundles: an album or a single track shared in the Armarium, in the zip every item travels in

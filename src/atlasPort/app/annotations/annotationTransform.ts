@@ -1,4 +1,4 @@
-// Atlas source: src/app/annotations/annotationTransform.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/annotations/annotationTransform.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * Moving, turning, scaling and stretching annotations as their handles do it: a gesture is one

@@ -1,4 +1,4 @@
-// Atlas source: src/app/levels/levelSurfaces.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/levels/levelSurfaces.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * Openings and floor the GM draws on a level (Foundry's Define Surface). Without any, a level is

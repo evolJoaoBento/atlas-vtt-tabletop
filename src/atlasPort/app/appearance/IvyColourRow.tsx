@@ -1,4 +1,4 @@
-// Atlas source: src/app/appearance/IvyColourRow.tsx @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/appearance/IvyColourRow.tsx @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import React, { useCallback, useSyncExternalStore } from 'react';
 import type { LookService } from './lookService';

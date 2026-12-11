@@ -1,4 +1,4 @@
-// Atlas source: src/app/react/components/ResponsiveWidgetBar.tsx @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/react/components/ResponsiveWidgetBar.tsx @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useStore } from 'zustand';
@@ -33,6 +33,7 @@ export function ResponsiveWidgetBar({ isPlayerView = false, store, viewId, widge
   const heldKeys = useRef<Set<string>>(new Set());
   const heldCodes = useRef(new Map<string, number>());
   const pulseTimeouts = useRef<Map<string, number>>(new Map());
+  const flashTimeouts = useRef<Set<number>>(new Set());
   const pulseIntensity = useRef<Map<string, number>>(new Map());
   const timerControls = useRef(new Map<string, TimerWidgetControls>());
   const heldWidgetActions = useRef<Partial<Record<HeldWidgetHotkeyId, () => void>>>({});
@@ -87,6 +88,24 @@ export function ResponsiveWidgetBar({ isPlayerView = false, store, viewId, widge
     }
   }, [widgetSyncService, componentId]);
   
+  /** A short-lived visual state change, cancelled if the bar unmounts before it fires. */
+  const later = useCallback((run: () => void, ms: number): void => {
+    const id = window.setTimeout(() => {
+      flashTimeouts.current.delete(id);
+      run();
+    }, ms);
+    flashTimeouts.current.add(id);
+  }, []);
+
+  useEffect(() => {
+    const flashes = flashTimeouts.current;
+    const pulses = pulseTimeouts.current;
+    return () => {
+      flashes.forEach(id => window.clearTimeout(id));
+      pulses.forEach(id => window.clearTimeout(id));
+    };
+  }, []);
+
   // Handle any interaction
   const handleInteraction = useCallback((widgetId?: string) => {
     resetActiveTimer();
@@ -96,7 +115,7 @@ export function ResponsiveWidgetBar({ isPlayerView = false, store, viewId, widge
       // Broadcast active state
       broadcastAnimation('active', widgetId, { duration: 150 });
       
-      window.setTimeout(() => {
+      later(() => {
         setActiveWidgets(prev => {
           const next = new Set(prev);
           next.delete(widgetId);
@@ -104,7 +123,7 @@ export function ResponsiveWidgetBar({ isPlayerView = false, store, viewId, widge
         });
       }, 150);
     }
-  }, [resetActiveTimer, broadcastAnimation]);
+  }, [resetActiveTimer, broadcastAnimation, later]);
   
   
   
@@ -167,7 +186,7 @@ export function ResponsiveWidgetBar({ isPlayerView = false, store, viewId, widge
           if (data?.intensity) {
             pulseIntensity.current.set(widgetId, data.intensity);
           }
-          window.setTimeout(() => {
+          later(() => {
             setPulsingWidgets(prev => {
               const next = new Set(prev);
               next.delete(widgetId);
@@ -193,7 +212,7 @@ export function ResponsiveWidgetBar({ isPlayerView = false, store, viewId, widge
             // Show active state for individual widgets
             setActiveWidgets(prev => new Set(prev).add(widgetId));
             if (data?.duration) {
-              window.setTimeout(() => {
+              later(() => {
                 setActiveWidgets(prev => {
                   const next = new Set(prev);
                   next.delete(widgetId);
@@ -222,7 +241,7 @@ export function ResponsiveWidgetBar({ isPlayerView = false, store, viewId, widge
     });
     
     return unsubscribe;
-  }, [componentId, widgetSyncService]);
+  }, [componentId, widgetSyncService, later]);
   
   // Keyboard shortcut tracking. Listens in the capture phase so a held widget's
   // keys (e.g. Space) win over the map shortcuts that share them.

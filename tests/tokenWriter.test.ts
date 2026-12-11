@@ -338,3 +338,19 @@ test('Forget explored areas is offered only where Atlas can do it, and a map Atl
   const away = lightingView({ mapPath: 'other.atlasmap', setExploredMask: () => {} }, []);
   await assert.rejects(new TokenWriter({ views: () => [away.view], held: async () => null }).forgetExplored('m.atlasmap'), NotHeldError);
 });
+
+test('a clicked token is raised in the pile outside Atlas\'s history, where Atlas holds the map and offers raiseTokens', () => {
+  const raised: unknown[] = [];
+  const log: string[] = [];
+  const view = fakeView('m.atlasmap', [], { raiseTokens: (ids: readonly string[]) => { raised.push([...ids]); log.push('raise'); } });
+  (view.atlasStore as { temporal?: unknown }).temporal = { getState: () => ({ untracked: (write: () => void) => { log.push('untracked'); write(); } }) };
+  const writer = new TokenWriter({ views: () => [view], held: async () => null });
+  writer.raise('m.atlasmap', 't');
+  assert.deepEqual(raised, [['t']]);
+  assert.deepEqual(log, ['untracked', 'raise']);
+  // Not held, no such token, or an Atlas before 0.23 (no raiseTokens): nothing happens and nothing throws.
+  writer.raise('other.atlasmap', 't');
+  writer.raise('m.atlasmap', 'nobody');
+  new TokenWriter({ views: () => [fakeView('m.atlasmap', [])], held: async () => null }).raise('m.atlasmap', 't');
+  assert.deepEqual(raised, [['t']]);
+});

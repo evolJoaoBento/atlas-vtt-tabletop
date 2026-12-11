@@ -1,4 +1,4 @@
-// Atlas source: src/app/encounters/encounterFolders.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/encounters/encounterFolders.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * Folders of encounters a note pin can link to: a click on the pin rolls one of the encounters in

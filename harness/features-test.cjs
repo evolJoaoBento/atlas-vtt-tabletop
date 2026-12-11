@@ -13027,6 +13027,12 @@ feature('wall bucket', async ({ page }) => {
   await tool(() => window.boardTest.bucketSwitch.set(false));
   await wait(300);
   check('wall bucket: the switch turned off while the bucket is chosen gives the rectangle back (and the bucket leaves the bar)', await tool(() => window.boardTest.wallTool.view.getState().roomTool.shape) === 'rectangle' && !(await shapes()).includes('Bucket'));
+  // Atlas 0.23 took the bucket out of its experimental switches: it is offered with the switch off.
+  await tool(() => window.boardTest.bucketSwitch.setVersion('0.23.0'));
+  await wait(300);
+  check('wall bucket: on Atlas 0.23 the bar offers the bucket with the experimental switch off', (await shapes()).includes('Bucket'), JSON.stringify(await shapes()));
+  await tool(() => window.boardTest.bucketSwitch.setVersion('0.21.3'));
+  await wait(300);
   await tool(() => window.boardTest.bucketSwitch.set(true));
   await wait(300);
   await setTool({ shape: 'bucket' });

@@ -1,4 +1,4 @@
-// Atlas source: src/app/packages/components/asset-manager/components/AssetCard.tsx @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/packages/components/asset-manager/components/AssetCard.tsx @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import React, { memo, useEffect, useId, useRef, useState } from 'react';
 import { Check, FileX, Film, Map as MapIcon } from 'lucide-react';
@@ -10,6 +10,7 @@ import { AssetTagMenu } from './AssetTagMenu';
 import { ProcessingBadge } from './ProcessingBadge';
 import { SpawnCountBadge } from './SpawnCountBadge';
 import { RevealImage } from '../../primitives/RevealImage';
+import { isElement } from '../../../../utils/guards';
 import { Skeleton } from '../../primitives/Skeleton';
 import { encounterPreviewStyle } from '../utils/encounterPreviewLayout';
 import { cardKeyAction } from '../utils/gridNavigation';
@@ -140,7 +141,7 @@ export const AssetCard = memo(function AssetCard({
   };
   const [overControl, setOverControl] = useState(false);
   const trackControl = (event: React.PointerEvent): void => {
-    setOverControl((event.target as Partial<Element>).closest?.(OWN_TOOLTIP) != null);
+    setOverControl(isElement(event.target) && event.target.closest(OWN_TOOLTIP) != null);
   };
 
   // A dialog or menu that opens while the tooltip shows takes it away, however it opened: a pointer that left the card
@@ -164,7 +165,7 @@ export const AssetCard = memo(function AssetCard({
   const handleDoubleClick = (event: React.MouseEvent): void => {
     event.preventDefault();
     event.stopPropagation();
-    if (!choose && !event.shiftKey && !event.ctrlKey && !event.metaKey) onOpen(asset, spawnCount);
+    if (!choose && !event.shiftKey && !event.ctrlKey && !event.metaKey) onOpen(asset, spawnCount, true);
   };
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>): void => {
@@ -255,7 +256,7 @@ export const AssetCard = memo(function AssetCard({
                 <SpawnCountBadge
                   count={spawnCount}
                   onChange={(count) => onSpawnCountChange(asset.id, count)}
-                  onSpawn={() => onOpen(asset, spawnCount)}
+                  onSpawn={() => onOpen(asset, spawnCount, true)}
                 />
               )}
             </div>

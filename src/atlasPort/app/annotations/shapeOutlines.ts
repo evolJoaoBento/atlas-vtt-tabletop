@@ -1,4 +1,4 @@
-// Atlas source: src/app/annotations/shapeOutlines.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/annotations/shapeOutlines.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * The points of the shapes the Draw tool makes. A drawing's `points` are the truth and always the

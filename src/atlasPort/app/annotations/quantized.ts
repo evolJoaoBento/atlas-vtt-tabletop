@@ -1,4 +1,4 @@
-// Atlas source: src/app/annotations/quantized.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/annotations/quantized.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * World points on the clipping library's grid and back. The grid is eighths of a pixel

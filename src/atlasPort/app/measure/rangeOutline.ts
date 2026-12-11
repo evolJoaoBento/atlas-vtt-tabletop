@@ -1,4 +1,4 @@
-// Atlas source: src/app/measure/rangeOutline.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/measure/rangeOutline.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * The outline of everything within a distance of a token or a point, as the map counts distances.

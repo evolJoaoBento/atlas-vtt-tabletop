@@ -1,4 +1,4 @@
-// Atlas source: src/app/pixi/mosaicCanvas/video/videoMapFiles.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/pixi/mosaicCanvas/video/videoMapFiles.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /** Which files are animated maps, which an import keeps byte for byte. */
 import { extensionOf, extensionsTakenBy, mimeTypeIn, takesExtension } from '../../../utils/assetFormats';

@@ -1,4 +1,4 @@
-// Atlas source: src/app/initiative/motion/listPresence.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/initiative/motion/listPresence.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * How both initiative lists come and go (the GM's tracker opened or closed by its hotkey or command, the players'

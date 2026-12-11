@@ -1,4 +1,4 @@
-// Atlas source: src/app/input/pressBecameDrag.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/input/pressBecameDrag.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * A finger that rests on something may be about to drag it (a tile lifted after a quarter of a

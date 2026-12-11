@@ -2045,6 +2045,7 @@ export class BoardView extends ItemView {
       layerMenu: (path: string, event: MouseEvent) => { if (levelOfKey(path) !== null) this.levelMenu(path, event); },
       tablePlaced: (table: SavedArTable) => { if (this.path) this.services.boardData.setArTable(this.path, table); },
       tableRemoved: () => { if (this.path) this.services.boardData.setArTable(this.path, null); },
+      raiseToken: (id) => { if (this.path) this.services.writer.raise(this.path, id); },
       moveTokensToLayer: (ids, path, places, follow) => {
         const level = levelOfKey(path);
         void (async () => {

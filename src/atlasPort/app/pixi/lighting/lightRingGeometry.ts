@@ -1,4 +1,4 @@
-// Atlas source: src/app/pixi/lighting/lightRingGeometry.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/pixi/lighting/lightRingGeometry.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { RANGE_FIELDS, type RangeField } from '../../lighting/lightRanges';
 import type { Point } from '../../../shims/atlasTypes';

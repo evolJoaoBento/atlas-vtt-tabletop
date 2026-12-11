@@ -1,4 +1,4 @@
-// Atlas source: src/app/armarium/upload/armariumApi.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/armarium/upload/armariumApi.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { ACCOUNTS_ORIGIN } from '../../account/accountServers';
 import { field, type Http, type HttpRequest, type HttpResponse } from '../../account/http';

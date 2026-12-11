@@ -1,4 +1,4 @@
-// Atlas source: src/app/packages/components/toolbar/lightingToolChoices.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/packages/components/toolbar/lightingToolChoices.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { ArrowDownToDot, BrickWall, Brush, DoorOpen, Droplets, Eye, EyeOff, Flame, FlameKindling, Footprints, House, Lamp, Lasso, Lightbulb, Moon, MousePointer2, PaintBucket, PenTool, Pencil, Pickaxe, Sparkles, Square, SunMoon } from "lucide-react"
 import { t } from "../../../../shims/i18n"

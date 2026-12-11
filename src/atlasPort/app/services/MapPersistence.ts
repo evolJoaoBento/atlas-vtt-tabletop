@@ -1,4 +1,4 @@
-// Atlas source: src/app/services/MapPersistence.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/services/MapPersistence.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import type { CameraState, GridState } from '../../shims/atlasTypes';
 import type { PersistStorage, StorageValue } from 'zustand/middleware';
@@ -198,13 +198,15 @@ export type AtlasPersistStorage<S> = PersistStorage<S> & { flush: () => Promise<
 export function createAtlasStorage<T extends { mapPath: string | null; mapLoaded?: boolean; objects?: { walls?: Record<string, WallSegment> } }, S = unknown>(
   app: App, 
   store: { getState: () => T },
-  plugin?: AtlasVTTPlugin
+  plugin?: AtlasVTTPlugin,
+  onUnwritten?: () => void,
 ): AtlasPersistStorage<S> {
   const writer = new SceneFileWriter<StorageValue<S>>(
     app,
     (path) => store.getState().mapPath === path,
     // Only here, once per write: the store hands over its state on every change
     (value) => JSON.stringify(withFileVersion({ ...value, state: sceneToFile(sceneInitiativeToFile(value.state as object)) })),
+    onUnwritten,
   );
 
   return {

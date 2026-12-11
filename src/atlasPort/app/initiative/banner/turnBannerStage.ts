@@ -1,4 +1,4 @@
-// Atlas source: src/app/initiative/banner/turnBannerStage.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/initiative/banner/turnBannerStage.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { TurnBannerDisplay, withFightBannerMotion, type PortraitSource, type TurnBannerMotion } from './turnBannerElement';
 import type { TurnBanner } from './turnBanner';

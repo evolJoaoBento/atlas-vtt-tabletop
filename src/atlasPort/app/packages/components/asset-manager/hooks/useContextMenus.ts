@@ -1,4 +1,4 @@
-// Atlas source: src/app/packages/components/asset-manager/hooks/useContextMenus.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/packages/components/asset-manager/hooks/useContextMenus.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import React from 'react';
 import { openContextMenuGlobal } from '../../../../react/root/ContextMenuContext';
@@ -68,7 +68,7 @@ export function useContextMenus({
     openStatblock: (token) => openTokenStatblock(data.app, token, { onMissing: statblock.openStatblockLinkModal, onEditorOpened: onClose }),
     openStatblockLinkModal: statblock.openStatblockLinkModal,
     unlinkStatblock: statblock.unlinkStatblock,
-    deleteAssetFromVault: crud.deleteAssetFromVault,
+    deleteAssetsFromVault: crud.deleteAssetsFromVault,
     pickCollection: (assets, mode) => {
       const context = { app: data.app, assetService: data.assetService, setAssets: data.setAssets, setSelectedAssetIds: sel.setSelectedAssetIds, openCollection };
       crud.setCollectionPick({ mode, assets, transfer: (target) => { void transferToCollection(context, assets, target, mode); } });

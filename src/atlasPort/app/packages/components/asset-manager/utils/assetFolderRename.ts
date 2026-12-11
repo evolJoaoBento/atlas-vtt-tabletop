@@ -1,4 +1,4 @@
-// Atlas source: src/app/packages/components/asset-manager/utils/assetFolderRename.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/packages/components/asset-manager/utils/assetFolderRename.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { normalizePath, type App, type TFolder } from 'obsidian';
 import type { Asset, AssetService } from '../../../../../shims/assetService';

@@ -1,4 +1,4 @@
-// Atlas source: src/app/packages/components/toolbar/RoomMoreMenu.tsx @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/packages/components/toolbar/RoomMoreMenu.tsx @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import React, { useCallback, useState } from "react"
 import { MoreHorizontal } from "lucide-react"
@@ -13,10 +13,9 @@ import { ToolButton } from "../primitives/ToolButton"
 
 /**
  * The rooms mode's menu at the end of its bar: the brush's size, how the bucket pours and Stabilization. Every row
- * stays whatever the shape, disabled where it means nothing now, so the menu keeps its shape; the
- * bucket's rows are there only while its experimental feature is on.
+ * stays whatever the shape, disabled where it means nothing now, so the menu keeps its shape.
  */
-export function RoomMoreMenu({ locked, bucketOn }: { locked: string | null; bucketOn: boolean }): React.ReactElement {
+export function RoomMoreMenu({ locked }: { locked: string | null }): React.ReactElement {
   const [open, setOpen] = useState(false)
   const toggle = useCallback((): void => setOpen((before) => !before), [])
   const roomTool = useAtlasStore((state) => state.roomTool)
@@ -39,12 +38,10 @@ export function RoomMoreMenu({ locked, bucketOn }: { locked: string | null; buck
       <div className="atlas-dropdown-section">
         <DropdownSliderRow label={t('rooms.brushSize')} value={brushSize} min={BRUSH_SIZE.min} max={BRUSH_SIZE.max} disabled={!brush}
           onChange={(brushSize) => setRoomTool({ brushSize })} />
-        {bucketOn && <>
-          <DropdownSliderRow label={t('rooms.bucketRadius')} value={bucketRadius} min={BUCKET_RADIUS.min} max={BUCKET_RADIUS.max} step={BUCKET_RADIUS.step}
-            disabled={!bucket} onChange={(bucketRadius) => setRoomTool({ bucketRadius })} />
-          <DropdownSliderRow label={t('rooms.bucketSensitivity')} value={roomTool.bucketSensitivity} min={BUCKET_SENSITIVITY.min} max={BUCKET_SENSITIVITY.max}
-            disabled={!bucket} format={String} onChange={(bucketSensitivity) => setRoomTool({ bucketSensitivity })} />
-        </>}
+        <DropdownSliderRow label={t('rooms.bucketRadius')} value={bucketRadius} min={BUCKET_RADIUS.min} max={BUCKET_RADIUS.max} step={BUCKET_RADIUS.step}
+          disabled={!bucket} onChange={(bucketRadius) => setRoomTool({ bucketRadius })} />
+        <DropdownSliderRow label={t('rooms.bucketSensitivity')} value={roomTool.bucketSensitivity} min={BUCKET_SENSITIVITY.min} max={BUCKET_SENSITIVITY.max}
+          disabled={!bucket} format={String} onChange={(bucketSensitivity) => setRoomTool({ bucketSensitivity })} />
         <DropdownToggleRow label={t('rooms.stabilize')} value={roomTool.stabilize} disabled={!brush}
           onChange={() => setRoomTool({ stabilize: !roomTool.stabilize })} />
       </div>

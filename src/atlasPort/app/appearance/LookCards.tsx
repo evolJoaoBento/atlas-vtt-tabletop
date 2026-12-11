@@ -1,4 +1,4 @@
-// Atlas source: src/app/appearance/LookCards.tsx @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/appearance/LookCards.tsx @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import React, { useCallback, useId, useRef, useSyncExternalStore } from 'react';
 import type { LookChoice, LookService } from './lookService';

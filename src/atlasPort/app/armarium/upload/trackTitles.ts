@@ -1,4 +1,4 @@
-// Atlas source: src/app/armarium/upload/trackTitles.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/armarium/upload/trackTitles.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * Default track titles from file names, by the one rule Atlas and the Armarium's composer share, and in Atlas a

@@ -1,4 +1,4 @@
-// Atlas source: src/app/sound/engine/soundMath.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/sound/engine/soundMath.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /** Every Atlas sound is 48 kHz; a position in frames means this rate whatever the device's. */
 export const SOUND_RATE = 48_000;

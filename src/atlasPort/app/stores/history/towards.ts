@@ -1,4 +1,4 @@
-// Atlas source: src/app/stores/history/towards.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/stores/history/towards.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { changedKeys, EntryList, isKey, isPlainRecord, orderChanged, type Entries } from './keyOrder';
 import type { HistorySnapshot, UndoDepths } from './trackedSlice';

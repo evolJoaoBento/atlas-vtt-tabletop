@@ -1,4 +1,4 @@
-// Atlas source: src/app/annotations/sweepCut.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/annotations/sweepCut.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * A line less what a sweep passed over: the pieces of the line that lie farther than a reach from

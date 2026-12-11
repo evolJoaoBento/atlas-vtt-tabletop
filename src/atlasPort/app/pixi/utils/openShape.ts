@@ -1,4 +1,4 @@
-// Atlas source: src/app/pixi/utils/openShape.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/pixi/utils/openShape.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /** What the strip's buttons do to the shape under way. */
 export interface OpenShapeControls {

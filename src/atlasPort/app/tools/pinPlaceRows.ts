@@ -1,4 +1,4 @@
-// Atlas source: src/app/tools/pinPlaceRows.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/tools/pinPlaceRows.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /** Places per row, for arrow key navigation; the stylesheet lays the grid out with the same count. */
 const COLUMNS = 8;

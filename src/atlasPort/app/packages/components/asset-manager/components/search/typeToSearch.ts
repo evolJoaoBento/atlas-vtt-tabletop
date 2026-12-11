@@ -1,6 +1,7 @@
-// Atlas source: src/app/packages/components/asset-manager/components/search/typeToSearch.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/packages/components/asset-manager/components/search/typeToSearch.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { isTextEntryTarget } from '../../../../../keyboard/textEntry';
+import { isElement } from '../../../../../utils/guards';
 
 /** The search where a narrow header has folded it into a button; focus opens it over the toolbar row. */
 const FOLDED_SEARCH_FIELD = '.atlas-am-toolbar[data-compact~="search"] .atlas-asset-manager-search input';
@@ -22,7 +23,7 @@ export function typeToSearch(event: KeyboardEvent, root: HTMLElement | null, set
   if (event.defaultPrevented || !typesCharacter(event) || !root) return false;
   const target = event.target as Node | null;
   if (!target || !root.contains(target) || isTextEntryTarget(target)) return false;
-  if ((target as Partial<Element>).closest?.(OWNS_CHARACTERS)) return false;
+  if (isElement(target) && target.closest(OWNS_CHARACTERS)) return false;
   const field = root.querySelector<HTMLInputElement>(FOLDED_SEARCH_FIELD);
   if (!field) return false;
   event.preventDefault();

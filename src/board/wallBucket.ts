@@ -233,3 +233,9 @@ export function farthestFrom(area: RoomArea, drops: readonly Point[]): number {
   return farthest;
 }
 
+/** Whether the running Atlas is 0.23 or later, where the Rooms bucket is no longer experimental. */
+export function bucketGraduated(app: unknown): boolean {
+  const version = (app as { plugins?: { plugins?: Record<string, { manifest?: { version?: string } }> } })?.plugins?.plugins?.['atlas-vtt']?.manifest?.version;
+  const [major, minor] = (version ?? '').split('.').map((part) => Number.parseInt(part, 10));
+  return Number.isFinite(major) && Number.isFinite(minor) && (major > 0 || minor >= 23);
+}

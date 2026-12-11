@@ -1,4 +1,4 @@
-// Atlas source: src/app/services/ownDiceLinks.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/services/ownDiceLinks.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /** Set by the statblock renderer on the line that holds a creature's hit points. */
 export const HIT_POINTS_SELECTOR = '[data-hit-points]';

@@ -1,4 +1,4 @@
-// Atlas source: src/app/annotations/annotationFrame.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/annotations/annotationFrame.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * The frame a selection's handles stand on: a box about what is selected, turned as it is where

@@ -1,4 +1,4 @@
-// Atlas source: src/app/react/components/TimerWidgetDisplay.tsx @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/react/components/TimerWidgetDisplay.tsx @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import React, { useState, useEffect, useRef, useCallback, useImperativeHandle } from 'react';
 import { Play, Pause, RotateCcw } from 'lucide-react';
@@ -32,9 +32,17 @@ export interface TimerWidgetControls {
   reset: () => void;
 }
 
-/** Parse a user-entered time string (M:SS, MM:SS, H:MM:SS, or plain minutes) into seconds */
-function parseTimeInput(input: string): number | null {
-  const trimmed = input.trim();
+/**
+ * Parse a user-entered time string (M:SS, MM:SS, H:MM:SS, or plain minutes) into seconds. A leading
+ * `+` or `-` makes it a change to the time left instead of a new duration.
+ */
+function parseTimeInput(input: string): { relative: boolean; seconds: number } | null {
+  let trimmed = input.trim();
+
+  const sign = trimmed[0];
+  const relative = sign === '+' || sign === '-';
+  const multiplier = sign === '-' ? -1 : 1;
+  if (relative) trimmed = trimmed.slice(1).trim();
 
   // Try M:SS or MM:SS or H:MM:SS
   const parts = trimmed.split(':');
@@ -42,7 +50,7 @@ function parseTimeInput(input: string): number | null {
     const mins = parseInt(parts[0]!, 10);
     const secs = parseInt(parts[1]!, 10);
     if (!isNaN(mins) && !isNaN(secs) && secs < 60) {
-      return mins * 60 + secs;
+      return { relative, seconds: (mins * 60 + secs) * multiplier };
     }
   }
   if (parts.length === 3) {
@@ -50,7 +58,7 @@ function parseTimeInput(input: string): number | null {
     const mins = parseInt(parts[1]!, 10);
     const secs = parseInt(parts[2]!, 10);
     if (!isNaN(hrs) && !isNaN(mins) && !isNaN(secs) && mins < 60 && secs < 60) {
-      return hrs * 3600 + mins * 60 + secs;
+      return { relative, seconds: (hrs * 3600 + mins * 60 + secs) * multiplier };
     }
   }
 
@@ -64,13 +72,13 @@ function parseTimeInput(input: string): number | null {
       const mins = parseInt(minStr, 10);
       const secs = parseInt(secStr, 10);
       if (secs < 60) {
-        return mins * 60 + secs;
+        return { relative, seconds: (mins * 60 + secs) * multiplier };
       }
     }
     // 1-2 digits → treat as minutes
     const asNum = parseInt(trimmed, 10);
     if (!isNaN(asNum) && asNum >= 0) {
-      return asNum * 60;
+      return { relative, seconds: asNum * 60 * multiplier };
     }
   }
 
@@ -146,14 +154,17 @@ export function TimerWidgetDisplay({
 
   const commitEdit = useCallback((save: boolean): void => {
     if (save && inputRef.current) {
-      const seconds = parseTimeInput(inputRef.current.value);
-      if (seconds !== null && seconds > 0) {
-        store.getState().updateWidget(widget.id, { duration: seconds });
-        store.getState().setTimerState(widget.id, { value: seconds });
+      const parsed = parseTimeInput(inputRef.current.value);
+      const next = parsed?.relative ? (currentTimer()?.value ?? duration) + parsed.seconds : parsed?.seconds;
+      // A timer needs time left: a change that would run it to zero or below is refused.
+      // A relative change is to the time left only, so Reset still goes back to the duration the timer was set up with.
+      if (next !== undefined && next > 0) {
+        if (!parsed?.relative) store.getState().updateWidget(widget.id, { duration: next });
+        store.getState().setTimerState(widget.id, { value: next });
       }
     }
     setIsEditing(false);
-  }, [store, widget.id]);
+  }, [store, widget.id, currentTimer, duration]);
 
   // Focus input when entering edit mode
   useEffect(() => {

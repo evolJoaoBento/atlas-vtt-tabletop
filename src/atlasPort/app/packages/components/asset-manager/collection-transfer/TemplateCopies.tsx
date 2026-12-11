@@ -1,4 +1,4 @@
-// Atlas source: src/app/packages/components/asset-manager/collection-transfer/TemplateCopies.tsx @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/packages/components/asset-manager/collection-transfer/TemplateCopies.tsx @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import React from 'react';
 import { ToggleLabel } from '../../primitives/Toggle';

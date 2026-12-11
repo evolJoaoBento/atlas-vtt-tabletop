@@ -1,4 +1,4 @@
-// Atlas source: src/app/utils/ids.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/utils/ids.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 const suffix = (): string => Math.random().toString(36).slice(2, 11);
 

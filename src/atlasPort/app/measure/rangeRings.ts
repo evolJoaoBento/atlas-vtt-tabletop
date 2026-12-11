@@ -1,4 +1,4 @@
-// Atlas source: src/app/measure/rangeRings.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/measure/rangeRings.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * The rings the measure tool's Ranges mode draws around a token or a point: the collection's

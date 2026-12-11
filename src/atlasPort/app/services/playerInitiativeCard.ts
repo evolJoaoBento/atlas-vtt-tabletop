@@ -1,4 +1,4 @@
-// Atlas source: src/app/services/playerInitiativeCard.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/services/playerInitiativeCard.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { TURN_KEY_ATTRIBUTE } from '../initiative/motion/turnMotion';
 import { turnColor } from '../initiative/turnColor';

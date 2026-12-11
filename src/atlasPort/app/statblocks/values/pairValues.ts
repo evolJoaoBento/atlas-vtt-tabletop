@@ -1,4 +1,4 @@
-// Atlas source: src/app/statblocks/values/pairValues.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/statblocks/values/pairValues.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * Pairs fields as notes hold them: a record (`{ dex: 5 }`), a list of

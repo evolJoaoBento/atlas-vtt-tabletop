@@ -1,4 +1,4 @@
-// Atlas source: src/app/armarium/upload/BundleUpload.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/armarium/upload/BundleUpload.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { ArmariumError, failureOf, type ArmariumApi } from './armariumApi';
 import { UPLOAD_LIMITS, type SubmissionView, type UploadTicket } from './uploadContract';

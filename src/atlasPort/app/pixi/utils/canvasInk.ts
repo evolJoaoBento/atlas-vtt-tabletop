@@ -1,4 +1,4 @@
-// Atlas source: src/app/pixi/utils/canvasInk.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/pixi/utils/canvasInk.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * The ink Atlas draws its own marks on the map with (the selection highlight, measurements), in

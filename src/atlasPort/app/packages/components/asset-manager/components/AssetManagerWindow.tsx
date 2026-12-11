@@ -1,4 +1,4 @@
-// Atlas source: src/app/packages/components/asset-manager/components/AssetManagerWindow.tsx @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/packages/components/asset-manager/components/AssetManagerWindow.tsx @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import React, { useDeferredValue, useLayoutEffect, useMemo, useRef, type Ref } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';

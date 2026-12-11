@@ -1,4 +1,4 @@
-// Atlas source: src/app/account/tokenStore.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/account/tokenStore.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { requireApiVersion, type App } from 'obsidian';
 
@@ -7,6 +7,11 @@ export const ACCOUNT_SECRET_ID = 'atlas-account';
 
 /** The first Obsidian with secret storage, which the account token is kept in: older ones cannot sign in. */
 export const SECRET_STORAGE_VERSION = '1.11.4';
+
+/** Whether online play runs in this Obsidian: it hosts with the account token, which only secret storage keeps safe. */
+export function onlinePlayAvailable(): boolean {
+  return requireApiVersion(SECRET_STORAGE_VERSION);
+}
 
 /** Where the account token is kept: per vault and per device, never in the plugin's data or any synced file. */
 export interface TokenStore {

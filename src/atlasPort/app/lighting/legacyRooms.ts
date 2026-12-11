@@ -1,4 +1,4 @@
-// Atlas source: src/app/lighting/legacyRooms.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/lighting/legacyRooms.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { Q_SCALE, type QShape } from '../types/shapeTypes';
 import type { WallSegment } from '../../shims/atlasTypes';

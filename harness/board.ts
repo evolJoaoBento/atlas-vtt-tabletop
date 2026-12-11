@@ -856,9 +856,12 @@ async function main(): Promise<void> {
     state: {} as Record<string, boolean>,
     listeners: new Set<() => void>(),
     set(on: boolean) { this.state = { roomBucket: on }; for (const listener of [...this.listeners]) listener(); },
+    /** The running Atlas's version: from 0.23 the bucket is no longer experimental. */
+    version: '0.21.3',
+    setVersion(version: string) { this.version = version; for (const listener of [...this.listeners]) listener(); },
   };
   const pinApp = {
-    plugins: { plugins: { 'atlas-vtt': { manifest: { version: '0.21.3' }, settingsService: { getHotkeys: () => ({}), getSetting: () => ({}), isExperimentalOn: (feature: string) => bucketSwitch.state[feature] === true, getAllSettings: () => ({ experimental: { ...bucketSwitch.state } }), onChange: (listener: () => void) => { bucketSwitch.listeners.add(listener); return () => { bucketSwitch.listeners.delete(listener); }; } } } }, manifests: {} },
+    plugins: { plugins: { 'atlas-vtt': { manifest: { get version() { return bucketSwitch.version; } }, settingsService: { getHotkeys: () => ({}), getSetting: () => ({}), isExperimentalOn: (feature: string) => bucketSwitch.state[feature] === true, getAllSettings: () => ({ experimental: { ...bucketSwitch.state } }), onChange: (listener: () => void) => { bucketSwitch.listeners.add(listener); return () => { bucketSwitch.listeners.delete(listener); }; } } } }, manifests: {} },
     fileManager: { getNewFileParent: () => ({ path: 'Notes' }) },
     loadLocalStorage: () => null, saveLocalStorage: () => {},
     vault: {

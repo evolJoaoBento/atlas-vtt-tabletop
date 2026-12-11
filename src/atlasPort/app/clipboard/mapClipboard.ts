@@ -1,4 +1,4 @@
-// Atlas source: src/app/clipboard/mapClipboard.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/clipboard/mapClipboard.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import type { MapObjectContent } from './mapObjectContent';
 import { t } from '../../shims/i18n';
@@ -20,12 +20,13 @@ export function holdsMapClipboard(): boolean {
   return entry !== null;
 }
 
-/** Readable summary of the objects, one line per token, text or pin. */
+/** Readable summary of the objects, one line per token, text, pin or light. */
 export function describeMapObjects(content: MapObjectContent): string {
   const lines = [
     ...content.tokens.map((token) => (token.kind === 'character' && (token.name || token.statblockName)) || t('initiative.token')),
     ...content.texts.map((text) => text.text),
     ...content.pins.map((pin) => pin.notePath),
+    ...(content.lights ?? []).map(() => t('light.popover')),
   ];
   const drawings = content.drawings.length;
   if (drawings > 0) lines.push(drawings === 1 ? '1 drawing' : `${drawings} drawings`);

@@ -1,4 +1,4 @@
-// Atlas source: src/app/annotations/annotationAuthors.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/annotations/annotationAuthors.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * Who made a drawing or a text, by name. A drawing records its maker by an id (`by`: an online

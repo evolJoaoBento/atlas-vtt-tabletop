@@ -1,6 +1,6 @@
-// Atlas source: src/app/packages/components/primitives/DropdownToggleRow.tsx @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/packages/components/primitives/DropdownToggleRow.tsx @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
-import React, { FC, useId } from "react"
+import { FC, useId } from "react"
 import { cn } from "../../../../utils/cn"
 import { ToggleSwitch } from "./Toggle"
 import { LabelTooltip } from "./tooltip"

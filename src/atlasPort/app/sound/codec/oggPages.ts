@@ -1,4 +1,4 @@
-// Atlas source: src/app/sound/codec/oggPages.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/sound/codec/oggPages.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /** Ogg pages (RFC 3533): the framing every Atlas sound is stored in. */
 

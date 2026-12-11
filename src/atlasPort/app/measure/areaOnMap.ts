@@ -1,4 +1,4 @@
-// Atlas source: src/app/measure/areaOnMap.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/measure/areaOnMap.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * A measured area as it lies on a map: its shape, what the map's walls leave of it, and the cells it
