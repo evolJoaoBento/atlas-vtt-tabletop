@@ -12,6 +12,7 @@ import { measureLights, type MeasureLight } from '../atlasPort/app/measure/measu
 import type { KeptMeasure } from '../atlasPort/app/measure/measureTypes';
 import type { BoardMeasure } from './boardMeasures';
 import { readBoardEmission, type BoardLight } from './walls';
+import type { LightReachTold } from './areaReach';
 
 /** What of the map's tokens an area's light is placed by. */
 export interface AreaLightToken {
@@ -89,7 +90,7 @@ export interface ToldAreaLight {
 const tenth = (value: number): number => Math.round(value * 10) / 10;
 
 /** What Connect's players are told of the lights the areas give (the lamps of `areaLightsOf`, in Atlas's light record's shape); null for none. */
-export function toldAreaLights(lights: readonly BoardLight[], reaches?: ReadonlyMap<string, number[]>): ToldAreaLight[] | null {
+export function toldAreaLights(lights: readonly BoardLight[], reaches?: ReadonlyMap<string, LightReachTold>): ToldAreaLight[] | null {
   if (lights.length === 0) return null;
   return lights.map((light) => ({
     id: light.id, x: tenth(light.x), y: tenth(light.y), rotation: light.rotation,
@@ -98,6 +99,7 @@ export function toldAreaLights(lights: readonly BoardLight[], reaches?: Readonly
       bright: light.bright, dim: light.dim, color: light.color, intensity: light.intensity, animation: light.animation,
       ...(light.angle !== null ? { angle: light.angle } : {}), ...(light.innerAngle != null ? { innerAngle: light.innerAngle } : {}), ...(light.darkness ? { darkness: true as const } : {}),
     },
-    ...(reaches?.has(light.id) ? { reach: reaches.get(light.id)! } : {}),
+    ...(reaches?.get(light.id)?.reach ? { reach: reaches.get(light.id)!.reach! } : {}),
+    ...(reaches?.get(light.id)?.rings ? { reachRings: reaches.get(light.id)!.rings! } : {}),
   }));
 }

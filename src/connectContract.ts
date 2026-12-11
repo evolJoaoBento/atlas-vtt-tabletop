@@ -103,6 +103,8 @@ export interface BoardLook {
     emission: { bright: number; dim: number; color: string; intensity: number; animation: string; angle?: number; innerAngle?: number; darkness?: boolean };
     /** Where the light reaches past the walls that block it, flat `x, y` in map pixels (`areaReach.ts`); absent for an older Tabletop or a light no wall cuts. */
     reach?: ReadonlyArray<number>;
+    /** Where a square's or a line's light reaches past the walls that block it: rings of flat `x, y` in map pixels, read even-odd (`areaReach.ts`); absent for an older Tabletop or a light no wall cuts. */
+    reachRings?: ReadonlyArray<ReadonlyArray<number>>;
   }>;
   /** How the GM draws the scenes stacked above (Upper layers), for players to see them the same. */
   readonly layerLook?: 'solid' | 'faded' | 'transparent';
