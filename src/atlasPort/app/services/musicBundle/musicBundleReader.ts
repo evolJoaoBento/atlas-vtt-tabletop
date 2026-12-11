@@ -1,4 +1,4 @@
-// Atlas source: src/app/services/musicBundle/musicBundleReader.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/services/musicBundle/musicBundleReader.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { readAtlasCopy, type AtlasCopyFacts } from '../../sound/codec/atlasOpus';
 import { ITEM_COVER_ROLE } from '../itemBundle/itemBundleFormat';

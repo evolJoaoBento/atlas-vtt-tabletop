@@ -1,4 +1,4 @@
-// Atlas source: src/app/pixi/lighting/lightMarker.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/pixi/lighting/lightMarker.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { ambientGate, sleeps } from '../../lighting/lightActivity';
 import { beamOf } from '../../lighting/lightBeam';

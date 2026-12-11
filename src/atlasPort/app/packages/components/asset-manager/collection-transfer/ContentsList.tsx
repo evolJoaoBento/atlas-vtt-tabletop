@@ -1,4 +1,4 @@
-// Atlas source: src/app/packages/components/asset-manager/collection-transfer/ContentsList.tsx @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/packages/components/asset-manager/collection-transfer/ContentsList.tsx @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import React, { useId, useState } from 'react';
 import { ChevronDown, CircleUser, Clapperboard, Coins, LayoutTemplate, Map as MapIcon, NotebookText, Paperclip, ScrollText, Swords, type LucideIcon } from 'lucide-react';

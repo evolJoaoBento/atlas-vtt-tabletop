@@ -1,4 +1,4 @@
-// Atlas source: src/app/dice3d/droppedDice.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/dice3d/droppedDice.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * Dice a roll did not keep (advantage's extra die, `2d20kh1`) fade once the

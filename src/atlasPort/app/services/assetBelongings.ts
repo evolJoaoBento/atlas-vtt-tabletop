@@ -1,6 +1,7 @@
-// Atlas source: src/app/services/assetBelongings.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/services/assetBelongings.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import type { Asset } from '../../shims/assetService';
+import { encounterThumbnailPath } from '../encounters/encounterThumbnailFile';
 import { ATLAS_VTT_DIR } from './assetPaths';
 import type { BundleFileRole } from './collectionBundle/bundleFormat';
 import { thumbnailFiles } from './thumbnailFiles';
@@ -24,8 +25,6 @@ export interface Belonging {
 export interface FoundFiles {
   /** A scene's map; records of older versions name it only in their JSON file. */
   mapPath?: string | undefined;
-  /** The file an encounter's thumbnail URL names. Only a delete looks it up: bundles do not carry it (#882). */
-  encounterThumbnail?: string | undefined;
 }
 
 const own = (path: string, role: BundleFileRole): Belonging => ({ path, role, shared: false });
@@ -51,8 +50,10 @@ export function belongingsOf(asset: Asset, found: FoundFiles = {}): Belonging[] 
         return [backing, shared(asset.mapFilePath, 'background'), ...thumbnails(asset.thumbnailPath, true)];
       case 'scene':
         return found.mapPath ? [backing, own(found.mapPath, 'scene-map'), own(sceneThumbnailPath(found.mapPath), 'scene-thumbnail')] : [backing];
-      case 'encounter':
-        return found.encounterThumbnail ? [backing, shared(found.encounterThumbnail, 'thumbnail')] : [backing];
+      case 'encounter': {
+        const thumbnail = encounterThumbnailPath(asset.thumbnailUrl);
+        return thumbnail ? [backing, shared(thumbnail, 'thumbnail')] : [backing];
+      }
       default:
         return [backing];
     }

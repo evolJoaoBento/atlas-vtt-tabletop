@@ -1,4 +1,4 @@
-// Atlas source: src/app/react/components/collection-settings/MovementSpeedRow.tsx @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/react/components/collection-settings/MovementSpeedRow.tsx @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * MovementSpeedRow — How far a creature moves that states no speed: a token moves by its own

@@ -1,4 +1,4 @@
-// Atlas source: src/app/react/components/collection-settings/useRulesDraft.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/react/components/collection-settings/useRulesDraft.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { useCallback, useRef, useState } from 'react';
 import { parseInitiativeRules, savedInitiativeRules } from '../../../gameSystems/initiativeRules';

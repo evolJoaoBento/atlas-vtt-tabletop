@@ -1,4 +1,4 @@
-// Atlas source: src/app/statblocks/presets/index.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/statblocks/presets/index.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 // SPDX-License-Identifier: AGPL-3.0-only
 
@@ -19,6 +19,7 @@ import { FIVE_E_2014_MONSTER } from './fiveE2014';
 import { FIVE_E_2024_MONSTER } from './fiveE2024';
 import { GENERIC_CREATURE, GENERIC_HAZARD, GENERIC_NPC } from './generic';
 import { NARRATIVE_NPC } from './narrativeNpc';
+import { PATHFINDER_2E_CREATURE, PATHFINDER_2E_HAZARD } from './pathfinder2e';
 import { PERCENTILE_CREATURE } from './percentileCreature';
 import { frozen } from './presetParts';
 
@@ -35,4 +36,6 @@ export const BUILT_IN_TEMPLATES: readonly BuiltInTemplate[] = frozen([
   CAIRN_CREATURE,
   DRAW_STEEL_MONSTER,
   FATE_NPC,
+  PATHFINDER_2E_CREATURE,
+  PATHFINDER_2E_HAZARD,
 ]);

@@ -1,4 +1,4 @@
-// Atlas source: src/app/packages/components/asset-manager/hooks/useExternalImport.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/packages/components/asset-manager/hooks/useExternalImport.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { useEffect, useRef } from 'react';
 import type { ExternalImport } from '../../../../../shims/atlasTypes';

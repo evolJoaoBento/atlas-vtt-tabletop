@@ -1,4 +1,4 @@
-// Atlas source: src/app/initiative/sides.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/initiative/sides.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { isPlayersToken, type PlayerTokenRef } from '../characters/playerTokens';
 import { BUILT_IN_SIDES, defaultSides, inSideOrder, sidesOfRules } from '../gameSystems/initiativeSideRules';

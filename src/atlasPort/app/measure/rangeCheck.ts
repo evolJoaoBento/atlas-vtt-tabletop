@@ -1,4 +1,4 @@
-// Atlas source: src/app/measure/rangeCheck.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/measure/rangeCheck.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * The range check: with one token selected, the distance to the token under the pointer. Nothing

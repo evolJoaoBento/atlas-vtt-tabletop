@@ -1,4 +1,4 @@
-// Atlas source: src/app/sound/codec/soundPeaks.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/sound/codec/soundPeaks.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /** More than a card's width ever draws; 400 bytes kept with the copy. */
 export const PEAK_BUCKETS = 400;

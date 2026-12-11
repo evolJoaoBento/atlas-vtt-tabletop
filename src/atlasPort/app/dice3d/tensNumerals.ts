@@ -1,4 +1,4 @@
-// Atlas source: src/app/dice3d/tensNumerals.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/dice3d/tensNumerals.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * The tens die of a percentile roll reads in tens, as real percentile dice do: 10, 20 … 90 and 00

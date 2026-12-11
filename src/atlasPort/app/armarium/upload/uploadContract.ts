@@ -1,4 +1,4 @@
-// Atlas source: src/app/armarium/upload/uploadContract.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/armarium/upload/uploadContract.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * The Armarium's upload and publish routes as Atlas speaks them, mirrored from the services' contract

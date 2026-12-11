@@ -1,4 +1,4 @@
-// Atlas source: src/app/gameSystems/rulesView.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/gameSystems/rulesView.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * Game system rules as the settings dialogs show and check them: what the rules read as where they

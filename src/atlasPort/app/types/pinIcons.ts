@@ -1,4 +1,4 @@
-// Atlas source: src/app/types/pinIcons.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/types/pinIcons.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { PIN_ICON_PATHS, type PinIconId } from './pinIconPaths';
 import { isPinLabelKind, type PinLabelKind } from '../tools/pinLabels';

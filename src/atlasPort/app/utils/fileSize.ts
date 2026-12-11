@@ -1,4 +1,4 @@
-// Atlas source: src/app/utils/fileSize.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/utils/fileSize.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /** A byte count for display, such as "1.5 MB". */
 export function formatFileSize(bytes: number): string {

@@ -1,4 +1,4 @@
-// Atlas source: src/app/gameSystems/presets/pathfinder2e.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/gameSystems/presets/pathfinder2e.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { D20_DICE_SET_ID } from '../builtInDiceSets';
 import type { SystemPreset } from '../../types/systemPresetTypes';
@@ -40,7 +40,7 @@ export const PATHFINDER_2E: SystemPreset = {
     },
     dice: { defaultRoll: '1d20', crit: 'natural' },
     diceSetId: D20_DICE_SET_ID,
-    // Its statblock template's Initiative field is added to the d20.
+    // A statblock's Initiative field is added to the d20, else the field its template means as initiative (the creature's Perception).
     initiative: { mode: 'turn-order', roll: '1d20', firstSide: 'players', modifier: { field: 'initiative' } },
     conditions: conditionsOf('pathfinder2e', [
       { name: 'Blinded', color: '#475569', icon: 'blindfold', effect: 'blinded' },
@@ -82,7 +82,10 @@ export const PATHFINDER_2E: SystemPreset = {
     resources: [{ ...HP_RESOURCE }],
     senses: PATHFINDER_2E_SENSES,
     lightPresets: PATHFINDER_2E_LIGHTS,
-    statblockRoles: [{ id: 'creature', name: 'Creature', templateId: 'builtin:d20-creature' }],
+    statblockRoles: [
+      { id: 'creature', name: 'Creature', templateId: 'builtin:pf2e-creature' },
+      { id: 'hazard', name: 'Hazard', templateId: 'builtin:pf2e-hazard' },
+    ],
     // Rarity is a trait in PF2e; Unique is the rarest.
     itemRarities: [
       { name: 'Common', tone: 'common' },

@@ -1,4 +1,4 @@
-// Atlas source: src/app/soundLibrary/SoundRoots.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/soundLibrary/SoundRoots.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import type { SoundKind } from '../../shims/atlasTypes';
 import type { SharedSoundRoot, SharedSoundRoots } from '../../shims/atlasTypes';

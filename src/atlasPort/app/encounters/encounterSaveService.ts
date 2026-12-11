@@ -1,4 +1,4 @@
-// Atlas source: src/app/encounters/encounterSaveService.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/encounters/encounterSaveService.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { TFile, App as ObsidianApp, base64ToArrayBuffer } from 'obsidian';
 import type { AssetService, EncounterAsset } from '../../shims/assetService';
@@ -10,7 +10,7 @@ import { getLocale, t } from '../../shims/i18n';
 import { showNotice } from '../ui/notice';
 import { createDialogShell } from '../ui/dialogShell';
 import { trashVaultItem } from '../utils/trashVaultItem';
-import { ENCOUNTER_THUMBNAIL_DIR, encounterThumbnailFile } from './encounterThumbnailFile';
+import { ENCOUNTER_THUMBNAIL_DIR, encounterThumbnailFile, thumbnailNamedByAnother } from './encounterThumbnailFile';
 import { refsRange } from './encounterQuantity';
 import { formatRange } from '../creatures/creatureValues';
 import { createAtlasButton } from '../ui/atlasButton';
@@ -171,9 +171,9 @@ export async function updateEncounter(
       ...(thumbnailUrl ? { thumbnailUrl } : {}),
       data: { ...current.data, tokens, description: describeTokens(tokens) },
     });
-    // The new thumbnail replaces the old one, which nothing else shows.
+    // The new thumbnail replaces the old one, unless another encounter still shows it.
     const replaced = fresh ? encounterThumbnailFile(app, current.thumbnailUrl) : null;
-    if (replaced) await trashVaultItem(app, replaced);
+    if (replaced && !thumbnailNamedByAnother(current, await assetService.getAssets(undefined, 'encounter'))) await trashVaultItem(app, replaced);
     showNotice(t('encounter.saved', { name }));
     return true;
   } catch (error) {

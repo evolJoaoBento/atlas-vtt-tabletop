@@ -1,4 +1,4 @@
-// Atlas source: src/app/account/accountServers.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/account/accountServers.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /** The Atlas account service, where the GM signs in, and the Armarium's API: the only origin the account token goes to besides the table server. */
 export const ACCOUNTS_ORIGIN = 'https://api.atlas-vtt.dev';

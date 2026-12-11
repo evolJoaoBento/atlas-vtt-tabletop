@@ -1,4 +1,4 @@
-// Atlas source: src/app/services/CollectionWidgetStore.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/services/CollectionWidgetStore.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import type { AssetService } from '../../shims/assetService';
 import { sameWidgets, type WidgetRecord } from '../utils/collectionWidgets';

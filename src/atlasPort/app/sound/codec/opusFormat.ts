@@ -1,4 +1,4 @@
-// Atlas source: src/app/sound/codec/opusFormat.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/sound/codec/opusFormat.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /** Opus in Ogg (RFC 7845, RFC 6716): the two header packets and how long a packet lasts. */
 

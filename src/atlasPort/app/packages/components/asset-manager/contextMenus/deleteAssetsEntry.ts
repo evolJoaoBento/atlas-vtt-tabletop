@@ -1,4 +1,4 @@
-// Atlas source: src/app/packages/components/asset-manager/contextMenus/deleteAssetsEntry.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/packages/components/asset-manager/contextMenus/deleteAssetsEntry.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import type * as React from 'react';
 import type { App } from 'obsidian';
@@ -9,6 +9,7 @@ import { confirmAction } from '../../../../ui/confirmDialog';
 import { applyTokenDeleteImpact, findTokenDeleteImpact } from '../../../../../shims/assetHandOffs';
 import { deleteConfirmation } from '../utils/deleteConfirmation';
 import { planLeavingFocus } from '../utils/leavingFocus';
+import { showMove } from '../utils/optimisticMove';
 import { formatHotkey } from '../../../../keyboard/mapHotkeys';
 import { t } from '../../../../../shims/i18n';
 
@@ -17,7 +18,7 @@ export interface DeleteAssetsDeps {
   assetService: AssetService | null;
   setAssets: React.Dispatch<React.SetStateAction<AnyAsset[]>>;
   setSelectedAssetIds: React.Dispatch<React.SetStateAction<string[]>>;
-  deleteAssetFromVault: (asset: { id: string; name: string }) => Promise<boolean>;
+  deleteAssetsFromVault: (assets: readonly { id: string; name: string }[]) => Promise<boolean>;
   loadAssetsForActiveTab: () => Promise<void>;
 }
 
@@ -26,23 +27,27 @@ export async function deleteAssets(assets: AnyAsset[], deps: DeleteAssetsDeps): 
   const impact = deps.assetService
     ? await findTokenDeleteImpact(deps.app, deps.assetService, assets)
     : null;
-  const focus = planLeavingFocus(assets.map((asset) => asset.id));
+  const ids = assets.map((asset) => asset.id);
+  const focus = planLeavingFocus(ids);
   const confirmed = await confirmAction(deleteConfirmation(assets, impact));
   if (!confirmed) {
     focus.restore();
     return;
   }
 
-  if (impact) await applyTokenDeleteImpact(deps.app, impact);
-  for (const asset of assets) {
-    const ok = await deps.deleteAssetFromVault(asset);
-    if (ok) {
-      deps.setAssets((prev) => prev.filter((x) => x.id !== asset.id));
-      deps.setSelectedAssetIds((prev) => prev.filter((id) => id !== asset.id));
-    }
-  }
-  await deps.loadAssetsForActiveTab();
+  const leaving = new Set(ids);
+  const shown = showMove(deps.setAssets, ids, () => null);
+  deps.setSelectedAssetIds((prev) => prev.filter((id) => !leaving.has(id)));
   focus.afterLeaving();
+
+  let ok = false;
+  try {
+    if (impact && impact.maps.length > 0) await applyTokenDeleteImpact(deps.app, impact);
+    ok = await deps.deleteAssetsFromVault(assets);
+  } finally {
+    if (!ok) shown.restore(ids);
+    await deps.loadAssetsForActiveTab();
+  }
 }
 
 /** The menu's Delete row, which names the key that does the same. */

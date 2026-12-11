@@ -1,4 +1,4 @@
-// Atlas source: src/app/appearance/ivyLeafDrawing.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/appearance/ivyLeafDrawing.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * One leaf of the Medieval look's ivy (styles/looks/atlas-looks.css, `leaf4` of its drawings), for the ivy colour's

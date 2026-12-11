@@ -1,4 +1,4 @@
-// Atlas source: src/app/packages/components/asset-manager/CreateCollectionModal.tsx @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/packages/components/asset-manager/CreateCollectionModal.tsx @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { HP_RESOURCE, savedResources } from '../../../resources/resourceDefinitions';
 import React, { useEffect, useRef, useState } from 'react';

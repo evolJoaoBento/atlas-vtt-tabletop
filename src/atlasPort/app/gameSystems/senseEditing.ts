@@ -1,4 +1,4 @@
-// Atlas source: src/app/gameSystems/senseEditing.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/gameSystems/senseEditing.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * Editing a collection's senses: a new sense, which ones Atlas ships, what is wrong with one,

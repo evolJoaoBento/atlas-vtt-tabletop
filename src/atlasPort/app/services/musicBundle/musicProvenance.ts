@@ -1,4 +1,4 @@
-// Atlas source: src/app/services/musicBundle/musicProvenance.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/services/musicBundle/musicProvenance.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * Where music installed from the Armarium came from: a visible file beside it, `Armarium.json` in an album's folder,

@@ -1,4 +1,4 @@
-// Atlas source: src/app/annotations/annotationHit.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/annotations/annotationHit.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * Which annotations a point or an area finds. A line is found by its ink, a fill by its inside

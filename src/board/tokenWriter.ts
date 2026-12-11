@@ -350,6 +350,18 @@ export class TokenWriter {
     });
   }
 
+  /**
+   * Puts the token on top of the pile, as Atlas 0.23 does with a token clicked on its map (`raiseTokens`, outside its
+   * history: no undo step). Only while Atlas holds the map; an older Atlas has no pile to raise it in, so nothing happens.
+   */
+  raise(path: string, id: string): void {
+    const view = this.holder(path);
+    const state = view?.atlasStore.getState();
+    if (!view || !state?.raiseTokens || !Object.hasOwn(state.objects?.tokens ?? {}, id)) return;
+    const history = view.atlasStore.temporal?.getState();
+    if (history?.untracked) history.untracked(() => view.atlasStore.getState().raiseTokens?.([id]));
+  }
+
   /** Changes the initiative tracker as `action` says, through Atlas's own tracker actions (Atlas rolls its own dice). */
   async initiativeAction(path: string, action: InitiativeAction): Promise<void> {
     if (this.holder(path) === null) await this.ready(path);

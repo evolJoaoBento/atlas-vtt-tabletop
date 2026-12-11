@@ -967,6 +967,17 @@ feature('group rotate and hp', async ({ page, shot }) => {
   await page.keyboard.up('Shift');
   await wait(300);
   check('16 two selected: the bar shows with the count', (await bar.isVisible()) && (await bar.locator('.atlas-tabletop-group-bar__count').textContent()) === '2 selected');
+  const raised = () => page.evaluate(() => [...window.boardTest.record.raised]);
+  check('16 a clicked token, and one Shift-clicked into the selection, goes on top of Atlas\'s pile', JSON.stringify(await raised()) === '["hero","gob"]', JSON.stringify(await raised()));
+  // Shift-clicked out of the selection it is not raised (as Atlas); Shift-clicked back in, it is.
+  await page.keyboard.down('Shift');
+  await page.mouse.click(gob.x, gob.y);
+  await wait(250);
+  check('16 a token Shift-clicked out of the selection is not raised', JSON.stringify(await raised()) === '["hero","gob"]', JSON.stringify(await raised()));
+  await page.mouse.click(gob.x, gob.y);
+  await page.keyboard.up('Shift');
+  await wait(300);
+  check('16 Shift-clicked back in, it is raised and the bar counts two again', JSON.stringify(await raised()) === '["hero","gob","gob"]' && (await bar.locator('.atlas-tabletop-group-bar__count').textContent()) === '2 selected', JSON.stringify(await raised()));
   await shot('group-bar');
   await page.getByRole('button', { name: 'Rotate right 45°' }).click();
   await page.getByRole('button', { name: 'Rotate right 45°' }).click();
@@ -13027,6 +13038,12 @@ feature('wall bucket', async ({ page }) => {
   await tool(() => window.boardTest.bucketSwitch.set(false));
   await wait(300);
   check('wall bucket: the switch turned off while the bucket is chosen gives the rectangle back (and the bucket leaves the bar)', await tool(() => window.boardTest.wallTool.view.getState().roomTool.shape) === 'rectangle' && !(await shapes()).includes('Bucket'));
+  // Atlas 0.23 took the bucket out of its experimental switches: it is offered with the switch off.
+  await tool(() => window.boardTest.bucketSwitch.setVersion('0.23.0'));
+  await wait(300);
+  check('wall bucket: on Atlas 0.23 the bar offers the bucket with the experimental switch off', (await shapes()).includes('Bucket'), JSON.stringify(await shapes()));
+  await tool(() => window.boardTest.bucketSwitch.setVersion('0.21.3'));
+  await wait(300);
   await tool(() => window.boardTest.bucketSwitch.set(true));
   await wait(300);
   await setTool({ shape: 'bucket' });

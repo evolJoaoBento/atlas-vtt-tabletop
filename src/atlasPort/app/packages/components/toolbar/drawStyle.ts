@@ -1,4 +1,4 @@
-// Atlas source: src/app/packages/components/toolbar/drawStyle.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/packages/components/toolbar/drawStyle.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * The style the Draw tool's bars show and change: that of the selected drawings and texts, else

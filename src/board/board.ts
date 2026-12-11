@@ -481,6 +481,8 @@ export interface BoardHost {
    * or let go over it (`places`: each where it was let go, in that layer's own map pixels; `follow`: that layer is shown).
    */
   moveTokensToLayer?(ids: readonly string[], path: string, places?: Readonly<Record<string, { x: number; y: number }>>, follow?: boolean): void;
+  /** A token was clicked (not moved, not taken out of the selection): Atlas puts it on top of the pile. */
+  raiseToken?(id: string): void;
   /** Whether a stat sheet's roll is thrown at once; changing it, kept for every board. */
   autoRoll?(): boolean;
   setAutoRoll?(on: boolean): void;
@@ -6781,7 +6783,10 @@ ${imagePath ?? ''}`;
       entry.piece.carried = false;
       for (const member of press.members?.keys() ?? []) { const other = this.tokens.get(member); if (other) other.piece.carried = false; }
       if (!press.moved && press.toggle && this.audience === 'gm') {
+        const added = !(this.group.has(press.id) || (this.group.size === 0 && this.selectedId === press.id));
         this.toggleGroup(press.id);
+        // As Atlas: a click that takes a token into the selection raises it; one that takes it out does not.
+        if (added) this.host.raiseToken?.(press.id);
         entry.piece.shake(this.clock);
         this.wake(true);
         return;
@@ -6821,7 +6826,7 @@ ${imagePath ?? ''}`;
       this.endDragLayer();
       if (!press.moved) {
         // A player's board has no resource controls to open.
-        if (this.audience === 'gm') { this.clearGroup(); this.select(press.id); }
+        if (this.audience === 'gm') { this.clearGroup(); this.select(press.id); this.host.raiseToken?.(press.id); }
         entry.piece.shake(this.clock);
         this.wake(true);
         return;

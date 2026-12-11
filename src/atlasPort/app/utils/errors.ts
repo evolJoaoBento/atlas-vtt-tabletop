@@ -1,4 +1,4 @@
-// Atlas source: src/app/utils/errors.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/utils/errors.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /** Human-readable text for a caught value, which may be an `Error`, a string or an event. */
 export function describeError(value: unknown): string {

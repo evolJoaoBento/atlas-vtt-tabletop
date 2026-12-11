@@ -1,4 +1,4 @@
-// Atlas source: src/app/react/components/collection-settings/CreatureFiltersTab.tsx @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/react/components/collection-settings/CreatureFiltersTab.tsx @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * CreatureFiltersTab: which statblock fields the asset manager filters this

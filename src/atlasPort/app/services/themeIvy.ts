@@ -1,4 +1,4 @@
-// Atlas source: src/app/services/themeIvy.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/services/themeIvy.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /** The ivy drawings of the Medieval look (styles/looks/atlas-looks.css), defined only on its own panels. */
 const THEME_IVY = ['--atlas-theme-ivy-corner-front', '--atlas-theme-ivy-corner-back'] as const;

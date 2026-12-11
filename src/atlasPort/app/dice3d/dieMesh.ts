@@ -1,4 +1,4 @@
-// Atlas source: src/app/dice3d/dieMesh.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/dice3d/dieMesh.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * The chamfered body of each die and its material, built once per kind of die

@@ -201,8 +201,28 @@ writeFileSync(`${SHIMS}/atlasTypes.ts`, [
 ].join('\n'));
 
 // Atlas's texts: the keys the copies use, and the ones the board's own markup asks for.
+/**
+ * Atlas 0.23 loads its other languages with Vite's eager `import.meta.glob`, which esbuild does not know: the
+ * plugin writes the glob out as one import per language folder, as Vite would.
+ */
+const viteGlob = {
+  name: 'vite-glob',
+  setup(builder) {
+    builder.onLoad({ filter: /[\\/]i18n[\\/]languages\.ts$/ }, ({ path }) => {
+      const text = readFileSync(path, 'utf8');
+      if (!text.includes('import.meta.glob')) return undefined;
+      const codes = readdirSync(join(dirname(path), 'locales'), { withFileTypes: true })
+        .filter((entry) => entry.isDirectory() && entry.name !== 'en').map((entry) => entry.name).sort();
+      const imports = codes.map((code, i) => `import * as __locale${i} from './locales/${code}/index.ts';`).join('\n');
+      const table = `{ ${codes.map((code, i) => `'./locales/${code}/index.ts': __locale${i}`).join(', ')} }`;
+      const contents = text.replace(/import\.meta\.glob[^(]*\(\s*\[[^\]]*\],\s*\{\s*eager:\s*true\s*\},?\s*\)/, table);
+      if (contents === text) throw new Error(`${path}: an import.meta.glob the sync cannot write out`);
+      return { contents: `${imports}\n${contents}`, loader: 'ts', resolveDir: dirname(path) };
+    });
+  },
+};
 async function load(entry) {
-  const bundled = await build({ entryPoints: [entry], bundle: true, format: 'esm', platform: 'neutral', write: false, logLevel: 'error' });
+  const bundled = await build({ entryPoints: [entry], bundle: true, format: 'esm', platform: 'neutral', write: false, logLevel: 'error', plugins: [viteGlob] });
   return import(`data:text/javascript;base64,${Buffer.from(bundled.outputFiles[0].text).toString('base64')}`);
 }
 const { TRANSLATIONS } = await load(join(app, 'i18n/languages.ts'));

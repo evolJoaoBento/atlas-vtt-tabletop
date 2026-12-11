@@ -1,4 +1,4 @@
-// Atlas source: src/app/pixi/lighting/roomBucket.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/pixi/lighting/roomBucket.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { imageToWorld, worldToImage, type MapStretch } from '../../grid/mapStretch';
 import { BUCKET_GAP_SHARE, pourBucket, TUNED_CELL } from '../../lighting/bucketFill/bucketFill';

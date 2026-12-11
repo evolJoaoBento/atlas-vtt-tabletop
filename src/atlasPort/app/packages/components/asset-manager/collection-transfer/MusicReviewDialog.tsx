@@ -1,4 +1,4 @@
-// Atlas source: src/app/packages/components/asset-manager/collection-transfer/MusicReviewDialog.tsx @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/packages/components/asset-manager/collection-transfer/MusicReviewDialog.tsx @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import React, { useId } from 'react';
 import { Folder, Music } from 'lucide-react';

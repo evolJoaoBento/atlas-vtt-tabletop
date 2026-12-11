@@ -1,4 +1,4 @@
-// Atlas source: src/app/dice3d/impactSparks.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/dice3d/impactSparks.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * The spark bursts of a throw: a spray at every hard wall hit and a shower when

@@ -1,4 +1,4 @@
-// Atlas source: src/app/armarium/share/steps/ListingFields.tsx @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/armarium/share/steps/ListingFields.tsx @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import React, { useCallback, useId, useState } from 'react';
 import { getLocale, t } from '../../../../shims/i18n';

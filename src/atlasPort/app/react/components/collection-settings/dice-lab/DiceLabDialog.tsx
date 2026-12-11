@@ -1,4 +1,4 @@
-// Atlas source: src/app/react/components/collection-settings/dice-lab/DiceLabDialog.tsx @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/react/components/collection-settings/dice-lab/DiceLabDialog.tsx @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import React, { useEffect, useId, useRef } from 'react';
 import { createPortal } from 'react-dom';

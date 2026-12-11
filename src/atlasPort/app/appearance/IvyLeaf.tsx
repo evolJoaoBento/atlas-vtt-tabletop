@@ -1,4 +1,4 @@
-// Atlas source: src/app/appearance/IvyLeaf.tsx @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/appearance/IvyLeaf.tsx @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import React, { useId, useMemo } from 'react';
 import { IVY_LEAF_CENTRE, IVY_LEAF_DETAILS, IVY_LEAF_OUTLINE, IVY_LEAF_STROKE, IVY_LEAF_TRANSFORM } from './ivyLeafDrawing';

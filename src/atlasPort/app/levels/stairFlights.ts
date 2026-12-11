@@ -1,4 +1,4 @@
-// Atlas source: src/app/levels/stairFlights.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/levels/stairFlights.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * Stairs that are walked (`LevelLink.flight`): the geometry of a flight on a link of four corners,

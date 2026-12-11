@@ -1,4 +1,4 @@
-// Atlas source: src/app/initiative/modifierValue.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/initiative/modifierValue.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * A statblock value read as a number for initiative, whatever its template calls its type: a

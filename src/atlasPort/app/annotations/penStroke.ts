@@ -1,4 +1,4 @@
-// Atlas source: src/app/annotations/penStroke.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/annotations/penStroke.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * The pen's line: steadied while it is drawn, thinned when it is let go, and drawn as a curve that

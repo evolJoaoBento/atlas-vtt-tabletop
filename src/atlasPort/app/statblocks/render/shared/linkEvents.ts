@@ -1,7 +1,8 @@
-// Atlas source: src/app/statblocks/render/shared/linkEvents.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/statblocks/render/shared/linkEvents.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { Keymap, type App, type HoverParent } from 'obsidian';
 import { runInBackground } from '../../../utils/backgroundTask';
+import { isElement } from '../../../utils/guards';
 import { t } from '../../../../shims/i18n';
 
 /** Obsidian follows the links of its own rendered notes (reading view, Live Preview, embeds). */
@@ -9,8 +10,7 @@ const OBSIDIAN_LINK_ROOTS = '.markdown-preview-view, .cm-content';
 
 /** The internal link an event happened on, where Obsidian does not handle it itself. */
 function internalLinkOf(event: Event): Element | null {
-  const target = event.target as Partial<Element> | null;
-  const link = typeof target?.closest === 'function' ? target.closest('a.internal-link') : null;
+  const link = isElement(event.target) ? event.target.closest('a.internal-link') : null;
   return link && !link.closest(OBSIDIAN_LINK_ROOTS) ? link : null;
 }
 

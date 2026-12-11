@@ -100,6 +100,8 @@ export interface AtlasSceneState {
   setCombatantCondition?: (entryId: string, conditionId: string, on: boolean) => void;
   /** Atlas 0.21: puts a token kept beside the map on it at (x, y), on top and selected. */
   placeOffMapToken?: (id: string, x: number, y: number) => void;
+  /** Atlas 0.23: puts the tokens above every other token of the map, keeping their own order. */
+  raiseTokens?: (ids: readonly string[]) => void;
   /** Atlas 0.10's levels: moves tokens to a level (their auras follow). */
   moveTokensToLevel?: (ids: readonly string[], level: string) => void;
   /** Atlas 0.18: ends the fight, empties every number and keeps everyone in the tracker. */

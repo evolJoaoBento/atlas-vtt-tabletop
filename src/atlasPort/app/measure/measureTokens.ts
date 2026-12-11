@@ -1,4 +1,4 @@
-// Atlas source: src/app/measure/measureTokens.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/measure/measureTokens.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * The tokens in an area. On a grid a token is in it when the area covers one of the cells the
@@ -12,7 +12,7 @@ import { tokenDiameterInCells } from '../pixi/token-renderer/tokenSizing';
 import { footprintCells, type PlacementGrid } from '../pixi/tokenPlacement/placementLayout';
 import type { TokenEntity } from '../../shims/atlasTypes';
 import type { Point } from '../../shims/atlasTypes';
-import type { AreaCell } from '../../shims/atlasTypes';
+import type { AreaCell } from './measureCells';
 import type { MeasureArea } from './measureGeometry';
 import { cellCentreAt, cellKeyAt, cellOutline, hexLayoutOf } from './measureGrid';
 

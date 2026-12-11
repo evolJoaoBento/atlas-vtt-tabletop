@@ -1,4 +1,4 @@
-// Atlas source: src/app/initiative/initiativeFile.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/initiative/initiativeFile.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * The turn as a scene's file holds it. In memory the turn is the entry that carries `isActive`;

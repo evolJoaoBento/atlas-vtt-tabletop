@@ -1,4 +1,4 @@
-// Atlas source: src/app/annotations/fillWindowCut.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/annotations/fillWindowCut.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * A cut into a fill, worked out where the eraser is alone. A fill carved for a while has thousands

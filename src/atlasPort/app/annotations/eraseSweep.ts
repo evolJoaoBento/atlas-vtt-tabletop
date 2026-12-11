@@ -1,4 +1,4 @@
-// Atlas source: src/app/annotations/eraseSweep.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/annotations/eraseSweep.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * One sweep of the eraser over a level's annotations: which drawings go and what takes their

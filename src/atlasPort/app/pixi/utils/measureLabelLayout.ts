@@ -1,4 +1,4 @@
-// Atlas source: src/app/pixi/utils/measureLabelLayout.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/pixi/utils/measureLabelLayout.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * Where a measurement's distance label stands and how large it is, as pure geometry. The label is

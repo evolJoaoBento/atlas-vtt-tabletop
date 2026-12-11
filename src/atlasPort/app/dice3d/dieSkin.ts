@@ -1,4 +1,4 @@
-// Atlas source: src/app/dice3d/dieSkin.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/dice3d/dieSkin.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * The colour of the dice, as painted into their face atlas: the ground of each

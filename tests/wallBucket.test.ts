@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BoardRooms, type RoomsState } from '../src/board/wallRooms';
-import { farthestFrom, windowCut } from '../src/board/wallBucket';
+import { bucketGraduated, farthestFrom, windowCut } from '../src/board/wallBucket';
 import { areaOf } from '../src/atlasPort/app/lighting/rooms';
 
 const GRID = { type: 'square', size: 70, offsetX: 0, offsetY: 0 };
@@ -83,4 +83,14 @@ test('the water has arrived once it covers the corner farthest from every drop',
   const area = areaOf([[{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }]]);
   assert.ok(Math.abs(farthestFrom(area, [{ x: 0, y: 0 }]) - Math.hypot(100, 100)) < 1);
   assert.ok(Math.abs(farthestFrom(area, [{ x: 0, y: 0 }, { x: 100, y: 100 }]) - 100) < 1);
+});
+
+test('the bucket leaves the experimental switches from Atlas 0.23 on', () => {
+  const atlas = (version?: string): unknown => ({ plugins: { plugins: { 'atlas-vtt': { manifest: { version } } } } });
+  assert.equal(bucketGraduated(atlas('0.23.0')), true);
+  assert.equal(bucketGraduated(atlas('0.24.1-beta.0')), true);
+  assert.equal(bucketGraduated(atlas('1.0.0')), true);
+  assert.equal(bucketGraduated(atlas('0.22.1')), false);
+  assert.equal(bucketGraduated(atlas(undefined)), false);
+  assert.equal(bucketGraduated(undefined), false);
 });

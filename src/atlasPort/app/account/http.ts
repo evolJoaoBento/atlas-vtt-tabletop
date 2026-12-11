@@ -1,4 +1,4 @@
-// Atlas source: src/app/account/http.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/account/http.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /** A request to Atlas's servers: never a token in the URL, only in `authorization`. */
 export interface HttpRequest {

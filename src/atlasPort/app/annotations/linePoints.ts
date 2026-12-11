@@ -1,4 +1,4 @@
-// Atlas source: src/app/annotations/linePoints.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/annotations/linePoints.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * The points of a line made with the Line mode, as its handles reshape it: its corners, or the

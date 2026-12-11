@@ -1,4 +1,4 @@
-// Atlas source: src/app/statblocks/notes/writeQueue.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/statblocks/notes/writeQueue.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * Pending writes per note path. A path's items run together: after a delay (disk writes coalesce),

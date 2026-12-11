@@ -52,6 +52,7 @@ import { wallSpaces } from '../atlasPort/app/lighting/wallSpaces';
 import { BoardRooms } from './wallRooms';
 import type { BucketPicture } from './wallBucket';
 import { experimentalFeatureOn } from '../atlasPort/app/experimental/experimentalFeatures';
+import { bucketGraduated } from './wallBucket';
 import { SettingsService } from '../atlasPort/shims/settingsService';
 import { BoardMemoryBrush } from './wallExplored';
 import type { BoardExplored } from './exploredMemory';
@@ -374,11 +375,14 @@ export class BoardWallTool {
     this.listen();
   }
 
-  /** Whether the Rooms bucket is offered: Atlas's experimental `roomBucket` switch is on, and the shown level's art can be read. */
+  /**
+   * Whether the Rooms bucket is offered: the shown level's art can be read, and Atlas offers the bucket (always from
+   * 0.23, where it left the experimental switches; before, only while its experimental `roomBucket` switch is on).
+   */
   bucketOn(): boolean {
     const app = this.deps.app();
     let on = false;
-    try { on = !!app && experimentalFeatureOn(app, 'roomBucket'); } catch { on = false; }
+    try { on = !!app && (bucketGraduated(app) || experimentalFeatureOn(app, 'roomBucket')); } catch { on = false; }
     return on && this.deps.board()?.bucketPicture() != null;
   }
 

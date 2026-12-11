@@ -1,4 +1,4 @@
-// Atlas source: src/app/stores/annotationWrites.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/stores/annotationWrites.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /** What the annotation actions write into a draft of the view store: one drawing made, changed or moved. */
 

@@ -1,4 +1,4 @@
-// Atlas source: src/app/lighting/srgb.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/lighting/srgb.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /** One sRGB channel (0..1) in linear light; the shaders' `toLinear` does the same on the GPU. */
 export function srgbToLinear(v: number): number {

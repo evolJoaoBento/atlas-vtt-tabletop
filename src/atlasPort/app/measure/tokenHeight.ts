@@ -1,4 +1,4 @@
-// Atlas source: src/app/measure/tokenHeight.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/measure/tokenHeight.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * A token's height above the floor of its level (`BaseToken.elevation`, game units): a flier, or

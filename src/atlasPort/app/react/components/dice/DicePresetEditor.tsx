@@ -1,4 +1,4 @@
-// Atlas source: src/app/react/components/dice/DicePresetEditor.tsx @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/react/components/dice/DicePresetEditor.tsx @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import React, { useId, useRef, useState } from 'react';
 import { cn } from '../../../../utils/cn';

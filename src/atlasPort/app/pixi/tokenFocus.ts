@@ -1,9 +1,10 @@
-// Atlas source: src/app/pixi/tokenFocus.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/pixi/tokenFocus.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import type { Viewport } from 'pixi-viewport';
 import type { TokenEntity } from '../../shims/atlasTypes';
 import { computeTokenPixelSize } from './token-renderer/tokenSizing';
 import { allowZoom } from './zoomRange';
+import { animateViewport } from '../../shims/viewportGlide';
 
 /** Focus at a readable CSS-pixel diameter, leaving context in small panes. */
 export function focusToken(viewport: Viewport, token: Pick<TokenEntity, 'x' | 'y' | 'size'>, gridSize: number): void {
@@ -15,7 +16,7 @@ export function focusToken(viewport: Viewport, token: Pick<TokenEntity, 'x' | 'y
   // The default limits cannot accommodate every map resolution.
   allowZoom(viewport, scale);
 
-  viewport.animate({
+  animateViewport(viewport, {
     position: { x: token.x, y: token.y },
     scale,
     time: 400,
@@ -50,7 +51,7 @@ export function panToToken(viewport: Viewport, token: Pick<TokenEntity, 'x' | 'y
   if (scale === current && distance < screen * CENTRED_SHARE) return;
   allowZoom(viewport, scale);
   const reach = screen > 0 ? distance / screen : 1;
-  viewport.animate({
+  animateViewport(viewport, {
     position: { x: token.x, y: token.y },
     scale,
     time: Math.min(GLIDE_MAX_MS, Math.max(GLIDE_MIN_MS, GLIDE_MIN_MS + reach * GLIDE_MS_PER_SCREEN)),

@@ -1,4 +1,4 @@
-// Atlas source: src/app/statblocks/library/templatePaths.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/statblocks/library/templatePaths.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * Where template files go and what they are called (§4.3): the library folder

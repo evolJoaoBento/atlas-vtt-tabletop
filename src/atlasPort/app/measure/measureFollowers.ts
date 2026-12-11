@@ -1,4 +1,4 @@
-// Atlas source: src/app/measure/measureFollowers.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/measure/measureFollowers.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * Measurements grouped with a token (`isFollower`): any shape, kept as it was drawn, moving and

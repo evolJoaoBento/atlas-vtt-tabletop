@@ -1,4 +1,4 @@
-// Atlas source: src/app/loot/lootBaseItems.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/loot/lootBaseItems.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { TFile, type App } from 'obsidian';
 import { isLootBaseLoaded, isLootBaseUnreadable, LootBaseReader, needsBases, readBase } from './LootBaseReader';

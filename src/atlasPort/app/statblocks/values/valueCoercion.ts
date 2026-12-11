@@ -1,4 +1,4 @@
-// Atlas source: src/app/statblocks/values/valueCoercion.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/statblocks/values/valueCoercion.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 /**
  * Turns what someone typed into the value a field of its declared type stores.

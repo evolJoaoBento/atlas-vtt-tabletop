@@ -1,4 +1,4 @@
-// Atlas source: src/app/services/playerInitiativeStage.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/services/playerInitiativeStage.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { FIGHT_INTRO_HOLD_MS, PULSE_MS, TURN_FLASH_MS } from './playerInitiativeView';
 import { glideHeight, outwardOf, settle } from './playerInitiativeMotion';

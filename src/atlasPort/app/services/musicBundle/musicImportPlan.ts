@@ -1,4 +1,4 @@
-// Atlas source: src/app/services/musicBundle/musicImportPlan.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/services/musicBundle/musicImportPlan.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import { readAtlasCopy, tagCopy } from '../../sound/codec/atlasOpus';
 import type { SoundLocation } from '../../soundLibrary/soundLocation';

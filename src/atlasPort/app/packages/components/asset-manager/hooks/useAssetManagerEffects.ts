@@ -1,4 +1,4 @@
-// Atlas source: src/app/packages/components/asset-manager/hooks/useAssetManagerEffects.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/packages/components/asset-manager/hooks/useAssetManagerEffects.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import type * as React from 'react';
 import { useEffect } from 'react';
@@ -10,6 +10,7 @@ import type { AssetCrudActions } from './useAssetCrud';
 import type { TagsAndCollectionsState } from './useTagsAndCollections';
 import type { StatblockLinkState } from './useStatblockLink';
 import { isShortcutScopeActive } from '../../../../utils/activeLeafGuard';
+import { isElement } from '../../../../utils/guards';
 import { matchesMapHotkey } from '../../../../keyboard/mapHotkeys';
 import { isTextEntryTarget } from '../../../../keyboard/textEntry';
 import { SettingsService } from '../../../../../shims/settingsService';
@@ -95,15 +96,13 @@ export function useAssetManagerEffects({
         return;
       }
       if (GRID_ENTRY_KEYS.has(e.key) && !e.defaultPrevented && !e.metaKey && !e.ctrlKey && !e.altKey) {
-        const target = e.target as Partial<Element> | null;
-        if (isTextEntryTarget(e.target) || target?.closest?.(OWNS_ARROWS)) return;
+        if (isTextEntryTarget(e.target) || (isElement(e.target) && e.target.closest(OWNS_ARROWS))) return;
         if (focusGrid(containerRef.current)) e.preventDefault();
         return;
       }
       if (e.key === 'Tab' && !e.metaKey && !e.ctrlKey && !e.altKey) {
         // A menu, picker or panel that is open keeps the key; the one it was pressed in may be gone already.
-        const target = e.target as Partial<Element> | null;
-        if (e.defaultPrevented || target?.closest?.(OWNS_TAB) || doc.querySelector(OPEN_LAYERS)) return;
+        if (e.defaultPrevented || (isElement(e.target) && e.target.closest(OWNS_TAB)) || doc.querySelector(OPEN_LAYERS)) return;
         e.preventDefault();
         const direction = e.shiftKey ? -1 : 1;
         changeTab(tabs[(tabs.indexOf(activeTab) + direction + tabs.length) % tabs.length]!);

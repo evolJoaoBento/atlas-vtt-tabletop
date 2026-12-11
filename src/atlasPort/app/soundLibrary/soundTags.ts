@@ -1,4 +1,4 @@
-// Atlas source: src/app/soundLibrary/soundTags.ts @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/soundLibrary/soundTags.ts @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import type { LibraryFile, SoundLibrary } from './SoundLibrary';
 import { recordsByFile, recordsForFiles, type RecordsSeam } from './libraryRecords';

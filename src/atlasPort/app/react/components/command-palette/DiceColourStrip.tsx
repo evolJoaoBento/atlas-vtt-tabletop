@@ -1,4 +1,4 @@
-// Atlas source: src/app/react/components/command-palette/DiceColourStrip.tsx @ 0.22.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
+// Atlas source: src/app/react/components/command-palette/DiceColourStrip.tsx @ 0.23.0 (AGPL-3.0, copied for Tabletop by npm run sync:atlas; do not edit).
 // @ts-nocheck
 import React, { useState } from 'react';
 import { Link2 } from 'lucide-react';
