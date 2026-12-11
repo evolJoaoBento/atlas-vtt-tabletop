@@ -2021,29 +2021,10 @@ export class BoardView extends ItemView {
         const token = this.map?.tokens.find((candidate) => candidate.id === id);
         const path = token?.statblockPath;
         if (!token || !path || !this.board) return;
-        this.hoverCard ??= new StatblockHoverCard(this.board.canvas.ownerDocument, (formula, label, side) => this.dice?.cardRoll(this.hoverToken, formula, label, side), () => this.board?.previewEnded());
-        this.hoverToken = id;
-        // The rolls of Atlas's own window (a click on a dice link) throw the board's dice too.
-        this.stopWindowRolls ??= routeAtlasWindowRolls(this.board.canvas.ownerDocument, (formula, label, side) => this.dice?.cardRoll(this.hoverToken, formula, label, side));
-        const { clientX, clientY } = event;
         const board = this.board;
-        const card = this.hoverCard;
-        // Otherwise: Atlas's card drawn here, and where this Atlas draws none, Obsidian's page preview of the note.
-        const drawn = (): void => {
-          void card.show(atlasCardHost(this.app, path, token.name ?? undefined), { x: clientX, y: clientY }, () => {
-            this.app.workspace.trigger('hover-link', { event, source: HOVER_SOURCE, hoverParent: this, targetEl: board.canvas, linktext: path, sourcePath: mapPath() });
-          });
-        };
-        // Atlas's own window first: the same one its map opens, with the token's portrait and live HP.
-        const previews = atlasPreviews(this.rollView());
-        if (!previews) {
-          drawn();
-          return;
-        }
-        card.adopt(() => previews.hide(id));
-        previews.show(previewAnchor(token), clientX, clientY).catch((error: unknown) => {
-          console.warn('Tabletop: Atlas did not open its stat block window, drawing the card here instead:', error);
-          drawn();
+        this.showStatblock({ id, rolls: id, path, name: token.name ?? undefined, anchor: previewAnchor(token) }, { x: event.clientX, y: event.clientY }, () => {
+          // Where this Atlas draws no card: Obsidian's page preview of the note.
+          this.app.workspace.trigger('hover-link', { event, source: HOVER_SOURCE, hoverParent: this, targetEl: board.canvas, linktext: path, sourcePath: mapPath() });
         });
       },
       statblockPreviewEnd: () => this.hoverCard?.hide(),
@@ -3065,6 +3046,32 @@ export class BoardView extends ItemView {
     event.stopPropagation();
   }
 
+  /**
+   * Opens a statblock by `at` (window coordinates) as the board's Mod-hover does: Atlas's own window first (the one its map opens, with the
+   * token's portrait and live HP), else Atlas's card drawn here, and `fallback` where this Atlas draws none. It closes when Mod is let go.
+   * `rolls`: the token its dice links roll for; null for a combatant without one.
+   */
+  private showStatblock(target: { id: string; rolls: string | null; path: string; name: string | undefined; anchor: Record<string, unknown> }, at: { x: number; y: number }, fallback: () => void): void {
+    if (!this.board) return;
+    const doc = this.board.canvas.ownerDocument;
+    this.hoverCard ??= new StatblockHoverCard(doc, (formula, label, side) => this.dice?.cardRoll(this.hoverToken, formula, label, side), () => this.board?.previewEnded());
+    this.hoverToken = target.rolls;
+    // The rolls of Atlas's own window (a click on a dice link) throw the board's dice too.
+    this.stopWindowRolls ??= routeAtlasWindowRolls(doc, (formula, label, side) => this.dice?.cardRoll(this.hoverToken, formula, label, side));
+    const card = this.hoverCard;
+    const drawn = (): void => { void card.show(atlasCardHost(this.app, target.path, target.name), at, fallback); };
+    const previews = atlasPreviews(this.rollView());
+    if (!previews) {
+      drawn();
+      return;
+    }
+    card.adopt(() => previews.hide(target.id));
+    previews.show(target.anchor, at.x, at.y).catch((error: unknown) => {
+      console.warn('Tabletop: Atlas did not open its stat block window, drawing the card here instead:', error);
+      drawn();
+    });
+  }
+
   private initiativeHost(): InitiativePanelHost {
     const mapPath = (): string => this.path ?? '';
     const previewOf = (): InitiativePanelHost['preview'] => {
@@ -3142,6 +3149,16 @@ export class BoardView extends ItemView {
       // Atlas's own statblock window, held until a press outside it (what its token menu's Preview row opens): only where an Atlas
       // view holds the map and has it.
       get preview() { return previewOf(); },
+      // Mod held over a card (Atlas's tracker's Mod-hover preview): the statblock the board's Mod-hover over a token opens, below the card.
+      hoverPreview: (entry, card) => {
+        const path = entry.statblockPath;
+        if (!path) return;
+        const token = entry.tokenId === undefined ? undefined : this.map?.tokens.find((candidate) => candidate.id === entry.tokenId);
+        const anchor = token ? { ...previewAnchor(token), notePath: path } : { id: entry.id, notePath: path, x: 0, y: 0, type: 'token', name: entry.name };
+        const box = card.getBoundingClientRect();
+        this.showStatblock({ id: token?.id ?? entry.id, rolls: token?.id ?? null, path, name: token?.name ?? entry.name, anchor }, { x: box.left, y: box.bottom }, () => {});
+      },
+      hoverPreviewEnd: () => this.hoverCard?.hide(),
       menu: (entries, at) => {
         this.menu?.close();
         this.menu = new AtlasMenu(this.contentEl.ownerDocument, entries, at, (element, name) => setIcon(element, name), () => { this.menu = null; });
