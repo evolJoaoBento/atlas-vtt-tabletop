@@ -265,9 +265,21 @@ export function lowerLevels(depths: readonly number[]): { levels: [number, numbe
   return { levels, count: used.length };
 }
 
-/** How far below the shown floor a splash ring of seed `unit` (0 to 1) falls: the shown floor or one of the `count` levels below, in equal shares (the shader does the same). */
-export function splashFloor(unit: number, levels: readonly number[], count: number): number {
-  if (!(count > 0)) return 0;
-  const slot = Math.min(count, Math.floor(Math.min(Math.max(unit, 0), 0.999999) * (count + 1)));
-  return slot === 0 ? 0 : levels[slot - 1] ?? 0;
+/** The rings each level below an opening gets, as a share of the shown floor's own (they come on top: the shown floor keeps all of its). */
+export const LOWER_RING_SHARE = 0.5;
+
+/** The most splash instances a buffer holds for `base` rings on the shown floor: those and the most the levels below add. */
+export function splashCapacity(base: number): number {
+  return base + Math.round(base * LOWER_RING_SHARE * LOWER_MAX);
+}
+
+/** How many rings the `count` levels below add to `base` on the shown floor (none while there is no level). */
+export function splashExtra(base: number, count: number): number {
+  return count > 0 ? Math.round(base * LOWER_RING_SHARE * Math.min(count, LOWER_MAX)) : 0;
+}
+
+/** How far below the shown floor splash ring `index` falls: the first `base` rings are on the shown floor, the ones after them go round the `count` levels below in turn (the shader does the same). */
+export function splashFloor(index: number, base: number, levels: readonly number[], count: number): number {
+  if (!(count > 0) || index < base) return 0;
+  return levels[(index - base) % count] ?? 0;
 }

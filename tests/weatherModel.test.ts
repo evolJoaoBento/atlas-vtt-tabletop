@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readSceneWeather, WEATHER_KINDS, WEATHER_START } from '../src/atlasPort/app/lighting/sceneWeather';
-import { BOX_STEP, LOWER_MAX, PARTICLES, densityShare, focusOf, isParticleKind, lowerLevels, particleCount, particleSeeds, particleVelocity, qualityShare, sheetPace, seenOutside, splashFloor, tileableNoise, weatherBox, weatherLight, windOnFloor } from '../src/board/weatherModel';
+import { BOX_STEP, LOWER_MAX, PARTICLES, densityShare, focusOf, isParticleKind, lowerLevels, particleCount, particleSeeds, particleVelocity, qualityShare, sheetPace, seenOutside, splashCapacity, splashExtra, splashFloor, tileableNoise, weatherBox, weatherLight, windOnFloor } from '../src/board/weatherModel';
 
 const close = (a: number, b: number, eps = 1e-9): void => assert.ok(Math.abs(a - b) <= eps, `${a} is not ${b}`);
 
@@ -184,14 +184,15 @@ test('lowerLevels keeps the nearest few depths below the floor, nearest first, p
   assert.deepEqual(many.levels, [100, 200, 300, 0]);
 });
 
-test('splashFloor shares the rings equally between the shown floor and the levels below', () => {
-  assert.equal(splashFloor(0.9, [70, 140, 0, 0], 0), 0);
+test('splash rings: the shown floor keeps all of its own, the levels below add theirs on top and take them in turn', () => {
   const levels = [70, 140, 0, 0];
-  assert.equal(splashFloor(0.1, levels, 2), 0);
-  assert.equal(splashFloor(0.4, levels, 2), 70);
-  assert.equal(splashFloor(0.9, levels, 2), 140);
-  assert.equal(splashFloor(1, levels, 2), 140);
+  assert.equal(splashExtra(100, 0), 0);
+  assert.equal(splashExtra(100, 1), 50);
+  assert.equal(splashExtra(100, 2), 100);
+  assert.equal(splashExtra(100, 9), splashCapacity(100) - 100);
+  assert.equal(splashFloor(5, 100, levels, 0), 0);
+  for (let i = 0; i < 100; i++) assert.equal(splashFloor(i, 100, levels, 2), 0);
   const hits = [0, 0, 0];
-  for (let i = 0; i < 300; i++) hits[[0, 70, 140].indexOf(splashFloor(i / 300, levels, 2))]!++;
-  assert.deepEqual(hits, [100, 100, 100]);
+  for (let i = 100; i < 100 + splashExtra(100, 2); i++) hits[[0, 70, 140].indexOf(splashFloor(i, 100, levels, 2))]!++;
+  assert.deepEqual(hits, [0, 50, 50]);
 });

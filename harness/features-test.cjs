@@ -17003,10 +17003,10 @@ feature('weather levels', async ({ page, shot }) => {
   const kinds = async (kind) => {
     await tool((kind) => { window.boardTest.pinStore.getState().setSceneWeather({ kind, direction: 135, speed: 0.3, density: 1 }); window.boardTest.board.wake(true); }, kind);
     await wait(600);
-    const open = await tool(() => { const i = window.boardTest.board.weatherInfo(); return { lower: i.lowerSheets, rings: i.splashLevels, sheets: i.sheets }; });
+    const open = await tool(() => { const i = window.boardTest.board.weatherInfo(); return { lower: i.lowerSheets, rings: i.splashLevels, sheets: i.sheets, base: i.splashBase, drawn: i.splashes }; });
     await setSurfaces({});
     await wait(600);
-    const shut = await tool(() => { const i = window.boardTest.board.weatherInfo(); return { lower: i.lowerSheets, rings: i.splashLevels }; });
+    const shut = await tool(() => { const i = window.boardTest.board.weatherInfo(); return { lower: i.lowerSheets, rings: i.splashLevels, base: i.splashBase, drawn: i.splashes }; });
     await setSurfaces(hole);
     await wait(600);
     return { open, shut };
@@ -17016,7 +17016,7 @@ feature('weather levels', async ({ page, shot }) => {
   const sand = await kinds('sand');
   check('weather levels: sand\'s two low sheets are copied down to the level below an opening, none while it is shut', sand.open.lower === 2 && sand.shut.lower === 0, JSON.stringify(sand));
   const rain = await kinds('rain');
-  check('weather levels: rain\'s splash rings land on the level below an opening too, only the shown floor while it is shut', rain.open.rings === 1 && rain.shut.rings === 0 && rain.open.lower === 0, JSON.stringify(rain));
+  check('weather levels: rain\'s splash rings land on the level below an opening too, on top of the shown floor\'s own (its ring count is the same open or shut), only the shown floor while it is shut', rain.open.rings === 1 && rain.shut.rings === 0 && rain.open.lower === 0 && rain.open.base > 0 && rain.open.base === rain.shut.base && rain.shut.drawn === rain.shut.base && rain.open.drawn > rain.open.base, JSON.stringify(rain));
   await tool(() => { window.boardTest.pinStore.getState().setSceneWeather(null); });
   await wait(300);
 });

@@ -15,7 +15,7 @@ import * as THREE from 'three';
 import { readSceneWeather } from '../atlasPort/app/lighting/sceneWeather';
 import type { QualityPreset } from './quality';
 import { attachCloudRenderer, detachCloudRenderer, setCloudLit, type CloudUniforms, type ZoneUniforms } from './zoneHook';
-import { LOW_SHEET, PARTICLES, TINTS, focusOf, isParticleKind, lowerLevels, particleCount, particleSeeds, particleVelocity, sheetPace, tileableNoise, weatherBox, weatherLight, windOnFloor, type ParticleKind, type SceneWeather, type WeatherKind } from './weatherModel';
+import { LOW_SHEET, PARTICLES, TINTS, focusOf, isParticleKind, lowerLevels, particleCount, splashCapacity, splashExtra, particleSeeds, particleVelocity, sheetPace, tileableNoise, weatherBox, weatherLight, windOnFloor, type ParticleKind, type SceneWeather, type WeatherKind } from './weatherModel';
 
 export { readSceneWeather };
 
@@ -109,6 +109,7 @@ uniform float uSize;
 uniform float uDepth;
 uniform vec4 uLevels;
 uniform float uLevelCount;
+uniform float uRingBase;
 uniform float uWidth;
 uniform sampler2D uSeen;
 uniform vec3 uSeenInfo;
@@ -142,11 +143,10 @@ void main() {
   float h = (p.y + uDepth) / column;
   float fade = 1.0 - smoothstep(0.7, 1.0, edge);
 #ifdef SPLASH
-  // A ring lands on the shown floor or, over an opening, on a level below it (what the floors between hide by the depth test): the seed picks which, in equal shares.
+  // The first uRingBase rings are on the shown floor; the ones after them are the levels below's own, over an opening (what the floors between hide by the depth test), taking the levels in turn.
   float ringFloor = 0.0;
-  if (uLevelCount > 0.5) {
-    float slot = min(uLevelCount, floor(fract(aSeed.w * 53.71 + 0.13) * (uLevelCount + 1.0)));
-    ringFloor = slot < 0.5 ? 0.0 : -uLevels[int(slot) - 1];
+  if (uLevelCount > 0.5 && float(gl_InstanceID) >= uRingBase) {
+    ringFloor = -uLevels[(gl_InstanceID - int(uRingBase)) % int(uLevelCount)];
   }
   p.y = ringFloor + uCell * 0.06;
 #endif
@@ -387,6 +387,9 @@ interface Drawn {
   capacity: number;
   particles: THREE.Mesh | null;
   splashes: THREE.Mesh | null;
+  /** The rings on the shown floor now, and the most rings the buffer holds with the levels below's. */
+  splashBase: number;
+  splashCapacity: number;
   sheets: Sheet[];
   /** Copies of the low sheets (mist, sand) lying on the levels below, seen through an opening: they share the sheets' geometry and material. */
   lower: THREE.Mesh[];
@@ -493,6 +496,17 @@ export class BoardWeather {
     this.syncLower();
   }
 
+  /** Sets how many rings are drawn: the shown floor's own, and the levels below's on top while an opening shows any. */
+  private sizeSplashes(): void {
+    const drawn = this.drawn;
+    if (!drawn?.splashes) return;
+    const material = drawn.splashes.material as THREE.ShaderMaterial;
+    const count = material.uniforms.uLevelCount!.value as number;
+    material.uniforms.uRingBase!.value = drawn.splashBase;
+    (drawn.splashes.geometry as THREE.InstancedBufferGeometry).instanceCount = Math.min(drawn.splashBase + splashExtra(drawn.splashBase, count), drawn.splashCapacity);
+    material.uniformsNeedUpdate = true;
+  }
+
   private syncLower(): void {
     const drawn = this.drawn;
     if (!drawn) return;
@@ -506,6 +520,7 @@ export class BoardWeather {
       (splashes.uniforms.uLevels!.value as THREE.Vector4).set(levels[0], levels[1], levels[2], levels[3]);
       splashes.uniforms.uLevelCount!.value = count;
       splashes.uniformsNeedUpdate = true;
+      this.sizeSplashes();
     }
     // Mist and sand's low sheets lie on each level below as well, where an opening shows it; none are made while there is none.
     for (const copy of drawn.lower) this.object3d.remove(copy);
@@ -534,7 +549,7 @@ export class BoardWeather {
   }
 
   /** What is drawn now, for tests. */
-  info(): { kind: WeatherKind | null; particles: number; capacity: number; splashes: number; sheets: number; lowerSheets: number; splashLevels: number; depth: number; veil: boolean; wisps: boolean; seenOn: boolean; focus: Focus; box: { width: number; height: number }; velocity: { x: number; y: number; z: number } | null; streak: number; streaked: boolean; phase: { x: number; y: number; z: number }; look: number; drift: { x: number; y: number }; meshes: number; textures: number } {
+  info(): { kind: WeatherKind | null; particles: number; capacity: number; splashes: number; splashBase: number; sheets: number; lowerSheets: number; splashLevels: number; depth: number; veil: boolean; wisps: boolean; seenOn: boolean; focus: Focus; box: { width: number; height: number }; velocity: { x: number; y: number; z: number } | null; streak: number; streaked: boolean; phase: { x: number; y: number; z: number }; look: number; drift: { x: number; y: number }; meshes: number; textures: number } {
     const drawn = this.drawn;
     const material = drawn?.particles?.material as THREE.ShaderMaterial | undefined;
     const geometry = drawn?.particles?.geometry as THREE.InstancedBufferGeometry | undefined;
@@ -544,6 +559,7 @@ export class BoardWeather {
       particles: geometry?.instanceCount ?? 0,
       capacity: drawn?.capacity ?? 0,
       splashes: (drawn?.splashes?.geometry as THREE.InstancedBufferGeometry | undefined)?.instanceCount ?? 0,
+      splashBase: drawn?.splashBase ?? 0,
       sheets: drawn?.sheets.length ?? 0,
       lowerSheets: drawn?.lower.length ?? 0,
       splashLevels: (drawn?.splashes?.material as THREE.ShaderMaterial | undefined)?.uniforms.uLevelCount?.value ?? 0,
@@ -708,8 +724,9 @@ export class BoardWeather {
       if (drawn.splashes) {
         const splash = drawn.splashes.material as THREE.ShaderMaterial;
         splash.uniforms.uLook!.value = look;
-        (drawn.splashes.geometry as THREE.InstancedBufferGeometry).instanceCount = Math.round(Math.min(share, drawn.capacity) * 0.1);
+        drawn.splashBase = Math.round(Math.min(share, drawn.capacity) * 0.1);
         splash.uniformsNeedUpdate = true;
+        this.sizeSplashes();
       }
     }
     for (const sheet of drawn.sheets) {
@@ -746,7 +763,7 @@ export class BoardWeather {
   private build(kind: WeatherKind, capacity: number): void {
     this.clear();
     const cell = this.area.cell;
-    const drawn: Drawn = { kind, capacity, particles: null, splashes: null, sheets: [], lower: [], veil: null, wisps: null, noise: null };
+    const drawn: Drawn = { kind, capacity, particles: null, splashes: null, splashBase: 0, splashCapacity: 0, sheets: [], lower: [], veil: null, wisps: null, noise: null };
     this.drawn = drawn;
     this.phase.set(0, 0, 0);
     this.drift.set(0, 0);
@@ -789,6 +806,7 @@ export class BoardWeather {
             uDepth: { value: 0 },
             uLevels: { value: new THREE.Vector4() },
             uLevelCount: { value: 0 },
+            uRingBase: { value: 0 },
             uTint: { value: new THREE.Vector3(tint.r, tint.g, tint.b) },
             uOpacity: { value: style.opacity },
             ...extra,
@@ -812,7 +830,8 @@ export class BoardWeather {
       drawn.particles = make(style.defines, particleSeeds(Math.max(capacity, 1), 3), capacity, {}, style.additive ? THREE.AdditiveBlending : THREE.NormalBlending, 6);
       if (kind === 'rain') {
         const count = Math.round(capacity * 0.1);
-        drawn.splashes = make({ RAIN: '', SPLASH: '' }, particleSeeds(Math.max(count, 1), 9), count, {}, THREE.NormalBlending, 5);
+        drawn.splashCapacity = splashCapacity(count);
+        drawn.splashes = make({ RAIN: '', SPLASH: '' }, particleSeeds(Math.max(drawn.splashCapacity, 1), 9), drawn.splashCapacity, {}, THREE.NormalBlending, 5);
       }
     }
     if (kind === 'clouds' || kind === 'mist' || kind === 'sand') {
