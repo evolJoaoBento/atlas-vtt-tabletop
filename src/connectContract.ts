@@ -101,6 +101,8 @@ export interface BoardLook {
   readonly areaLights?: ReadonlyArray<{
     id: string; x: number; y: number; rotation: number; area?: ReadonlyArray<{ x: number; y: number }>;
     emission: { bright: number; dim: number; color: string; intensity: number; animation: string; angle?: number; innerAngle?: number; darkness?: boolean };
+    /** Where the light reaches past the walls that block it, flat `x, y` in map pixels (`areaReach.ts`); absent for an older Tabletop or a light no wall cuts. */
+    reach?: ReadonlyArray<number>;
   }>;
   /** How the GM draws the scenes stacked above (Upper layers), for players to see them the same. */
   readonly layerLook?: 'solid' | 'faded' | 'transparent';

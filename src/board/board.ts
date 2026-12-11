@@ -177,6 +177,7 @@ import type { MeasureRecord } from '../../packages/atlas-host/src/spellMeasure';
 import { unitLabelFor } from '../atlasPort/app/grid/measurementFormat';
 import { unitScaleOf } from '../atlasPort/app/lighting/lightingUnits';
 import { sameAreaLights, toldAreaLights, type ToldAreaLight } from './areaLights';
+import { areaReaches } from './areaReach';
 import { isDoor, isWindow, NO_FLIP, segmentFrame, wholeWall, windowSpan, type BoardLight, type BoardWall, type DoorFlip, type WindowSpan } from './walls';
 import { MINI_DRAG_TYPE, MINI_TEXT_PREFIX } from '../assignments';
 import { augmentedCamera, augmentedProjection, isAugmentedView, roomPlacement, type AugmentedView, type RoomPlace } from './augmented';
@@ -6283,7 +6284,31 @@ ${imagePath ?? ''}`;
 
   /** The lights the kept areas give, as Connect's players are told them (the GM's board only); null for none. */
   playersAreaLights(): ToldAreaLight[] | null {
-    return this.audience === 'gm' ? toldAreaLights(this.areaLights) : null;
+    return this.audience === 'gm' ? toldAreaLights(this.areaLights, this.areaReach()) : null;
+  }
+
+  private reachMemo: { lights: readonly BoardLight[]; walls: readonly BoardWall[]; unit: number; cell: number; reaches: Map<string, number[]> } | null = null;
+
+  /** Where walls that block light stop each area light (`areaReach.ts`), worked out again only when the lamps, the walls or the scale change. */
+  private areaReach(): Map<string, number[]> {
+    const map = this.map;
+    if (!map || this.areaLights.length === 0) return new Map();
+    const walls = this.darkWallList(map.walls);
+    const measurement = this.host.measurement();
+    const unit = measurement.unitDistance > 0 ? measurement.unitDistance : 5;
+    const memo = this.reachMemo;
+    if (memo && memo.lights === this.areaLights && memo.walls === walls && memo.unit === unit && memo.cell === map.grid.size) return memo.reaches;
+    const reaches = areaReaches(this.areaLights, walls, unit, map.grid.size);
+    this.reachMemo = { lights: this.areaLights, walls, unit, cell: map.grid.size, reaches };
+    return reaches;
+  }
+
+  /** Tells the host when the walls moved the area lights' reach (the GM's board only). */
+  private noteReach(): void {
+    if (this.audience !== 'gm' || this.areaLights.length === 0) return;
+    const before = this.reachMemo?.reaches;
+    const after = this.areaReach();
+    if (before !== after && JSON.stringify([...(before ?? [])]) !== JSON.stringify([...after])) this.host.areaLightsMoved?.();
   }
 
   /** The lamps the kept areas give now: for a look in tests. */
@@ -6335,6 +6360,7 @@ ${imagePath ?? ''}`;
     this.marks.setTemplates(this.templateMarks, this.tools.coneAngle, cuts);
     this.areas.set(volumes, cell);
     this.noteCuts(cuts);
+    this.noteReach();
     this.wake();
   }
 

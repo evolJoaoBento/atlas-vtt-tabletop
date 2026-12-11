@@ -82,12 +82,14 @@ export interface ToldAreaLight {
   /** The outline of a square's or a line's light (its middle is `x`, `y`). */
   area?: Array<{ x: number; y: number }>;
   emission: { bright: number; dim: number; color: string; intensity: number; animation: string; angle?: number; innerAngle?: number; darkness?: true };
+  /** Where the light reaches past the walls that block it (`areaReach.ts`): flat `x, y`; absent for a light no wall cuts, or one told whole. */
+  reach?: number[];
 }
 
 const tenth = (value: number): number => Math.round(value * 10) / 10;
 
 /** What Connect's players are told of the lights the areas give (the lamps of `areaLightsOf`, in Atlas's light record's shape); null for none. */
-export function toldAreaLights(lights: readonly BoardLight[]): ToldAreaLight[] | null {
+export function toldAreaLights(lights: readonly BoardLight[], reaches?: ReadonlyMap<string, number[]>): ToldAreaLight[] | null {
   if (lights.length === 0) return null;
   return lights.map((light) => ({
     id: light.id, x: tenth(light.x), y: tenth(light.y), rotation: light.rotation,
@@ -96,5 +98,6 @@ export function toldAreaLights(lights: readonly BoardLight[]): ToldAreaLight[] |
       bright: light.bright, dim: light.dim, color: light.color, intensity: light.intensity, animation: light.animation,
       ...(light.angle !== null ? { angle: light.angle } : {}), ...(light.innerAngle != null ? { innerAngle: light.innerAngle } : {}), ...(light.darkness ? { darkness: true as const } : {}),
     },
+    ...(reaches?.has(light.id) ? { reach: reaches.get(light.id)! } : {}),
   }));
 }
